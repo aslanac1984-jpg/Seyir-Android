@@ -1,0 +1,77 @@
+name: Seyir Auto Derle
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '*.zip'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+    steps:
+      - name: Depoyu al
+        uses: actions/checkout@v4
+        with:
+          path: seyir
+
+      - name: JDK 17 kur
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Fermata kaynak kodunu indir (ek kutuphanelerle)
+        run: |
+          git clone --recurse-submodules https://github.com/AndreyPavlenko/Fermata.git Fermata
+          cd Fermata
+          TAG=$(git tag | grep -E '^v?2\.0\.3$' | head -1)
+          echo "Bulunan surum etiketi: $TAG"
+          if [ -n "$TAG" ]; then
+            git checkout "$TAG"
+            git submodule update --init --recursive
+          fi
+
+      - name: Seyir degisikliklerini uygula
+        run: |
+          mkdir seyir_zip
+          ZIP=$(ls seyir/*.zip | head -1)
+          echo "Zip: $ZIP"
+          unzip -q "$ZIP" -d seyir_zip
+          MANIFEST=$(find seyir_zip -path '*/fermata/src/main/AndroidManifest.xml' | head -1)
+          SRC=$(dirname "$MANIFEST")
+          echo "Kaynak klasor: $SRC"
+          cp -r "$SRC"/. Fermata/fermata/src/main/
+          ls -l Fermata/fermata/src/main/java/me/aap/fermata/ui/fragment/HomeFragment.java
+          grep -n "Seyir Auto" Fermata/fermata/src/main/res/values/strings.xml | head -3
+
+      - name: Derle
+        working-directory: Fermata
+        run: |
+          chmod +x gradlew
+          ./gradlew packageAutoReleaseUniversalApk -PABI=arm64-v8a --no-daemon --stacktrace
+
+      - name: APK bul ve imzala
+        run: |
+          APK=$(find Fermata/fermata/build -name '*.apk' -printf '%s %p\n' | sort -nr | head -1 | cut -d' ' -f2-)
+          echo "Bulunan APK: $APK"
+          BT=$(ls -d $ANDROID_SDK_ROOT/build-tools/* | sort -V | tail -1)
+          if $BT/apksigner verify "$APK" >/dev/null 2>&1; then
+            cp "$APK" Seyir-Auto.apk
+          else
+            keytool -genkeypair -keystore seyir.jks -storepass seyir123 -keypass seyir123 \
+              -alias seyir -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Seyir"
+            $BT/zipalign -f -p 4 "$APK" aligned.apk
+            $BT/apksigner sign --ks seyir.jks --ks-pass pass:seyir123 --key-pass pass:seyir123 \
+              --out Seyir-Auto.apk aligned.apk
+          fi
+          ls -l Seyir-Auto.apk
+
+      - name: APK yukle
+        uses: actions/upload-artifact@v4
+        with:
+          name: Seyir-Auto-APK
+          path: Seyir-Auto.apk
