@@ -13,7 +13,6 @@ import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.LayerDrawable;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
@@ -57,7 +56,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	private static final int GOLD = 0xFFD9B25E;
 	private static final int TEXT_DIM = 0xFF8E8F95;
 	private static final String[] NAMES =
-			{"TV", "Medya", "YouTube", "Tarayıcı", "Favoriler", "Listeler", "Sesli Asistan", "Ayarlar"};
+			{"TV", "Medya", "YouTube", "Web", "Favoriler", "Listeler", "Sesli Asistan", "Ayarlar"};
 	private static final String[] SUBS =
 			{"Canlı kanallar", "Müzik ve video", "Videolar", "İnternet", "Sevdikleriniz",
 					"Çalma listeleri", "Sesle kontrol", "Uygulama ayarları"};
@@ -97,38 +96,194 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	public View onCreateView(@NonNull LayoutInflater inf, @Nullable ViewGroup parent,
 													 @Nullable Bundle state) {
 		Context ctx = inf.getContext();
-		var dm = getResources().getDisplayMetrics();
-		boolean land = dm.widthPixels > dm.heightPixels;
+		// Bento: farklı boyutlarda kutular
+		LinearLayout root = col(ctx);
+		root.setPadding(dp(10), dp(10), dp(10), dp(10));
+		root.setBackgroundColor(0xFF0B0B0C);
 
-		LinearLayout root = new LinearLayout(ctx);
-		root.setOrientation(LinearLayout.VERTICAL);
-		root.setPadding(dp(16), dp(14), dp(16), dp(12));
-		root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-				new int[]{0xFF0B0B0C, 0xFF121318, 0xFF0B0B0C}));
+		// 1-2. satır: saat (2x2) | hız + TV/Medya
+		LinearLayout top = row(ctx);
+		top.addView(createClockTile(ctx), w(2));
+		LinearLayout right = col(ctx);
+		right.addView(createSpeedTile(ctx), h(1));
+		LinearLayout tvm = row(ctx);
+		tvm.addView(tile(ctx, 0, 0xFF0F2A4A, 0xFF1A4475, false), w(1));
+		tvm.addView(tile(ctx, 1, 0xFF2A1745, 0xFF3F2468, false), w(1));
+		right.addView(tvm, h(1));
+		top.addView(right, w(2));
+		root.addView(top, h(2));
 
-		root.addView(createHeader(ctx), new LinearLayout.LayoutParams(
-				ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+		// 3. satır: YouTube (geniş) | Web | Favori
+		LinearLayout r3 = row(ctx);
+		r3.addView(tile(ctx, 2, BASE, EDGE, true), w(2));
+		r3.addView(tile(ctx, 3, BASE, EDGE, false), w(1));
+		r3.addView(tile(ctx, 4, BASE, EDGE, false), w(1));
+		root.addView(r3, h(1));
 
-		// Kartlar
-		int cols = land ? 4 : 2;
-		int rows = (NAMES.length + cols - 1) / cols;
-		LinearLayout grid = new LinearLayout(ctx);
-		grid.setOrientation(LinearLayout.VERTICAL);
-		grid.setPadding(0, dp(10), 0, 0);
-		for (int r = 0; r < rows; r++) {
-			LinearLayout row = new LinearLayout(ctx);
-			row.setOrientation(LinearLayout.HORIZONTAL);
-			for (int c = 0; c < cols; c++) {
-				int i = r * cols + c;
-				if (i >= NAMES.length) break;
-				var lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-				lp.setMargins(dp(6), dp(6), dp(6), dp(6));
-				row.addView(createCard(ctx, i), lp);
-			}
-			grid.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-		}
-		root.addView(grid, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+		// 4. satır: Listeler | Sesli asistan (geniş) | Ayarlar
+		LinearLayout r4 = row(ctx);
+		r4.addView(tile(ctx, 5, BASE, EDGE, false), w(1));
+		r4.addView(tile(ctx, 6, 0xFF2A2418, 0xFF5A4A26, true), w(2));
+		r4.addView(tile(ctx, 7, BASE, EDGE, false), w(1));
+		root.addView(r4, h(1));
 		return root;
+	}
+
+	private static final int BASE = 0xFF18191E, EDGE = 0xFF23252B;
+
+	private LinearLayout row(Context ctx) {
+		LinearLayout l = new LinearLayout(ctx);
+		l.setOrientation(LinearLayout.HORIZONTAL);
+		return l;
+	}
+
+	private LinearLayout col(Context ctx) {
+		LinearLayout l = new LinearLayout(ctx);
+		l.setOrientation(LinearLayout.VERTICAL);
+		return l;
+	}
+
+	private LinearLayout.LayoutParams w(float weight) {
+		return new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight);
+	}
+
+	private LinearLayout.LayoutParams h(float weight) {
+		return new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, weight);
+	}
+
+	private GradientDrawable box(int color, int stroke) {
+		GradientDrawable g = new GradientDrawable();
+		g.setCornerRadius(dp(20));
+		g.setColor(color);
+		g.setStroke(dp(1), stroke);
+		return g;
+	}
+
+	/** Kutuyu kenar boşluğuyla sarar (kutular arası 8dp). */
+	private View gap(View v) {
+		FrameLayout f = new FrameLayout(v.getContext());
+		int m = dp(4);
+		f.setPadding(m, m, m, m);
+		f.addView(v, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+				ViewGroup.LayoutParams.MATCH_PARENT));
+		return f;
+	}
+
+	private View createClockTile(Context ctx) {
+		FrameLayout f = new FrameLayout(ctx);
+		f.setBackground(box(BASE, EDGE));
+		LinearLayout l = col(ctx);
+		l.setPadding(dp(16), dp(14), dp(16), dp(14));
+		TextClock date = new TextClock(ctx);
+		date.setFormat24Hour("EEEE, d MMMM");
+		date.setFormat12Hour("EEEE, d MMMM");
+		date.setTextSize(13);
+		date.setTextColor(TEXT_DIM);
+		TextClock clock = new TextClock(ctx);
+		clock.setFormat24Hour("HH:mm");
+		clock.setFormat12Hour("HH:mm");
+		clock.setTextSize(54);
+		clock.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+		clock.setTextColor(0xFFFFFFFF);
+		clock.setIncludeFontPadding(false);
+		gps = new TextView(ctx);
+		gps.setTextSize(12);
+		setGps("GPS bekleniyor", TEXT_DIM);
+		l.addView(date);
+		l.addView(new View(ctx), h(1));
+		l.addView(clock);
+		l.addView(new View(ctx), h(1));
+		l.addView(gps);
+		f.addView(l, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+				ViewGroup.LayoutParams.MATCH_PARENT));
+		// Çıkış düğmesi (sağ üst köşe)
+		View exit = roundIconButton(ctx, IC_POWER, dp(36));
+		exit.setOnClickListener(v -> Dock.exit(MainActivityDelegate.get(v.getContext())));
+		var elp = new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP | Gravity.END);
+		elp.setMargins(0, dp(10), dp(10), 0);
+		f.addView(exit, elp);
+		return gap(f);
+	}
+
+	private View createSpeedTile(Context ctx) {
+		LinearLayout l = row(ctx);
+		l.setGravity(Gravity.CENTER_VERTICAL);
+		l.setPadding(dp(16), dp(8), dp(16), dp(8));
+		l.setBackground(box(BASE, EDGE));
+		TextView lbl = new TextView(ctx);
+		lbl.setText("Hız");
+		lbl.setTextSize(13);
+		lbl.setTextColor(TEXT_DIM);
+		l.addView(lbl, w(1));
+		speed = new TextView(ctx);
+		speed.setText("0");
+		speed.setTextSize(32);
+		speed.setTextColor(0xFFFFFFFF);
+		speed.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+		l.addView(speed);
+		TextView unit = new TextView(ctx);
+		unit.setText(" km/s");
+		unit.setTextSize(12);
+		unit.setTextColor(GOLD);
+		l.addView(unit);
+		return gap(l);
+	}
+
+	/** Uygulama kutusu. wide=true: ikon solda, yazı yanında; değilse ikon üstte. */
+	private View tile(Context ctx, int i, int bg, int stroke, boolean wide) {
+		LinearLayout t = wide ? row(ctx) : col(ctx);
+		t.setGravity(wide ? Gravity.CENTER_VERTICAL : Gravity.START);
+		t.setPadding(dp(14), dp(12), dp(14), dp(12));
+		t.setBackground(box(bg, stroke));
+
+		TextView icon = new TextView(ctx);
+		icon.setText(ICONS[i]);
+		icon.setTextSize(wide ? 22 : 24);
+		icon.setGravity(Gravity.CENTER);
+		if (wide) {
+			GradientDrawable sq = new GradientDrawable(GradientDrawable.Orientation.TL_BR, COLORS[i]);
+			sq.setCornerRadius(dp(12));
+			icon.setBackground(sq);
+			t.addView(icon, new LinearLayout.LayoutParams(dp(44), dp(44)));
+		} else {
+			t.addView(icon);
+			t.addView(new View(ctx), h(1));
+		}
+
+		LinearLayout texts = col(ctx);
+		if (wide) texts.setPadding(dp(12), 0, 0, 0);
+		TextView name = new TextView(ctx);
+		name.setText(NAMES[i]);
+		name.setTextSize(wide ? 17 : 15);
+		name.setTypeface(Typeface.DEFAULT_BOLD);
+		name.setTextColor(0xFFFFFFFF);
+		name.setSingleLine(true);
+		name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+		texts.addView(name);
+		if (wide) {
+			TextView sub = new TextView(ctx);
+			sub.setText(SUBS[i]);
+			sub.setTextSize(12);
+			sub.setTextColor(TEXT_DIM);
+			sub.setSingleLine(true);
+			texts.addView(sub);
+			t.addView(texts, w(1));
+		} else {
+			t.addView(texts);
+		}
+
+		t.setClickable(true);
+		t.setFocusable(true);
+		t.setOnClickListener(v -> open(i, MainActivityDelegate.get(v.getContext())));
+		t.setOnTouchListener((v, e) -> {
+			int a = e.getActionMasked();
+			if (a == MotionEvent.ACTION_DOWN)
+				v.animate().scaleX(0.95f).scaleY(0.95f).setDuration(80).start();
+			else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL)
+				v.animate().scaleX(1f).scaleY(1f).setDuration(140).start();
+			return false;
+		});
+		return gap(t);
 	}
 
 	@Override
@@ -139,153 +294,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		});
 	}
 
-	// ---- Üst bölüm: saat, tarih, GPS, hız göstergesi, çıkış ----
-	private View createHeader(Context ctx) {
-		LinearLayout top = new LinearLayout(ctx);
-		top.setOrientation(LinearLayout.HORIZONTAL);
-		top.setGravity(Gravity.CENTER_VERTICAL);
-		top.setPadding(dp(8), dp(4), dp(4), dp(4));
-
-		LinearLayout left = new LinearLayout(ctx);
-		left.setOrientation(LinearLayout.VERTICAL);
-		TextClock clock = new TextClock(ctx);
-		clock.setFormat24Hour("HH:mm");
-		clock.setFormat12Hour("HH:mm");
-		clock.setTextSize(52);
-		clock.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
-		clock.setTextColor(0xFFFFFFFF);
-		clock.setIncludeFontPadding(false);
-		TextClock date = new TextClock(ctx);
-		date.setFormat24Hour("d MMMM yyyy, EEEE");
-		date.setFormat12Hour("d MMMM yyyy, EEEE");
-		date.setTextSize(14);
-		date.setTextColor(TEXT_DIM);
-		gps = new TextView(ctx);
-		gps.setTextSize(12);
-		gps.setPadding(0, dp(4), 0, 0);
-		setGps("GPS bekleniyor", TEXT_DIM);
-		left.addView(clock);
-		left.addView(date);
-		left.addView(gps);
-
-		// Hız halkası
-		FrameLayout ring = new FrameLayout(ctx);
-		GradientDrawable ringBg = new GradientDrawable();
-		ringBg.setShape(GradientDrawable.OVAL);
-		ringBg.setColor(0x14D9B25E);
-		ringBg.setStroke(dp(3), GOLD);
-		ring.setBackground(ringBg);
-		ring.setElevation(dp(6));
-		LinearLayout sp = new LinearLayout(ctx);
-		sp.setOrientation(LinearLayout.VERTICAL);
-		sp.setGravity(Gravity.CENTER);
-		speed = new TextView(ctx);
-		speed.setText("0");
-		speed.setTextSize(30);
-		speed.setTypeface(Typeface.DEFAULT_BOLD);
-		speed.setTextColor(0xFFFFFFFF);
-		speed.setGravity(Gravity.CENTER);
-		speed.setIncludeFontPadding(false);
-		TextView unit = new TextView(ctx);
-		unit.setText("km/s");
-		unit.setTextSize(11);
-		unit.setTextColor(GOLD);
-		unit.setGravity(Gravity.CENTER);
-		sp.addView(speed);
-		sp.addView(unit);
-		ring.addView(sp, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-				ViewGroup.LayoutParams.MATCH_PARENT));
-
-		// Çıkış düğmesi
-		View exit = roundIconButton(ctx, IC_POWER, dp(44));
-		exit.setOnClickListener(v -> Dock.exit(MainActivityDelegate.get(v.getContext())));
-
-		top.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-		top.addView(ring, new LinearLayout.LayoutParams(dp(96), dp(96)));
-		var elp = new LinearLayout.LayoutParams(dp(44), dp(44));
-		elp.setMargins(dp(12), 0, 0, 0);
-		elp.gravity = Gravity.TOP;
-		top.addView(exit, elp);
-		return top;
-	}
-
 	private void setGps(String text, int dotColor) {
 		if (gps == null) return;
 		var s = new android.text.SpannableString("●  " + text);
 		s.setSpan(new android.text.style.ForegroundColorSpan(dotColor), 0, 1, 0);
 		gps.setTextColor(TEXT_DIM);
 		gps.setText(s);
-	}
-
-	// ---- Kart ----
-	private View createCard(Context ctx, int i) {
-		LinearLayout card = new LinearLayout(ctx);
-		card.setOrientation(LinearLayout.VERTICAL);
-		card.setPadding(dp(16), dp(16), dp(14), dp(14));
-
-		GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-				new int[]{0xFF1D1F26, 0xFF131419});
-		base.setCornerRadius(dp(24));
-		base.setStroke(dp(1), 0x22FFFFFF);
-		GradientDrawable glow = new GradientDrawable();
-		glow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
-		glow.setColors(new int[]{(COLORS[i][0] & 0x00FFFFFF) | 0x38000000, 0x00000000});
-		glow.setGradientCenter(0.15f, 0.1f);
-		glow.setGradientRadius(dp(170));
-		glow.setCornerRadius(dp(24));
-		card.setBackground(new LayerDrawable(new Drawable[]{base, glow}));
-		card.setElevation(dp(8));
-
-		// Üst satır: renkli ikon karesi + ok
-		LinearLayout topRow = new LinearLayout(ctx);
-		topRow.setOrientation(LinearLayout.HORIZONTAL);
-		TextView icon = new TextView(ctx);
-		icon.setText(ICONS[i]);
-		icon.setTextSize(24);
-		icon.setGravity(Gravity.CENTER);
-		GradientDrawable tile = new GradientDrawable(GradientDrawable.Orientation.TL_BR, COLORS[i]);
-		tile.setCornerRadius(dp(16));
-		icon.setBackground(tile);
-		icon.setElevation(dp(4));
-		topRow.addView(icon, new LinearLayout.LayoutParams(dp(52), dp(52)));
-		topRow.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
-		ImageView chev = new ImageView(ctx);
-		chev.setImageDrawable(new LineIcon(IC_CHEVRON, 0x66FFFFFF, dp(2)));
-		topRow.addView(chev, new LinearLayout.LayoutParams(dp(20), dp(20)));
-		card.addView(topRow);
-
-		card.addView(new View(ctx), new LinearLayout.LayoutParams(1, 0, 1f));
-
-		TextView name = new TextView(ctx);
-		name.setText(NAMES[i]);
-		name.setTextSize(18);
-		name.setTypeface(Typeface.DEFAULT_BOLD);
-		name.setTextColor(0xFFFFFFFF);
-		name.setSingleLine(true);
-		TextView sub = new TextView(ctx);
-		sub.setText(SUBS[i]);
-		sub.setTextSize(12);
-		sub.setTextColor(TEXT_DIM);
-		sub.setSingleLine(true);
-		card.addView(name);
-		card.addView(sub);
-
-		card.setOnClickListener(v -> open(i, MainActivityDelegate.get(v.getContext())));
-		// Dokunma efekti: kart hafifçe yatar ve küçülür
-		card.setOnTouchListener((v, e) -> {
-			int a = e.getActionMasked();
-			if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE) {
-				float nx = (e.getX() / v.getWidth() - 0.5f) * 2f;
-				float ny = (e.getY() / v.getHeight() - 0.5f) * 2f;
-				v.animate().rotationY(nx * 6f).rotationX(-ny * 6f).scaleX(0.96f).scaleY(0.96f)
-						.setDuration(80).start();
-			} else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
-				v.animate().rotationX(0f).rotationY(0f).scaleX(1f).scaleY(1f).setDuration(160).start();
-			}
-			return false;
-		});
-		card.setCameraDistance(dp(12000));
-		return card;
 	}
 
 	private View roundIconButton(Context ctx, int icon, int size) {
@@ -484,7 +498,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 				// Fermata'nın yuvarlak düğmesi: video dışında gizli (işini alt çubuk yapıyor)
 				View fb = a.getFloatingButton();
-				if (fb != null && !video && fb.getVisibility() == View.VISIBLE) fb.setVisibility(View.GONE);
+				if (fb != null && fb.getVisibility() == View.VISIBLE) fb.setVisibility(View.GONE);
+
+				// Video izlerken Fermata'nın üst çubuğu da gizli: ekranda sadece video ve oynatıcı kartı
+				ToolBarView vtb = a.getToolBar();
+				if (video && vtb != null && vtb.getVisibility() != View.GONE) vtb.setVisibility(View.GONE);
 
 				// Üst çubuk: liste ve ayar ekranlarında yalnız arama açıkken görünür
 				ToolBarView tb = a.getToolBar();
@@ -561,9 +579,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			bg.setStroke((int) d, 0x59D9B25E);
 			cp.setBackground(bg);
 			cp.setElevation(12 * d);
-			int p = (int) (6 * d);
-			cp.setPadding(p, p, p, p);
-			cp.setClipToOutline(true);
+			// Dikey boşluk eklemiyoruz: panelin yüksekliği sabit, düğmeler kesilmesin
+			cp.setPadding((int) (8 * d), cp.getPaddingTop(), (int) (8 * d), cp.getPaddingBottom());
 			tintTree(cp, d);
 		}
 
@@ -576,11 +593,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						android.content.res.ColorStateList.valueOf(0x55FFFFFF));
 			} else if (v instanceof ImageView iv) {
 				if (iv.getId() == R.id.control_play_pause) {
-					GradientDrawable pill = new GradientDrawable();
-					pill.setCornerRadius(18 * d);
-					pill.setColor(GOLD);
-					iv.setBackground(new android.graphics.drawable.InsetDrawable(pill,
-							(int) (10 * d), 0, (int) (10 * d), 0));
+					iv.setBackground(new CenterPill(GOLD, (int) (58 * d), (int) (30 * d)));
+					iv.setPadding(iv.getPaddingLeft(), (int) (7 * d), iv.getPaddingRight(), (int) (7 * d));
 					iv.setImageTintList(android.content.res.ColorStateList.valueOf(0xFF111111));
 				} else {
 					iv.setImageTintList(android.content.res.ColorStateList.valueOf(0xFFF2F2F2));
@@ -744,6 +758,43 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				exitTapTime = now;
 				toast(a, "Çıkmak için tekrar dokunun");
 			}
+		}
+	}
+
+	/** Düğmenin ortasında sabit boyutlu altın hap (düğme ne kadar geniş olursa olsun). */
+	static final class CenterPill extends Drawable {
+		private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+		private final int w, h;
+		private final RectF r = new RectF();
+
+		CenterPill(int color, int w, int h) {
+			paint.setColor(color);
+			this.w = w;
+			this.h = h;
+		}
+
+		@Override
+		public void draw(@NonNull Canvas c) {
+			Rect b = getBounds();
+			float pw = Math.min(w, b.width()), ph = Math.min(h, b.height());
+			r.set(b.exactCenterX() - pw / 2, b.exactCenterY() - ph / 2,
+					b.exactCenterX() + pw / 2, b.exactCenterY() + ph / 2);
+			c.drawRoundRect(r, ph / 2, ph / 2, paint);
+		}
+
+		@Override
+		public void setAlpha(int alpha) {
+			paint.setAlpha(alpha);
+		}
+
+		@Override
+		public void setColorFilter(@Nullable ColorFilter cf) {
+			paint.setColorFilter(cf);
+		}
+
+		@Override
+		public int getOpacity() {
+			return PixelFormat.TRANSLUCENT;
 		}
 	}
 
