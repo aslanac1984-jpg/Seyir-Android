@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - '*.zip'
+      - 'HomeFragment.java'
 
 jobs:
   build:
@@ -45,6 +46,10 @@ jobs:
           SRC=$(dirname "$MANIFEST")
           echo "Kaynak klasor: $SRC"
           cp -r "$SRC"/. Fermata/fermata/src/main/
+          if [ -f seyir/HomeFragment.java ]; then
+            echo "Yeni HomeFragment.java kullaniliyor"
+            cp seyir/HomeFragment.java Fermata/fermata/src/main/java/me/aap/fermata/ui/fragment/HomeFragment.java
+          fi
           ls -l Fermata/fermata/src/main/java/me/aap/fermata/ui/fragment/HomeFragment.java
           grep -n "Seyir Auto" Fermata/fermata/src/main/res/values/strings.xml | head -3
 
