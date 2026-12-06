@@ -454,12 +454,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			title.setPadding((int) (14 * d), 0, (int) (6 * d), 0);
 			pill.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-			View search = circle(ctx, d, IC_SEARCH, 44, 0xFFFFFFFF, 0xFF1F2025, 0xFF34353B, 1, v -> search(a));
 			View add = circle(ctx, d, IC_ADD, 44, GOLD, 0xFF1F2025, 0xFF34353B, 1, v -> add(a));
-			View del = circle(ctx, d, IC_DELETE, 44, 0xFFFF7A7A, 0xFF1F2025, 0xFF34353B, 1, v -> delete(a));
 			View mic = circle(ctx, d, IC_MIC, 44, 0xFFFFFFFF, 0xFF1F2025, 0xFF34353B, 1,
 					v -> a.startVoiceAssistant());
-			for (View b : new View[]{search, add, del, mic}) {
+			for (View b : new View[]{add, mic}) {
 				var lp = new LinearLayout.LayoutParams((int) (44 * d), (int) (44 * d));
 				lp.setMargins((int) (4 * d), 0, 0, 0);
 				pill.addView(b, lp);
@@ -506,10 +504,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				// İçerik alt çubuğun altında kalmasın
 				int reserve = show ? barH : 0;
 				View cp = a.getControlPanel();
+				if (cp != null) styleControlPanel(cp, d);
+				int side = (int) (10 * d);
+				int cpBottom = show ? reserve : side;
 				if (cp != null && cp.getLayoutParams() instanceof
 						androidx.constraintlayout.widget.ConstraintLayout.LayoutParams clp
-						&& clp.bottomMargin != reserve) {
-					clp.bottomMargin = reserve;
+						&& (clp.bottomMargin != cpBottom || clp.leftMargin != side)) {
+					clp.bottomMargin = cpBottom;
+					clp.leftMargin = side;
+					clp.rightMargin = side;
 					cp.setLayoutParams(clp);
 				}
 				View body = a.getBody();
@@ -520,6 +523,21 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					body.setLayoutParams(blp);
 				}
 
+				// Çubuğu telefonun alt gezinme tuşlarının üstüne taşı
+				View main = (body != null) ? (View) body.getParent() : null;
+				if (main != null) {
+					int[] p1 = new int[2], p2 = new int[2];
+					fl.getLocationInWindow(p1);
+					main.getLocationInWindow(p2);
+					int lift = Math.max(0, (p1[1] + fl.getHeight()) - (p2[1] + main.getHeight()))
+							+ main.getPaddingBottom();
+					var flp = (FrameLayout.LayoutParams) bar.getLayoutParams();
+					if (flp.bottomMargin != lift) {
+						flp.bottomMargin = lift;
+						bar.setLayoutParams(flp);
+					}
+				}
+
 				if (!show) return;
 				CharSequence t = f.getTitle();
 				if (t == null) t = "";
@@ -527,12 +545,52 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 				BrowsableItem root = rootParent(f);
 				boolean tv = f.getClass().getSimpleName().startsWith("Tv");
-				setVis(search, f instanceof MediaLibFragment);
 				setVis(add, (root != null) && (tv || f instanceof FoldersFragment));
-				setVis(del, (root != null) && (root instanceof ItemContainer || root instanceof Folders));
 			};
 			fl.getViewTreeObserver().addOnGlobalLayoutListener(l);
 			fl.requestLayout();
+		}
+
+		/** Oynatıcı paneli: altta yüzen koyu "cam kart", altın oynat düğmesi, beyaz ikonlar. */
+		private static void styleControlPanel(View cp, float d) {
+			if ("seyir_cp".equals(cp.getTag())) return;
+			cp.setTag("seyir_cp");
+			GradientDrawable bg = new GradientDrawable();
+			bg.setCornerRadius(20 * d);
+			bg.setColor(0xE6141518);
+			bg.setStroke((int) d, 0x59D9B25E);
+			cp.setBackground(bg);
+			cp.setElevation(12 * d);
+			int p = (int) (6 * d);
+			cp.setPadding(p, p, p, p);
+			cp.setClipToOutline(true);
+			tintTree(cp, d);
+		}
+
+		private static void tintTree(View v, float d) {
+			if (v instanceof android.widget.SeekBar sb) {
+				var gold = android.content.res.ColorStateList.valueOf(GOLD);
+				sb.setProgressTintList(gold);
+				sb.setThumbTintList(gold);
+				sb.setProgressBackgroundTintList(
+						android.content.res.ColorStateList.valueOf(0x55FFFFFF));
+			} else if (v instanceof ImageView iv) {
+				if (iv.getId() == R.id.control_play_pause) {
+					GradientDrawable pill = new GradientDrawable();
+					pill.setCornerRadius(18 * d);
+					pill.setColor(GOLD);
+					iv.setBackground(new android.graphics.drawable.InsetDrawable(pill,
+							(int) (10 * d), 0, (int) (10 * d), 0));
+					iv.setImageTintList(android.content.res.ColorStateList.valueOf(0xFF111111));
+				} else {
+					iv.setImageTintList(android.content.res.ColorStateList.valueOf(0xFFF2F2F2));
+				}
+			} else if (v instanceof TextView tv) {
+				tv.setTextColor(0xFFCFCFCF);
+			}
+			if (v instanceof ViewGroup g) {
+				for (int i = 0; i < g.getChildCount(); i++) tintTree(g.getChildAt(i), d);
+			}
 		}
 
 		private static void setVis(View v, boolean visible) {
