@@ -38,14 +38,8 @@ jobs:
 
       - name: Seyir degisikliklerini uygula
         run: |
-          mkdir seyir_zip
-          ZIP=$(ls seyir/*.zip | head -1)
-          echo "Zip: $ZIP"
-          unzip -q "$ZIP" -d seyir_zip
-          MANIFEST=$(find seyir_zip -path '*/fermata/src/main/AndroidManifest.xml' | head -1)
-          SRC=$(dirname "$MANIFEST")
-          echo "Kaynak klasor: $SRC"
-          cp -r "$SRC"/. Fermata/fermata/src/main/
+          mkdir -p seyir_zip
+          for ZIP in seyir/*.zip; do echo "Zip: $ZIP"; rm -rf seyir_zip && mkdir seyir_zip; unzip -q -o "$ZIP" -d seyir_zip; MANIFEST=$(find seyir_zip -path '*/fermata/src/main/AndroidManifest.xml' | head -1); if [ -n "$MANIFEST" ]; then SRC=$(dirname "$MANIFEST"); elif [ -d seyir_zip/res ]; then SRC=seyir_zip; else echo "Atlandi: $ZIP"; continue; fi; echo "Kaynak klasor: $SRC"; cp -r "$SRC"/. Fermata/fermata/src/main/; done; sed -i 's#android:icon="@drawable/launcher"#android:icon="@drawable/seyir_launcher"#' Fermata/fermata/src/main/AndroidManifest.xml; grep -n 'android:icon' Fermata/fermata/src/main/AndroidManifest.xml | head -3
           if [ -f seyir/HomeFragment.java ]; then
             echo "Yeni HomeFragment.java kullaniliyor"
             cp seyir/HomeFragment.java Fermata/fermata/src/main/java/me/aap/fermata/ui/fragment/HomeFragment.java
