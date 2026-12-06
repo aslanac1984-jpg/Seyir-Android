@@ -56,12 +56,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	private static final int GOLD = 0xFFD9B25E;
 	private static final int TEXT_DIM = 0xFF8E8F95;
 	private static final String[] NAMES =
-			{"TV", "Medya", "YouTube", "Web", "Favoriler", "Listeler", "Sesli Asistan", "Ayarlar"};
+			{"TV", "Radyo", "YouTube", "Web", "Favoriler", "Listeler", "Sesli Asistan", "Ayarlar"};
 	private static final String[] SUBS =
-			{"Canlı kanallar", "Müzik ve video", "Videolar", "İnternet", "Sevdikleriniz",
+			{"Canlı kanallar", "Canlı radyo", "Videolar", "İnternet", "Sevdikleriniz",
 					"Çalma listeleri", "Sesle kontrol", "Uygulama ayarları"};
-	private static final String[] ICONS =
-			{"📺", "🎵", "▶️", "🌐", "⭐", "📋", "🎤", "⚙️"};
 	private static final int[][] COLORS = {
 			{0xFF00C6FF, 0xFF0072FF}, {0xFF8E2DE2, 0xFFB621FE}, {0xFFFF416C, 0xFFFF4B2B},
 			{0xFF11998E, 0xFF38EF7D}, {0xFFF7971E, 0xFFFFC23E}, {0xFF4568DC, 0xFFB06AB3},
@@ -69,7 +67,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 	// Çizim ikonları (24x24 ızgarada)
 	private static final int IC_BACK = 0, IC_HOME = 1, IC_POWER = 2, IC_CHEVRON = 3,
-			IC_SEARCH = 4, IC_ADD = 5, IC_DELETE = 6, IC_MIC = 7;
+			IC_SEARCH = 4, IC_ADD = 5, IC_DELETE = 6, IC_MIC = 7,
+			IC_TV = 8, IC_RADIO = 9, IC_PLAY = 10, IC_WEB = 11, IC_STAR = 12, IC_LIST = 13,
+			IC_SETTINGS = 14;
+	// Kart simgeleri (NAMES ile aynı sırada)
+	private static final int[] CARD_ICONS =
+			{IC_TV, IC_RADIO, IC_PLAY, IC_WEB, IC_STAR, IC_LIST, IC_MIC, IC_SETTINGS};
 
 	private TextView speed;
 	private TextView gps;
@@ -236,19 +239,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		t.setPadding(dp(14), dp(12), dp(14), dp(12));
 		t.setBackground(box(bg, stroke));
 
-		TextView icon = new TextView(ctx);
-		icon.setText(ICONS[i]);
-		icon.setTextSize(wide ? 22 : 24);
-		icon.setGravity(Gravity.CENTER);
-		if (wide) {
-			GradientDrawable sq = new GradientDrawable(GradientDrawable.Orientation.TL_BR, COLORS[i]);
-			sq.setCornerRadius(dp(12));
-			icon.setBackground(sq);
-			t.addView(icon, new LinearLayout.LayoutParams(dp(44), dp(44)));
-		} else {
-			t.addView(icon);
-			t.addView(new View(ctx), h(1));
-		}
+		// Renkli yuvarlak kare içinde beyaz çizgi simge
+		ImageView icon = new ImageView(ctx);
+		icon.setImageDrawable(new LineIcon(CARD_ICONS[i], 0xFFFFFFFF, dp(2)));
+		int ip = dp(10);
+		icon.setPadding(ip, ip, ip, ip);
+		GradientDrawable sq = new GradientDrawable(GradientDrawable.Orientation.TL_BR, COLORS[i]);
+		sq.setCornerRadius(dp(14));
+		icon.setBackground(sq);
+		icon.setElevation(dp(3));
+		t.addView(icon, new LinearLayout.LayoutParams(dp(46), dp(46)));
+		if (!wide) t.addView(new View(ctx), h(1));
 
 		LinearLayout texts = col(ctx);
 		if (wide) texts.setPadding(dp(12), 0, 0, 0);
@@ -853,6 +854,49 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					path.addRoundRect(new RectF(9, 3, 15, 14), 3, 3, Path.Direction.CW);
 					path.addArc(new RectF(5.5f, 5.5f, 18.5f, 17.5f), 0, 180);
 					path.moveTo(12, 17.5f); path.lineTo(12, 21);
+				}
+				case IC_TV -> {
+					path.addRoundRect(new RectF(3, 6.5f, 21, 18.5f), 2.5f, 2.5f, Path.Direction.CW);
+					path.moveTo(8.5f, 3); path.lineTo(12, 6.5f); path.lineTo(15.5f, 3);
+					path.moveTo(9, 21.5f); path.lineTo(15, 21.5f);
+				}
+				case IC_RADIO -> {
+					path.addRoundRect(new RectF(3, 8.5f, 21, 20.5f), 2.5f, 2.5f, Path.Direction.CW);
+					path.moveTo(6.5f, 8.5f); path.lineTo(17, 3.5f);
+					path.addCircle(15.5f, 14.5f, 3, Path.Direction.CW);
+					path.moveTo(6.5f, 12.8f); path.lineTo(10, 12.8f);
+					path.moveTo(6.5f, 16.2f); path.lineTo(10, 16.2f);
+				}
+				case IC_PLAY -> {
+					path.addRoundRect(new RectF(2.5f, 5.5f, 21.5f, 18.5f), 4, 4, Path.Direction.CW);
+					path.moveTo(10, 9); path.lineTo(15, 12); path.lineTo(10, 15); path.close();
+				}
+				case IC_WEB -> {
+					path.addCircle(12, 12, 9, Path.Direction.CW);
+					path.addOval(new RectF(8, 3, 16, 21), Path.Direction.CW);
+					path.moveTo(3, 12); path.lineTo(21, 12);
+				}
+				case IC_STAR -> {
+					path.moveTo(12, 3.5f); path.lineTo(14.6f, 8.8f); path.lineTo(20.4f, 9.6f);
+					path.lineTo(16.2f, 13.7f); path.lineTo(17.2f, 19.5f); path.lineTo(12, 16.8f);
+					path.lineTo(6.8f, 19.5f); path.lineTo(7.8f, 13.7f); path.lineTo(3.6f, 9.6f);
+					path.lineTo(9.4f, 8.8f); path.close();
+				}
+				case IC_LIST -> {
+					path.moveTo(9, 7); path.lineTo(20, 7);
+					path.moveTo(9, 12); path.lineTo(20, 12);
+					path.moveTo(9, 17); path.lineTo(20, 17);
+					path.addCircle(4.8f, 7, 0.6f, Path.Direction.CW);
+					path.addCircle(4.8f, 12, 0.6f, Path.Direction.CW);
+					path.addCircle(4.8f, 17, 0.6f, Path.Direction.CW);
+				}
+				case IC_SETTINGS -> {
+					path.moveTo(4, 7); path.lineTo(6.8f, 7); path.moveTo(11.2f, 7); path.lineTo(20, 7);
+					path.moveTo(4, 12); path.lineTo(12.8f, 12); path.moveTo(17.2f, 12); path.lineTo(20, 12);
+					path.moveTo(4, 17); path.lineTo(5.8f, 17); path.moveTo(10.2f, 17); path.lineTo(20, 17);
+					path.addCircle(9, 7, 2.2f, Path.Direction.CW);
+					path.addCircle(15, 12, 2.2f, Path.Direction.CW);
+					path.addCircle(8, 17, 2.2f, Path.Direction.CW);
 				}
 				default -> {
 					path.moveTo(9, 5.5f); path.lineTo(15.5f, 12); path.lineTo(9, 18.5f);
