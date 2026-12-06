@@ -40,7 +40,12 @@ import me.aap.fermata.R;
 import me.aap.fermata.addon.AddonManager;
 import me.aap.fermata.addon.FermataAddon;
 import me.aap.fermata.addon.FermataFragmentAddon;
+import me.aap.fermata.media.lib.ItemContainer;
+import me.aap.fermata.media.lib.MediaLib.BrowsableItem;
+import me.aap.fermata.media.lib.MediaLib.Folders;
+import me.aap.fermata.media.lib.MediaLib.Item;
 import me.aap.fermata.ui.activity.MainActivityDelegate;
+import me.aap.utils.async.FutureSupplier;
 import me.aap.utils.ui.fragment.ActivityFragment;
 import me.aap.utils.ui.view.ToolBarView;
 
@@ -64,7 +69,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			{0xFF00B4DB, 0xFF0083B0}, {0xFF5B6573, 0xFF39424E}};
 
 	// Çizim ikonları (24x24 ızgarada)
-	private static final int IC_BACK = 0, IC_HOME = 1, IC_POWER = 2, IC_CHEVRON = 3;
+	private static final int IC_BACK = 0, IC_HOME = 1, IC_POWER = 2, IC_CHEVRON = 3,
+			IC_SEARCH = 4, IC_ADD = 5, IC_DELETE = 6, IC_MIC = 7;
 
 	private TextView speed;
 	private TextView gps;
@@ -398,7 +404,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	}
 
 	// =====================================================================
-	// Alt menüyü gizleyen ve diğer ekranlarda Geri / Ana Sayfa / Çıkış gösteren çubuk
+	// Alt çubuk: [Geri] Başlık [Ara] [Ekle] [Sil] [Mikrofon]   [Ana Sayfa]
+	// Fermata'nın alt menüsü ve yuvarlak düğmesi gizlenir.
 	// =====================================================================
 	static final class Dock {
 		private static final String TAG = "seyir_dock";
@@ -409,114 +416,163 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (!(content instanceof FrameLayout fl) || fl.findViewWithTag(TAG) != null) return;
 			Context ctx = fl.getContext();
 			float d = ctx.getResources().getDisplayMetrics().density;
+			int pad = (int) (10 * d);
+			int pillH = (int) (60 * d);
+			final int barH = pillH + 2 * pad;
 
-			LinearLayout dock = new LinearLayout(ctx);
-			dock.setTag(TAG);
-			dock.setOrientation(LinearLayout.HORIZONTAL);
-			dock.setGravity(Gravity.CENTER_VERTICAL);
-			int p = (int) (6 * d);
-			dock.setPadding(p, p, p, p);
-			GradientDrawable bg = new GradientDrawable();
-			bg.setCornerRadius(30 * d);
-			bg.setColor(0xF0141518);
-			bg.setStroke((int) d, 0x40D9B25E);
-			dock.setBackground(bg);
-			dock.setElevation(14 * d);
-			dock.setVisibility(View.GONE);
+			LinearLayout bar = new LinearLayout(ctx);
+			bar.setTag(TAG);
+			bar.setOrientation(LinearLayout.HORIZONTAL);
+			bar.setGravity(Gravity.CENTER_VERTICAL);
+			bar.setPadding(pad, pad, pad, pad);
+			bar.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+					new int[]{0x000B0B0C, 0xF00B0B0C}));
+			bar.setElevation(14 * d);
+			bar.setVisibility(View.GONE);
 
-			dock.addView(item(ctx, d, IC_BACK, "Geri", v -> back(a)));
-			dock.addView(item(ctx, d, IC_HOME, "Ana Sayfa", v -> home(a)));
-			dock.addView(item(ctx, d, IC_POWER, "Çıkış", v -> exit(a)));
+			// Hap şeklindeki ana bölüm
+			LinearLayout pill = new LinearLayout(ctx);
+			pill.setOrientation(LinearLayout.HORIZONTAL);
+			pill.setGravity(Gravity.CENTER_VERTICAL);
+			int pp = (int) (6 * d);
+			pill.setPadding(pp, pp, pp, pp);
+			GradientDrawable pbg = new GradientDrawable();
+			pbg.setCornerRadius(pillH / 2f);
+			pbg.setColor(0xFF17181C);
+			pbg.setStroke((int) d, 0xFF2C2D33);
+			pill.setBackground(pbg);
 
-			var lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-					ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START);
-			int m = (int) (14 * d);
-			lp.setMargins(m, m, m, m);
-			fl.addView(dock, lp);
+			View back = circle(ctx, d, IC_BACK, 48, GOLD, 0xFF2A2418, GOLD, 2, v -> back(a));
+			pill.addView(back);
 
-			final boolean[] fbHiddenByUs = {false};
+			TextView title = new TextView(ctx);
+			title.setTextSize(20);
+			title.setTypeface(Typeface.DEFAULT_BOLD);
+			title.setTextColor(0xFFFFFFFF);
+			title.setSingleLine(true);
+			title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+			title.setPadding((int) (14 * d), 0, (int) (6 * d), 0);
+			pill.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+			View search = circle(ctx, d, IC_SEARCH, 44, 0xFFFFFFFF, 0xFF1F2025, 0xFF34353B, 1, v -> search(a));
+			View add = circle(ctx, d, IC_ADD, 44, GOLD, 0xFF1F2025, 0xFF34353B, 1, v -> add(a));
+			View del = circle(ctx, d, IC_DELETE, 44, 0xFFFF7A7A, 0xFF1F2025, 0xFF34353B, 1, v -> delete(a));
+			View mic = circle(ctx, d, IC_MIC, 44, 0xFFFFFFFF, 0xFF1F2025, 0xFF34353B, 1,
+					v -> a.startVoiceAssistant());
+			for (View b : new View[]{search, add, del, mic}) {
+				var lp = new LinearLayout.LayoutParams((int) (44 * d), (int) (44 * d));
+				lp.setMargins((int) (4 * d), 0, 0, 0);
+				pill.addView(b, lp);
+			}
+			bar.addView(pill, new LinearLayout.LayoutParams(0, pillH, 1f));
+
+			View home = circle(ctx, d, IC_HOME, 60, 0xFFFFFFFF, 0xFF17181C, 0xFF2C2D33, 1, v -> home(a));
+			var hlp = new LinearLayout.LayoutParams(pillH, pillH);
+			hlp.setMargins((int) (8 * d), 0, 0, 0);
+			bar.addView(home, hlp);
+
+			fl.addView(bar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+
 			ViewTreeObserver.OnGlobalLayoutListener l = () -> {
 				ActivityFragment f = a.getActiveFragment();
-				boolean home = f instanceof HomeFragment;
+				boolean home0 = f instanceof HomeFragment;
 				boolean video = a.isVideoMode();
+				boolean show = (f != null) && !home0 && !video;
 
-				// 1) Alt menü çubuğu her zaman gizli
+				// Fermata'nın alt menüsü her zaman gizli
 				View nb = a.getNavBar();
 				if (nb != null && nb.getVisibility() != View.GONE) nb.setVisibility(View.GONE);
 
-				// 2) Ana ekranda Fermata'nın yuvarlak geri düğmesi kartların üstüne binmesin
+				// Fermata'nın yuvarlak düğmesi: video dışında gizli (işini alt çubuk yapıyor)
 				View fb = a.getFloatingButton();
-				if (fb != null) {
-					if (home && !video && fb.getVisibility() == View.VISIBLE) {
-						fb.setVisibility(View.GONE);
-						fbHiddenByUs[0] = true;
-					} else if (!home && fbHiddenByUs[0]) {
-						fbHiddenByUs[0] = false;
-						fb.setVisibility(View.VISIBLE);
-					}
-				}
+				if (fb != null && !video && fb.getVisibility() == View.VISIBLE) fb.setVisibility(View.GONE);
 
-				// 3) Ana ekrandan çıkınca üst çubuk geri gelsin
+				// Üst çubuk: liste ve ayar ekranlarında yalnız arama açıkken görünür
 				ToolBarView tb = a.getToolBar();
-				if (!home && !video && !a.isBarsHidden() && tb != null && tb.getVisibility() == View.GONE
+				if (show && !a.isBarsHidden() && tb != null
 						&& tb.getMediator() != ToolBarView.Mediator.Invisible.instance) {
-					tb.setVisibility(View.VISIBLE);
+					View filter = tb.findViewById(me.aap.utils.R.id.tool_bar_filter);
+					boolean searching = filter != null && filter.getVisibility() == View.VISIBLE;
+					boolean hideTb = (f instanceof MediaLibFragment || f instanceof SettingsFragment)
+							&& !searching;
+					int want = hideTb ? View.GONE : View.VISIBLE;
+					if (tb.getVisibility() != want) tb.setVisibility(want);
 				}
 
-				// 4) Geri / Ana Sayfa / Çıkış çubuğu: ana ekran ve video dışında görünür
-				int vis = (f == null || home || video) ? View.GONE : View.VISIBLE;
-				if (dock.getVisibility() != vis) dock.setVisibility(vis);
+				if (bar.getVisibility() != (show ? View.VISIBLE : View.GONE))
+					bar.setVisibility(show ? View.VISIBLE : View.GONE);
 
-				// Oynatıcı paneli açıksa çubuk onun üstüne çıksın
+				// İçerik alt çubuğun altında kalmasın
+				int reserve = show ? barH : 0;
 				View cp = a.getControlPanel();
-				int bottom = m + ((cp != null && cp.getVisibility() == View.VISIBLE) ? cp.getHeight() : 0);
-				var dlp = (FrameLayout.LayoutParams) dock.getLayoutParams();
-				if (dlp.bottomMargin != bottom) {
-					dlp.bottomMargin = bottom;
-					dock.setLayoutParams(dlp);
+				if (cp != null && cp.getLayoutParams() instanceof
+						androidx.constraintlayout.widget.ConstraintLayout.LayoutParams clp
+						&& clp.bottomMargin != reserve) {
+					clp.bottomMargin = reserve;
+					cp.setLayoutParams(clp);
 				}
+				View body = a.getBody();
+				if (body != null && body.getLayoutParams() instanceof
+						androidx.constraintlayout.widget.ConstraintLayout.LayoutParams blp
+						&& blp.goneBottomMargin != reserve) {
+					blp.goneBottomMargin = reserve;
+					body.setLayoutParams(blp);
+				}
+
+				if (!show) return;
+				CharSequence t = f.getTitle();
+				if (t == null) t = "";
+				if (!t.toString().contentEquals(title.getText())) title.setText(t);
+
+				BrowsableItem root = rootParent(f);
+				boolean tv = f.getClass().getSimpleName().startsWith("Tv");
+				setVis(search, f instanceof MediaLibFragment);
+				setVis(add, (root != null) && (tv || f instanceof FoldersFragment));
+				setVis(del, (root != null) && (root instanceof ItemContainer || root instanceof Folders));
 			};
 			fl.getViewTreeObserver().addOnGlobalLayoutListener(l);
 			fl.requestLayout();
 		}
 
-		private static View item(Context ctx, float d, int icon, String label, View.OnClickListener c) {
-			LinearLayout b = new LinearLayout(ctx);
-			b.setOrientation(LinearLayout.VERTICAL);
-			b.setGravity(Gravity.CENTER);
-			int p = (int) (4 * d);
+		private static void setVis(View v, boolean visible) {
+			int vis = visible ? View.VISIBLE : View.GONE;
+			if (v.getVisibility() != vis) v.setVisibility(vis);
+		}
+
+		/** Liste ekranının en üst seviyesindeysek o seviyenin öğesini döndürür, değilse null. */
+		@Nullable
+		private static BrowsableItem rootParent(ActivityFragment f) {
+			if (!(f instanceof MediaLibFragment mf)) return null;
+			MediaLibFragment.ListAdapter ad = mf.getAdapter();
+			if (ad == null) return null;
+			BrowsableItem p = ad.getParent();
+			return (p != null && p.getParent() == null) ? p : null;
+		}
+
+		private static View circle(Context ctx, float d, int icon, int sizeDp, int iconColor, int bgColor,
+															 int strokeColor, int strokeDp, View.OnClickListener c) {
+			ImageView b = new ImageView(ctx);
+			b.setImageDrawable(new LineIcon(icon, iconColor, (int) (2 * d)));
+			int p = (int) (sizeDp * d * 0.27f);
 			b.setPadding(p, p, p, p);
-			GradientDrawable press = new GradientDrawable();
-			press.setCornerRadius(24 * d);
-			press.setColor(0x00000000);
-			b.setBackground(press);
+			GradientDrawable bg = new GradientDrawable();
+			bg.setShape(GradientDrawable.OVAL);
+			bg.setColor(bgColor);
+			bg.setStroke((int) (strokeDp * d), strokeColor);
+			b.setBackground(bg);
 			b.setClickable(true);
 			b.setFocusable(true);
 			b.setOnClickListener(c);
+			b.setLayoutParams(new LinearLayout.LayoutParams((int) (sizeDp * d), (int) (sizeDp * d)));
 			b.setOnTouchListener((v, e) -> {
-				int a = e.getActionMasked();
-				if (a == MotionEvent.ACTION_DOWN) press.setColor(0x26D9B25E);
-				else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL)
-					press.setColor(0x00000000);
+				int act = e.getActionMasked();
+				if (act == MotionEvent.ACTION_DOWN) v.animate().scaleX(0.9f).scaleY(0.9f).setDuration(70).start();
+				else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL)
+					v.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
 				return false;
 			});
-
-			ImageView iv = new ImageView(ctx);
-			iv.setImageDrawable(new LineIcon(icon, icon == IC_POWER ? 0xFFFF7A7A : GOLD, (int) (2 * d)));
-			b.addView(iv, new LinearLayout.LayoutParams((int) (26 * d), (int) (26 * d)));
-			TextView t = new TextView(ctx);
-			t.setText(label);
-			t.setTextSize(10);
-			t.setTextColor(0xFFDDDDDD);
-			t.setGravity(Gravity.CENTER);
-			t.setSingleLine(true);
-			b.addView(t);
-			return wrap(b, (int) (68 * d), (int) (54 * d));
-		}
-
-		private static View wrap(View v, int w, int h) {
-			v.setLayoutParams(new LinearLayout.LayoutParams(w, h));
-			return v;
+			return b;
 		}
 
 		static void back(MainActivityDelegate a) {
@@ -533,14 +589,102 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			a.showFragment(R.id.home_fragment);
 		}
 
+		static void search(MainActivityDelegate a) {
+			ToolBarView tb = a.getToolBar();
+			View btn = (tb == null) ? null : tb.findViewById(me.aap.utils.R.id.tool_bar_filter_button);
+			if (btn == null) {
+				toast(a, "Bu ekranda arama yok");
+				return;
+			}
+			tb.setVisibility(View.VISIBLE);
+			btn.performClick();
+		}
+
+		/** Ekle: TV'de IPTV kaynağı, Medya'da klasör. */
+		static void add(MainActivityDelegate a) {
+			ActivityFragment f = a.getActiveFragment();
+			if (f instanceof FoldersFragment ff) {
+				ff.addFolder();
+				return;
+			}
+			if (f == null) return;
+			a.getContextMenu().show(b -> {
+				b.setTitle("IPTV kaynağı ekle");
+				b.addItem(1, R.drawable.m3u, "Bağlantı ile liste ekle").setHandler(i -> tvAddSource(a, f));
+				b.addItem(2, R.drawable.m3u, "M3U oynatma listesi").setHandler(i -> tvAddSource(a, f));
+			});
+		}
+
+		private static boolean tvAddSource(MainActivityDelegate a, ActivityFragment f) {
+			// TV eklentisi ayrı modülde; kendi "kaynak ekle" ekranını açıyoruz
+			try {
+				f.getClass().getMethod("addSource").invoke(f);
+			} catch (Exception ex) {
+				toast(a, "Kaynak ekleme açılamadı");
+			}
+			return true;
+		}
+
+		/** Sil: en üst seviyedeki listelerden birini seçip siler (onay sorar). */
+		@SuppressWarnings({"unchecked", "rawtypes"})
+		static void delete(MainActivityDelegate a) {
+			ActivityFragment f = a.getActiveFragment();
+			BrowsableItem root = rootParent(f);
+			if (root == null) return;
+			root.getUnsortedChildren().main().onSuccess(list -> {
+				if (list == null || list.isEmpty()) {
+					toast(a, "Silinecek bir şey yok");
+					return;
+				}
+				a.getContextMenu().show(b -> {
+					b.setTitle("Silinecek listeyi seçin");
+					int id = 100;
+					for (Object o : (java.util.List) list) {
+						Item it = (Item) o;
+						b.addItem(id++, R.drawable.delete, it.getName()).setHandler(mi -> {
+							new android.os.Handler(android.os.Looper.getMainLooper())
+									.postDelayed(() -> confirmDelete(a, f, root, it), 150);
+							return true;
+						});
+					}
+				});
+			});
+		}
+
+		@SuppressWarnings({"unchecked", "rawtypes"})
+		private static void confirmDelete(MainActivityDelegate a, ActivityFragment f, BrowsableItem root,
+																			Item it) {
+			a.getContextMenu().show(b -> {
+				b.setTitle("\"" + it.getName() + "\" silinsin mi?");
+				b.addItem(1, R.drawable.delete, "Evet, sil").setHandler(mi -> {
+					FutureSupplier<Void> r;
+					if (root instanceof ItemContainer) r = ((ItemContainer) root).removeItem(it);
+					else if (root instanceof Folders fo) r = fo.removeItem(it);
+					else return true;
+					r.main().onSuccess(v -> {
+						if (f instanceof MediaLibFragment mf && mf.getAdapter() != null) {
+							MediaLibFragment.ListAdapter ad = mf.getAdapter();
+							ad.setParent(root);
+						}
+						toast(a, "Silindi");
+					});
+					return true;
+				});
+				b.addItem(2, "Vazgeç").setHandler(mi -> true);
+			});
+		}
+
+		private static void toast(MainActivityDelegate a, String msg) {
+			Toast.makeText(a.getContext().getApplicationContext(), msg, Toast.LENGTH_SHORT).show();
+		}
+
 		static void exit(MainActivityDelegate a) {
 			long now = SystemClock.elapsedRealtime();
 			if (now - exitTapTime < 2500) {
 				a.finish();
 			} else {
 				exitTapTime = now;
-				Toast.makeText(a.getContext().getApplicationContext(),
-						"Çıkmak için tekrar dokunun", Toast.LENGTH_SHORT).show();
+				toast(a, "Çıkmak için tekrar dokunun");
 			}
 		}
 	}
@@ -580,6 +724,26 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				case IC_POWER -> {
 					path.addArc(new RectF(4.5f, 5, 19.5f, 20), -55, 290);
 					path.moveTo(12, 3); path.lineTo(12, 11.5f);
+				}
+				case IC_SEARCH -> {
+					path.addCircle(10.5f, 10.5f, 6, Path.Direction.CW);
+					path.moveTo(15, 15); path.lineTo(20.5f, 20.5f);
+				}
+				case IC_ADD -> {
+					path.moveTo(12, 4.5f); path.lineTo(12, 19.5f);
+					path.moveTo(4.5f, 12); path.lineTo(19.5f, 12);
+				}
+				case IC_DELETE -> {
+					path.moveTo(4, 6.5f); path.lineTo(20, 6.5f);
+					path.moveTo(9.5f, 6.5f); path.lineTo(9.5f, 4); path.lineTo(14.5f, 4); path.lineTo(14.5f, 6.5f);
+					path.moveTo(6, 6.5f); path.lineTo(7, 20); path.lineTo(17, 20); path.lineTo(18, 6.5f);
+					path.moveTo(10, 10); path.lineTo(10, 16.5f);
+					path.moveTo(14, 10); path.lineTo(14, 16.5f);
+				}
+				case IC_MIC -> {
+					path.addRoundRect(new RectF(9, 3, 15, 14), 3, 3, Path.Direction.CW);
+					path.addArc(new RectF(5.5f, 5.5f, 18.5f, 17.5f), 0, 180);
+					path.moveTo(12, 17.5f); path.lineTo(12, 21);
 				}
 				default -> {
 					path.moveTo(9, 5.5f); path.lineTo(15.5f, 12); path.lineTo(9, 18.5f);
