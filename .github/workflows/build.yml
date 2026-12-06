@@ -53,6 +53,14 @@ jobs:
           ls -l Fermata/fermata/src/main/java/me/aap/fermata/ui/fragment/HomeFragment.java
           grep -n "Seyir Auto" Fermata/fermata/src/main/res/values/strings.xml | head -3
 
+      - name: Geri tusu ana sayfaya donsun
+        run: |
+          F=Fermata/fermata/src/main/java/me/aap/fermata/ui/activity/MainActivityDelegate.java
+          if ! grep -q "seyirBack" "$F"; then
+            sed -i 's|^\(\s*\)protected boolean exitOnBackPressed() {|\1public void onBackPressed() {\n\1\tif (!HomeFragment.seyirBack(this)) super.onBackPressed();\n\1}\n\n\1@Override\n\1protected boolean exitOnBackPressed() {|' "$F"
+          fi
+          grep -n "seyirBack" "$F"
+
       - name: Kokpit gorunumunu uygula
         run: |
           R=Fermata/fermata/src/main/res
