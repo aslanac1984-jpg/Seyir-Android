@@ -53,6 +53,43 @@ jobs:
           ls -l Fermata/fermata/src/main/java/me/aap/fermata/ui/fragment/HomeFragment.java
           grep -n "Seyir Auto" Fermata/fermata/src/main/res/values/strings.xml | head -3
 
+      - name: Kokpit gorunumunu uygula
+        run: |
+          R=Fermata/fermata/src/main/res
+          sed -i 's|<item name="cornerRadius">5dp</item>|<item name="cornerRadius">18dp</item>|; s|<item name="elevation">20dp</item>|<item name="elevation">6dp</item>|' $R/values/theme.xml
+          sed -i 's|android:layout_margin="1dp"|android:layout_margin="6dp" android:minHeight="76dp" android:padding="6dp"|' $R/layout/media_item_view.xml
+          sed -i 's|android:layout_margin="4dp"|android:layout_margin="8dp"|; s|android:layout_marginStart="4dp"|android:layout_marginStart="12dp"|' $R/layout/media_item_list_layout.xml
+          cat > $R/values/theme_black.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="AppTheme.Black">
+                  <item name="android:colorBackground">#0B0B0C</item>
+                  <item name="android:editTextColor">#FFFFFF</item>
+                  <item name="colorPrimaryDark">#0B0B0C</item>
+                  <item name="colorPrimary">#141416</item>
+                  <item name="colorOnPrimary">#D9B25E</item>
+                  <item name="android:textColorPrimary">#FFFFFF</item>
+                  <item name="colorSecondary">#17181B</item>
+                  <item name="colorOnSecondary">#D9B25E</item>
+                  <item name="android:textColorSecondary">#F2F2F2</item>
+                  <item name="boxStrokeColor">#2C2D31</item>
+                  <item name="alpha">1</item>
+                  <item name="colorSecondaryVariant">#4A3C18</item>
+                  <item name="android:textColorTertiary">#FFFFFF</item>
+                  <item name="colorSurface">#1E1F23</item>
+                  <item name="colorOnSurface">#FFFFFF</item>
+                  <item name="colorPrimarySurface">#141416</item>
+                  <item name="colorOnPrimarySurface">#D9B25E</item>
+                  <item name="colorAccent">#D9B25E</item>
+                  <item name="rippleColor">#66D9B25E</item>
+                  <item name="android:textColorHint">#8E8F95</item>
+                  <item name="colorControlNormal">#D9B25E</item>
+                  <item name="colorControlActivated">#D9B25E</item>
+              </style>
+          </resources>
+          EOF
+          grep -n cornerRadius $R/values/theme.xml | head -3
+
       - name: Derle
         working-directory: Fermata
         run: |
