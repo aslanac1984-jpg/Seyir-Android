@@ -69,23 +69,27 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	private static final int GOLD = 0xFFD9B25E;
 	private static final int TEXT_DIM = 0xFF8E8F95;
 	private static final String[] NAMES =
-			{"TV", "Radyo", "YouTube", "Web", "Favoriler", "Listeler", "Asistan", "Ayarlar", "Uygulamalar"};
+			{"TV", "Radyo", "YouTube", "Web", "Favoriler", "Listeler", "Asistan", "Ayarlar", "Uygulamalar",
+					"Müzik", "YouTube Müzik", "Haritalar"};
 	private static final String[] SUBS =
 			{"Canlı kanallar", "Canlı radyo", "Videolar", "İnternet", "Sevdikleriniz",
-					"Çalma listeleri", "Sesle kontrol", "Uygulama ayarları", "Telefon uygulamaları"};
+					"Çalma listeleri", "Sesle kontrol", "Uygulama ayarları", "Telefon uygulamaları",
+					"MP3 çalar", "Şarkılar ve listeler", "Google Haritalar"};
 	private static final int[][] COLORS = {
 			{0xFF00C6FF, 0xFF0072FF}, {0xFF8E2DE2, 0xFFB621FE}, {0xFFFF416C, 0xFFFF4B2B},
 			{0xFF11998E, 0xFF38EF7D}, {0xFFF7971E, 0xFFFFC23E}, {0xFF4568DC, 0xFFB06AB3},
-			{0xFF00B4DB, 0xFF0083B0}, {0xFF5B6573, 0xFF39424E}, {0xFFFC5C7D, 0xFF6A82FB}};
+			{0xFF00B4DB, 0xFF0083B0}, {0xFF5B6573, 0xFF39424E}, {0xFFFC5C7D, 0xFF6A82FB},
+			{0xFFF953C6, 0xFFB91D73}, {0xFFFF3B30, 0xFFB3001B}, {0xFF34A853, 0xFF1A73E8}};
 
 	// Çizim ikonları (24x24 ızgarada)
 	private static final int IC_BACK = 0, IC_HOME = 1, IC_POWER = 2, IC_CHEVRON = 3,
 			IC_SEARCH = 4, IC_ADD = 5, IC_DELETE = 6, IC_MIC = 7,
 			IC_TV = 8, IC_RADIO = 9, IC_PLAY = 10, IC_WEB = 11, IC_STAR = 12, IC_LIST = 13,
-			IC_SETTINGS = 14, IC_GRID = 15, IC_ROWS = 16, IC_APPS = 17;
+			IC_SETTINGS = 14, IC_GRID = 15, IC_ROWS = 16, IC_APPS = 17,
+			IC_MUSIC = 18, IC_YTMUSIC = 19, IC_MAP = 20;
 	// Kart simgeleri (NAMES ile aynı sırada)
 	private static final int[] CARD_ICONS =
-			{IC_TV, IC_RADIO, IC_PLAY, IC_WEB, IC_STAR, IC_LIST, IC_MIC, IC_SETTINGS, IC_APPS};
+			{IC_TV, IC_RADIO, IC_PLAY, IC_WEB, IC_STAR, IC_LIST, IC_MIC, IC_SETTINGS, IC_APPS, IC_MUSIC, IC_YTMUSIC, IC_MAP};
 
 	private TextView speed;
 	private TextView gps;
@@ -143,6 +147,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		r4.addView(tile(ctx, 6, 0xFF2A2418, 0xFF5A4A26, false), w(1));
 		r4.addView(tile(ctx, 7, BASE, EDGE, false), w(1));
 		root.addView(r4, h(1));
+
+		// 5. satır: Müzik (MP3) | YouTube Müzik (geniş) | Haritalar
+		LinearLayout r5 = row(ctx);
+		r5.addView(tile(ctx, 9, BASE, EDGE, false), w(1));
+		r5.addView(tile(ctx, 10, BASE, EDGE, true), w(2));
+		r5.addView(tile(ctx, 11, BASE, EDGE, false), w(1));
+		root.addView(r5, h(1));
 		return root;
 	}
 
@@ -351,8 +362,23 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			case 5 -> a.showFragment(R.id.playlists_fragment);
 			case 6 -> a.startVoiceAssistant();
 			case 8 -> AppsPanel.show(a);
+			case 9 -> a.showFragment(R.id.folders_fragment);
+			case 10 -> openWeb("https://music.youtube.com", a);
+			case 11 -> openWeb("https://www.google.com/maps", a);
 			default -> a.showFragment(R.id.settings_fragment);
 		}
+	}
+
+	/** Adresi Seyir'in kendi tarayıcısında açar (araç ekranında da görünür). */
+	private void openWeb(String url, MainActivityDelegate a) {
+		for (FermataAddon ad : AddonManager.get().getAddons()) {
+			if (ad instanceof FermataFragmentAddon f &&
+					ad.getClass().getSimpleName().equals("WebBrowserAddon")) {
+				a.showFragment(f.getFragmentId(), url);
+				return;
+			}
+		}
+		Toast.makeText(requireContext(), "Web eklentisi bulunamadı", Toast.LENGTH_SHORT).show();
 	}
 
 	private void openAddon(String key, MainActivityDelegate a) {
@@ -1440,6 +1466,24 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				case IC_ROWS -> {
 					path.addRoundRect(new RectF(4, 4.5f, 20, 9.5f), 1.5f, 1.5f, Path.Direction.CW);
 					path.addRoundRect(new RectF(4, 14.5f, 20, 19.5f), 1.5f, 1.5f, Path.Direction.CW);
+				}
+				case IC_MUSIC -> {
+					path.addCircle(7, 17.5f, 2.5f, Path.Direction.CW);
+					path.addCircle(17, 15.5f, 2.5f, Path.Direction.CW);
+					path.moveTo(9.5f, 17.5f); path.lineTo(9.5f, 5.5f); path.lineTo(19.5f, 3.5f);
+					path.lineTo(19.5f, 15.5f);
+					path.moveTo(9.5f, 9); path.lineTo(19.5f, 7);
+				}
+				case IC_YTMUSIC -> {
+					path.addCircle(12, 12, 9, Path.Direction.CW);
+					path.addCircle(12, 12, 5, Path.Direction.CW);
+					path.moveTo(10.6f, 9.8f); path.lineTo(14.2f, 12); path.lineTo(10.6f, 14.2f); path.close();
+				}
+				case IC_MAP -> {
+					path.moveTo(3, 6); path.lineTo(9, 4); path.lineTo(15, 6); path.lineTo(21, 4);
+					path.lineTo(21, 18); path.lineTo(15, 20); path.lineTo(9, 18); path.lineTo(3, 20); path.close();
+					path.moveTo(9, 4); path.lineTo(9, 18);
+					path.moveTo(15, 6); path.lineTo(15, 20);
 				}
 				case IC_APPS -> {
 					for (int r = 0; r < 3; r++)
