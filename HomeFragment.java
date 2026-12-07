@@ -4,6 +4,10 @@ import android.Manifest;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.RadialGradient;
+import android.graphics.Shader;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -43,6 +47,9 @@ import me.aap.fermata.media.lib.ItemContainer;
 import me.aap.fermata.media.lib.MediaLib.BrowsableItem;
 import me.aap.fermata.media.lib.MediaLib.Folders;
 import me.aap.fermata.media.lib.MediaLib.Item;
+import me.aap.fermata.media.lib.MediaLib.PlayableItem;
+import me.aap.fermata.media.engine.MediaEngine;
+import me.aap.fermata.ui.view.VideoView;
 import me.aap.fermata.ui.activity.MainActivityDelegate;
 import me.aap.utils.async.FutureSupplier;
 import me.aap.utils.ui.fragment.ActivityFragment;
@@ -69,7 +76,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	private static final int IC_BACK = 0, IC_HOME = 1, IC_POWER = 2, IC_CHEVRON = 3,
 			IC_SEARCH = 4, IC_ADD = 5, IC_DELETE = 6, IC_MIC = 7,
 			IC_TV = 8, IC_RADIO = 9, IC_PLAY = 10, IC_WEB = 11, IC_STAR = 12, IC_LIST = 13,
-			IC_SETTINGS = 14;
+			IC_SETTINGS = 14, IC_GRID = 15, IC_ROWS = 16;
 	// Kart simgeleri (NAMES ile aynı sırada)
 	private static final int[] CARD_ICONS =
 			{IC_TV, IC_RADIO, IC_PLAY, IC_WEB, IC_STAR, IC_LIST, IC_MIC, IC_SETTINGS};
@@ -472,7 +479,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			View add = circle(ctx, d, IC_ADD, 44, GOLD, 0xFF1F2025, 0xFF34353B, 1, v -> add(a));
 			View mic = circle(ctx, d, IC_MIC, 44, 0xFFFFFFFF, 0xFF1F2025, 0xFF34353B, 1,
 					v -> a.startVoiceAssistant());
-			for (View b : new View[]{add, mic}) {
+			// Liste / ızgara görünümü değiştirme düğmesi
+			LineIcon gridIcon = new LineIcon(IC_GRID, 0xFFFFFFFF, (int) (2 * d));
+			View grid = circle(ctx, d, IC_GRID, 44, 0xFFFFFFFF, 0xFF1F2025, 0xFF34353B, 1, v -> {
+				var prefs = a.getPrefs();
+				prefs.setGridViewPref(a, !prefs.getGridViewPref(a));
+				v.post(() -> v.getRootView().requestLayout());
+			});
+			((ImageView) grid).setImageDrawable(gridIcon);
+			for (View b : new View[]{grid, add, mic}) {
 				var lp = new LinearLayout.LayoutParams((int) (44 * d), (int) (44 * d));
 				lp.setMargins((int) (4 * d), 0, 0, 0);
 				pill.addView(b, lp);
@@ -557,6 +572,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					}
 				}
 
+				updateRadioVisual(a, fl, video);
+
 				if (!show) return;
 				CharSequence t = f.getTitle();
 				if (t == null) t = "";
@@ -565,9 +582,63 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				BrowsableItem root = rootParent(f);
 				boolean tv = f.getClass().getSimpleName().startsWith("Tv");
 				setVis(add, (root != null) && (tv || f instanceof FoldersFragment));
+				boolean lib = f instanceof MediaLibFragment;
+				setVis(grid, lib);
+				if (lib) gridIcon.setType(a.isGridView() ? IC_ROWS : IC_GRID);
 			};
 			fl.getViewTreeObserver().addOnGlobalLayoutListener(l);
 			fl.requestLayout();
+		}
+
+		private static boolean videoWasOn;
+		private static long videoStart;
+
+		/**
+		 * Radyo (görüntüsüz yayın) çalarken siyah ekran yerine animasyon gösterir.
+		 * Görüntü gelmezse 2,5 saniye sonra animasyon açılır; görüntü gelince kapanır.
+		 */
+		private static void updateRadioVisual(MainActivityDelegate a, FrameLayout fl, boolean video) {
+			VideoView vv;
+			try {
+				vv = a.getBody().getVideoView();
+			} catch (Exception ex) {
+				return;
+			}
+			if (vv == null) return;
+			View ov = vv.findViewWithTag(RadioVisual.TAG);
+			boolean radio = false;
+			String name = "";
+			long now = SystemClock.uptimeMillis();
+
+			if (video) {
+				if (!videoWasOn) {
+					videoWasOn = true;
+					videoStart = now;
+					fl.postDelayed(fl::requestLayout, 2600);
+				}
+				PlayableItem p = a.getCurrentPlayable();
+				MediaEngine eng = null;
+				try {
+					eng = a.getMediaSessionCallback().getEngine();
+				} catch (Exception ignore) {
+				}
+				boolean noPicture = (eng == null) || (eng.getVideoWidth() <= 0) || (eng.getVideoHeight() <= 0);
+				radio = noPicture && (((p != null) && !p.isVideo()) || (now - videoStart > 2500));
+				if (p != null) name = p.getName();
+				if (radio && (ov == null)) {
+					ov = new RadioVisual(vv.getContext());
+					vv.addView(ov, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+							ViewGroup.LayoutParams.MATCH_PARENT));
+				}
+			} else {
+				videoWasOn = false;
+			}
+
+			if (ov instanceof RadioVisual rv) {
+				rv.setStation(name);
+				int vis = radio ? View.VISIBLE : View.GONE;
+				if (rv.getVisibility() != vis) rv.setVisibility(vis);
+			}
 		}
 
 		/** Oynatıcı paneli: altta yüzen koyu "cam kart", altın oynat düğmesi, beyaz ikonlar. */
@@ -762,6 +833,138 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 	}
 
+	/**
+	 * Radyo ekranı: yavaşça renk değiştiren gün batımı zemini, nabız gibi atan halkalar,
+	 * ortada güneş, istasyon adı ve hareketli ses çubukları. Dokunmaları engellemez.
+	 */
+	static final class RadioVisual extends View {
+		static final String TAG = "seyir_radio";
+		private static final int[][] SKY = {
+				{0xFF2B1055, 0xFF7A2479}, {0xFF1B0B3A, 0xFFB0306F}, {0xFF0B1A3A, 0xFF5B2A86}};
+		private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+		private final Paint txt = new Paint(Paint.ANTI_ALIAS_FLAG);
+		private final RectF r = new RectF();
+		private final long t0 = SystemClock.uptimeMillis();
+		private String station = "";
+
+		RadioVisual(Context ctx) {
+			super(ctx);
+			setTag(TAG);
+			setClickable(false);
+			setFocusable(false);
+			txt.setTextAlign(Paint.Align.CENTER);
+		}
+
+		void setStation(String s) {
+			if (s == null) s = "";
+			if (!s.equals(station)) {
+				station = s;
+				invalidate();
+			}
+		}
+
+		private static int mix(int a, int b, float f) {
+			return Color.argb(
+					Math.round(Color.alpha(a) + (Color.alpha(b) - Color.alpha(a)) * f),
+					Math.round(Color.red(a) + (Color.red(b) - Color.red(a)) * f),
+					Math.round(Color.green(a) + (Color.green(b) - Color.green(a)) * f),
+					Math.round(Color.blue(a) + (Color.blue(b) - Color.blue(a)) * f));
+		}
+
+		@Override
+		protected void onDraw(@NonNull Canvas c) {
+			int w = getWidth(), h = getHeight();
+			if (w == 0 || h == 0) return;
+			float t = (SystemClock.uptimeMillis() - t0) / 1000f;
+			float m = Math.min(w, h);
+
+			// Zemin: 3 renk paleti arasında 8 saniyede bir yumuşak geçiş
+			float ph = (t / 8f) % SKY.length;
+			int i0 = (int) ph, i1 = (i0 + 1) % SKY.length;
+			float f = ph - i0;
+			f = f * f * (3 - 2 * f);
+			int top = mix(SKY[i0][0], SKY[i1][0], f), bottom = mix(SKY[i0][1], SKY[i1][1], f);
+			p.setShader(new LinearGradient(0, 0, 0, h, top, bottom, Shader.TileMode.CLAMP));
+			c.drawRect(0, 0, w, h, p);
+
+			float cx = w / 2f, cy = h * 0.36f, sr = m * 0.12f;
+
+			// Güneşin arkasındaki parıltı
+			p.setShader(new RadialGradient(cx, cy, sr * 3.2f, 0x66FF7AC6, 0x00FF7AC6, Shader.TileMode.CLAMP));
+			c.drawCircle(cx, cy, sr * 3.2f, p);
+			p.setShader(null);
+
+			// Nabız halkaları
+			p.setStyle(Paint.Style.STROKE);
+			p.setStrokeWidth(m * 0.006f);
+			for (int k = 0; k < 3; k++) {
+				float q = ((t / 2.4f) + k / 3f) % 1f;
+				p.setColor(Color.argb(Math.round(150 * (1 - q)), 255, 200, 120));
+				c.drawCircle(cx, cy, sr * (1.15f + q * 1.5f), p);
+			}
+			p.setStyle(Paint.Style.FILL);
+
+			// Güneş (logodaki gibi sarıdan pembeye)
+			float pulse = 1f + 0.03f * (float) Math.sin(t * 2.2f);
+			float rr = sr * pulse;
+			p.setShader(new LinearGradient(0, cy - rr, 0, cy + rr, 0xFFFFE259, 0xFFFF4E8A, Shader.TileMode.CLAMP));
+			c.drawCircle(cx, cy, rr, p);
+			p.setShader(null);
+			p.setColor(bottom);
+			for (int k = 0; k < 3; k++) {
+				float y = cy + rr * (0.18f + k * 0.26f);
+				float hh = rr * (0.07f + k * 0.03f);
+				c.drawRect(cx - rr * 1.05f, y, cx + rr * 1.05f, y + hh, p);
+			}
+
+			// İstasyon adı ve "CANLI RADYO"
+			txt.setColor(0xFFFFFFFF);
+			txt.setTypeface(Typeface.DEFAULT_BOLD);
+			txt.setTextSize(m * 0.065f);
+			String name = station;
+			float maxW = w * 0.86f;
+			if (txt.measureText(name) > maxW) {
+				while (name.length() > 1 && txt.measureText(name + "…") > maxW)
+					name = name.substring(0, name.length() - 1);
+				name = name + "…";
+			}
+			c.drawText(name, cx, h * 0.63f, txt);
+			txt.setTypeface(Typeface.DEFAULT);
+			txt.setTextSize(m * 0.032f);
+			txt.setColor(GOLD);
+			String live = "CANLI RADYO";
+			float lw = txt.measureText(live);
+			c.drawText(live, cx + m * 0.012f, h * 0.69f, txt);
+			boolean on = ((int) (t * 1.6f)) % 2 == 0;
+			p.setColor(on ? 0xFFFF4B4B : 0x55FF4B4B);
+			c.drawCircle(cx - lw / 2f - m * 0.012f, h * 0.69f - m * 0.011f, m * 0.009f, p);
+
+			// Ses çubukları
+			int n = 28;
+			float bw = Math.min(w * 0.56f, m * 1.1f), gap = bw / n, barW = gap * 0.55f;
+			float base = h * 0.80f, maxH = h * 0.08f, left = cx - bw / 2f;
+			for (int k = 0; k < n; k++) {
+				double v = 0.5 * Math.sin(t * 3.1 + k * 0.55) + 0.3 * Math.sin(t * 5.3 + k * 1.7)
+						+ 0.2 * Math.sin(t * 1.7 + k * 0.23);
+				float bh = maxH * (0.18f + 0.82f * (float) Math.abs(v));
+				float x = left + k * gap + (gap - barW) / 2f;
+				p.setShader(new LinearGradient(0, base - bh, 0, base, 0xFFFFE259, 0xFFFF4E8A,
+						Shader.TileMode.CLAMP));
+				r.set(x, base - bh, x + barW, base);
+				c.drawRoundRect(r, barW / 2f, barW / 2f, p);
+			}
+			p.setShader(null);
+
+			if (getVisibility() == VISIBLE && isAttachedToWindow()) postInvalidateDelayed(33);
+		}
+
+		@Override
+		protected void onVisibilityChanged(@NonNull View changed, int visibility) {
+			super.onVisibilityChanged(changed, visibility);
+			if (visibility == VISIBLE) invalidate();
+		}
+	}
+
 	/** Düğmenin ortasında sabit boyutlu altın hap (düğme ne kadar geniş olursa olsun). */
 	static final class CenterPill extends Drawable {
 		private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -801,7 +1004,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 	// Basit çizgi ikonlar (resim dosyası gerektirmez)
 	static final class LineIcon extends Drawable {
-		private final int type;
+		private int type;
 		private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
 		private final Path path = new Path();
 
@@ -812,6 +1015,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			paint.setStrokeCap(Paint.Cap.ROUND);
 			paint.setStrokeJoin(Paint.Join.ROUND);
 			paint.setStrokeWidth(stroke);
+		}
+
+		void setType(int type) {
+			if (this.type == type) return;
+			this.type = type;
+			invalidateSelf();
 		}
 
 		@Override
@@ -889,6 +1098,16 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					path.addCircle(4.8f, 7, 0.6f, Path.Direction.CW);
 					path.addCircle(4.8f, 12, 0.6f, Path.Direction.CW);
 					path.addCircle(4.8f, 17, 0.6f, Path.Direction.CW);
+				}
+				case IC_GRID -> {
+					path.addRoundRect(new RectF(4, 4, 10.5f, 10.5f), 1.5f, 1.5f, Path.Direction.CW);
+					path.addRoundRect(new RectF(13.5f, 4, 20, 10.5f), 1.5f, 1.5f, Path.Direction.CW);
+					path.addRoundRect(new RectF(4, 13.5f, 10.5f, 20), 1.5f, 1.5f, Path.Direction.CW);
+					path.addRoundRect(new RectF(13.5f, 13.5f, 20, 20), 1.5f, 1.5f, Path.Direction.CW);
+				}
+				case IC_ROWS -> {
+					path.addRoundRect(new RectF(4, 4.5f, 20, 9.5f), 1.5f, 1.5f, Path.Direction.CW);
+					path.addRoundRect(new RectF(4, 14.5f, 20, 19.5f), 1.5f, 1.5f, Path.Direction.CW);
 				}
 				case IC_SETTINGS -> {
 					path.moveTo(4, 7); path.lineTo(6.8f, 7); path.moveTo(11.2f, 7); path.lineTo(20, 7);
