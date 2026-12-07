@@ -7,6 +7,8 @@ on:
       - '*.zip'
       - 'HomeFragment.java'
       - 'FermataWebClient.java'
+      - 'YoutubeFragment.java'
+      - 'YoutubeAddon.java'
       - '.github/workflows/build.yml'
 
 jobs:
@@ -52,6 +54,14 @@ jobs:
             cp seyir/FermataWebClient.java Fermata/modules/web/src/main/java/me/aap/fermata/addon/web/FermataWebClient.java
             grep -n "openExternal" Fermata/modules/web/src/main/java/me/aap/fermata/addon/web/FermataWebClient.java | head -2
           fi
+          YT=Fermata/modules/web/src/main/java/me/aap/fermata/addon/web/yt
+          for F in YoutubeFragment.java YoutubeAddon.java; do
+            if [ -f seyir/$F ]; then
+              echo "Yeni $F kullaniliyor"
+              cp seyir/$F $YT/$F
+            fi
+          done
+          grep -n "onHiddenChanged" $YT/YoutubeFragment.java | head -2
           grep -n "Seyir Auto" Fermata/fermata/src/main/res/values/strings.xml | head -3
 
       - name: Geri tusu ana sayfaya donsun
