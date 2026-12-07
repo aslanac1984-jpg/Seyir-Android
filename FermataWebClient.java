@@ -145,7 +145,9 @@ public class FermataWebClient extends WebViewClientCompat {
 
 	public static boolean isYoutubeUri(Uri uri) {
 		String host = uri.getHost();
-		return ((host != null) && ((host.endsWith("youtube.com") && !host.endsWith("tv.youtube.com")) ||
+		// Seyir: YouTube Muzik normal tarayicida acilsin, YouTube ekranina yonlendirilmesin
+		return ((host != null) && ((host.endsWith("youtube.com") && !host.endsWith("tv.youtube.com") &&
+				!host.endsWith("music.youtube.com")) ||
 				host.equals("youtu.be")));
 	}
 

@@ -600,7 +600,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			case 0 -> openAddon("tv", a);
 			case 1 -> a.showFragment(R.id.folders_fragment);
 			case 2 -> openAddon("youtube", a);
-			case 3 -> openAddon("web", a);
+			case 3 -> openWeb("https://www.google.com", a);
 			case 4 -> a.showFragment(R.id.favorites_fragment);
 			case 5 -> a.showFragment(R.id.playlists_fragment);
 			case 6 -> a.startVoiceAssistant();
