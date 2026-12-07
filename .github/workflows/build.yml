@@ -54,6 +54,12 @@ jobs:
           fi
           grep -n "Seyir Auto" Fermata/fermata/src/main/res/values/strings.xml | head -3
 
+      - name: Ayna modunu Seyir Uygulamalar olarak adlandir
+        run: |
+          S=Fermata/fermata/src/main/res/values/strings.xml
+          sed -i 's|>Fermata Mirror<|>Seyir Uygulamalar<|; s|>FS Fermata Mirror<|>Seyir Uygulamalar (Tam ekran)<|' "$S"
+          grep -n "mirror" "$S" | head -4
+
       - name: Geri tusu ana sayfaya donsun
         run: |
           F=Fermata/fermata/src/main/java/me/aap/fermata/ui/activity/MainActivityDelegate.java

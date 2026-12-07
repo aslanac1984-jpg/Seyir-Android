@@ -1557,16 +1557,18 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				PackageManager pm = ctx.getPackageManager();
 				Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
 				java.util.Map<String, App> all = new java.util.HashMap<>();
+				java.util.List<String> pin = pinned(ctx);
 				try {
 					for (ResolveInfo ri : pm.queryIntentActivities(q, 0)) {
 						String pkg = ri.activityInfo.packageName;
 						if (pkg.equals(ctx.getPackageName()) || all.containsKey(pkg)) continue;
+						// Hız: listede sadece eklenen uygulamaların ikon/adını yükle
+						if (!picker && !pin.contains(pkg)) continue;
 						all.put(pkg, new App(pkg, ri.activityInfo.name, String.valueOf(ri.loadLabel(pm)),
 								ri.loadIcon(pm)));
 					}
 				} catch (Exception ignore) {
 				}
-				java.util.List<String> pin = pinned(ctx);
 				java.util.List<App> items = new java.util.ArrayList<>();
 				if (picker) {
 					items.addAll(all.values());
@@ -1592,6 +1594,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 							if (!pin.remove(ap.pkg)) pin.add(ap.pkg);
 							savePinned(ctx, pin);
 							ad.notifyDataSetChanged();
+						} else if (a.isCarActivity() && !me.aap.fermata.FermataApplication.get().isMirroringMode()) {
+							// Android Auto, telefon uygulamalarını Seyir'in araç ekranında açmaya izin vermez.
+							Toast.makeText(ctx, "Araç ekranında açmak için Android Auto menüsünden "
+									+ "\"Seyir Uygulamalar\" simgesini kullanın.", Toast.LENGTH_LONG).show();
 						} else {
 							Intent li = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
 									.setClassName(ap.pkg, ap.cls)
