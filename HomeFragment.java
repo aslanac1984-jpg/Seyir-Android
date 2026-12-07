@@ -502,6 +502,47 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			fl.addView(bar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 					ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
+			// Video / radyo oynatırken üstte çubuk: [Geri] Kanal adı [Ana Sayfa]
+			LinearLayout videoBar = new LinearLayout(ctx);
+			videoBar.setOrientation(LinearLayout.HORIZONTAL);
+			videoBar.setGravity(Gravity.CENTER_VERTICAL);
+			videoBar.setPadding(pad, pad, pad, pad);
+			videoBar.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+					new int[]{0xCC0B0B0C, 0x000B0B0C}));
+			videoBar.setElevation(16 * d);
+			videoBar.setVisibility(View.GONE);
+
+			LinearLayout vpill = new LinearLayout(ctx);
+			vpill.setOrientation(LinearLayout.HORIZONTAL);
+			vpill.setGravity(Gravity.CENTER_VERTICAL);
+			vpill.setPadding(pp, pp, pp, pp);
+			GradientDrawable vpbg = new GradientDrawable();
+			vpbg.setCornerRadius(pillH / 2f);
+			vpbg.setColor(0xE617181C);
+			vpbg.setStroke((int) d, 0xFF2C2D33);
+			vpill.setBackground(vpbg);
+			vpill.addView(circle(ctx, d, IC_BACK, 48, GOLD, 0xFF2A2418, GOLD, 2, v -> a.onBackPressed()));
+			TextView vtitle = new TextView(ctx);
+			vtitle.setTextSize(20);
+			vtitle.setTypeface(Typeface.DEFAULT_BOLD);
+			vtitle.setTextColor(0xFFFFFFFF);
+			vtitle.setSingleLine(true);
+			vtitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+			vtitle.setPadding((int) (14 * d), 0, (int) (6 * d), 0);
+			vpill.addView(vtitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+			View vmic = circle(ctx, d, IC_MIC, 44, 0xFFFFFFFF, 0xFF1F2025, 0xFF34353B, 1,
+					v -> a.startVoiceAssistant());
+			var vmlp = new LinearLayout.LayoutParams((int) (44 * d), (int) (44 * d));
+			vmlp.setMargins((int) (4 * d), 0, 0, 0);
+			vpill.addView(vmic, vmlp);
+			videoBar.addView(vpill, new LinearLayout.LayoutParams(0, pillH, 1f));
+			View vhome = circle(ctx, d, IC_HOME, 60, 0xFFFFFFFF, 0xE617181C, 0xFF2C2D33, 1, v -> home(a));
+			var vhlp = new LinearLayout.LayoutParams(pillH, pillH);
+			vhlp.setMargins((int) (8 * d), 0, 0, 0);
+			videoBar.addView(vhome, vhlp);
+			fl.addView(videoBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
+
 			ViewTreeObserver.OnGlobalLayoutListener l = () -> {
 				ActivityFragment f = a.getActiveFragment();
 				boolean home0 = f instanceof HomeFragment;
@@ -573,6 +614,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				}
 
 				updateRadioVisual(a, fl, video);
+				View cpv = a.getControlPanel();
+				boolean vbShow = video && ((cpv == null) || (cpv.getVisibility() == View.VISIBLE));
+				setVis(videoBar, vbShow);
+				if (vbShow) {
+					PlayableItem cur = a.getCurrentPlayable();
+					String vt = ((cur == null) || (cur.getName() == null)) ? "" : cur.getName();
+					if (!vt.contentEquals(vtitle.getText())) vtitle.setText(vt);
+				}
 
 				if (!show) return;
 				CharSequence t = f.getTitle();
@@ -665,9 +714,19 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						android.content.res.ColorStateList.valueOf(0x55FFFFFF));
 			} else if (v instanceof ImageView iv) {
 				if (iv.getId() == R.id.control_play_pause) {
-					iv.setBackground(new CenterPill(GOLD, (int) (58 * d), (int) (30 * d)));
-					iv.setPadding(iv.getPaddingLeft(), (int) (7 * d), iv.getPaddingRight(), (int) (7 * d));
+					// Oynat/Duraklat: altın daire, ortasında küçük koyu simge
+					int dia = (int) (54 * d);
+					int iconSize = (int) (24 * d);
+					iv.setBackground(new CenterPill(GOLD, dia, dia));
 					iv.setImageTintList(android.content.res.ColorStateList.valueOf(0xFF111111));
+					iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+					iv.addOnLayoutChangeListener((v1, l, t, r, b, ol, ot, or, ob) -> {
+						int pv = Math.max(0, (v1.getHeight() - iconSize) / 2);
+						int ph = Math.max(0, (v1.getWidth() - iconSize) / 2);
+						if ((v1.getPaddingTop() != pv) || (v1.getPaddingLeft() != ph))
+							v1.setPadding(ph, pv, ph, pv);
+					});
+					iv.requestLayout();
 				} else {
 					iv.setImageTintList(android.content.res.ColorStateList.valueOf(0xFFF2F2F2));
 				}
