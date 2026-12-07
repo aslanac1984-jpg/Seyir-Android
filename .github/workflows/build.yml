@@ -6,6 +6,8 @@ on:
     paths:
       - '*.zip'
       - 'HomeFragment.java'
+      - 'FermataWebClient.java'
+      - '.github/workflows/build.yml'
 
 jobs:
   build:
@@ -45,6 +47,11 @@ jobs:
             cp seyir/HomeFragment.java Fermata/fermata/src/main/java/me/aap/fermata/ui/fragment/HomeFragment.java
           fi
           ls -l Fermata/fermata/src/main/java/me/aap/fermata/ui/fragment/HomeFragment.java
+          if [ -f seyir/FermataWebClient.java ]; then
+            echo "Yeni FermataWebClient.java kullaniliyor"
+            cp seyir/FermataWebClient.java Fermata/modules/web/src/main/java/me/aap/fermata/addon/web/FermataWebClient.java
+            grep -n "openExternal" Fermata/modules/web/src/main/java/me/aap/fermata/addon/web/FermataWebClient.java | head -2
+          fi
           grep -n "Seyir Auto" Fermata/fermata/src/main/res/values/strings.xml | head -3
 
       - name: Geri tusu ana sayfaya donsun
