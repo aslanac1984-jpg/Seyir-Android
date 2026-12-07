@@ -358,11 +358,20 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	 * true dönerse işlem tamam; false dönerse Fermata'nın kendi geri işlemi çalışır.
 	 */
 	public static boolean seyirBack(MainActivityDelegate a) {
-		if (a.isVideoMode() || a.getActiveMenu() != null) return false;
+		if (a.getActiveMenu() != null) return false;
 		ActivityFragment f = a.getActiveFragment();
 		if (f == null) return false;
 		if (f instanceof HomeFragment) {
 			Dock.exit(a);
+			return true;
+		}
+		if (a.isVideoMode()) {
+			// Video/radyo açıkken: önce listede bir üst seviyeye çık,
+			// en üstteysen uygulamadan çıkma, ana sayfaya dön.
+			ToolBarView tb = a.getToolBar();
+			if ((tb != null) && tb.onBackPressed()) return true;
+			if (f.onBackPressed()) return true;
+			Dock.home(a);
 			return true;
 		}
 		Dock.back(a);
@@ -521,7 +530,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			vpbg.setColor(0xE617181C);
 			vpbg.setStroke((int) d, 0xFF2C2D33);
 			vpill.setBackground(vpbg);
-			vpill.addView(circle(ctx, d, IC_BACK, 48, GOLD, 0xFF2A2418, GOLD, 2, v -> a.onBackPressed()));
+			vpill.addView(circle(ctx, d, IC_BACK, 48, GOLD, 0xFF2A2418, GOLD, 2, v -> { if (!seyirBack(a)) a.onBackPressed(); }));
 			TextView vtitle = new TextView(ctx);
 			vtitle.setTextSize(20);
 			vtitle.setTypeface(Typeface.DEFAULT_BOLD);
