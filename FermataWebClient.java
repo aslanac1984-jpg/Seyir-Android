@@ -31,6 +31,12 @@ public class FermataWebClient extends WebViewClientCompat {
 
 	@Override
 	public void onPageStarted(WebView view, String url, Bitmap favicon) {
+		// Seyir: kayitli son adres intent:// gibi acilamayan bir adresse, web surumune don
+		if (isExternalUrl(url)) {
+			view.stopLoading();
+			recoverFrom(view, url);
+			return;
+		}
 		if (loading != null) {
 			loading.accept(true);
 		} else {
@@ -46,6 +52,8 @@ public class FermataWebClient extends WebViewClientCompat {
 		FutureSupplier<MainActivityDelegate> f =
 				MainActivityDelegate.getActivityDelegate(v.getContext());
 		f.onSuccess(a -> a.setContentLoading(Completed.completedVoid()));
+		// Seyir: acilamayan adresi "son sayfa" olarak kaydetme
+		if (isExternalUrl(url)) return;
 
 		if (loading != null) {
 			loading.accept(false);
@@ -112,6 +120,29 @@ public class FermataWebClient extends WebViewClientCompat {
 		return true;
 	}
 
+	private static boolean isExternalUrl(String url) {
+		if (url == null) return false;
+		String scheme = Uri.parse(url).getScheme();
+		if (scheme == null) return false;
+		scheme = scheme.toLowerCase();
+		return !scheme.equals("http") && !scheme.equals("https") && !scheme.equals("about") &&
+				!scheme.equals("data") && !scheme.equals("javascript") && !scheme.equals("file") &&
+				!scheme.equals("blob");
+	}
+
+	private static void recoverFrom(WebView view, String url) {
+		String fb = null;
+		try {
+			if (url.startsWith("intent:")) {
+				fb = Intent.parseUri(url, Intent.URI_INTENT_SCHEME).getStringExtra("browser_fallback_url");
+			}
+		} catch (Exception ex) {
+			Log.d(ex);
+		}
+		String target = (fb != null && !isExternalUrl(fb)) ? fb : "https://www.google.com/maps";
+		view.post(() -> view.loadUrl(target));
+	}
+
 	public static boolean isYoutubeUri(Uri uri) {
 		String host = uri.getHost();
 		return ((host != null) && ((host.endsWith("youtube.com") && !host.endsWith("tv.youtube.com")) ||
@@ -125,6 +156,11 @@ public class FermataWebClient extends WebViewClientCompat {
 			Log.e("Web error received: " + error.getDescription());
 		} else {
 			Log.e("Web error received");
+		}
+
+		if (request.isForMainFrame() && isExternalUrl(request.getUrl().toString())) {
+			recoverFrom(view, request.getUrl().toString());
+			return;
 		}
 
 		super.onReceivedError(view, request, error);
