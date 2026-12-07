@@ -2,7 +2,13 @@ package me.aap.fermata.ui.fragment;
 
 import android.Manifest;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.graphics.drawable.ColorDrawable;
+import android.util.TypedValue;
+import android.widget.BaseAdapter;
+import android.widget.GridView;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
@@ -63,23 +69,23 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	private static final int GOLD = 0xFFD9B25E;
 	private static final int TEXT_DIM = 0xFF8E8F95;
 	private static final String[] NAMES =
-			{"TV", "Radyo", "YouTube", "Web", "Favoriler", "Listeler", "Sesli Asistan", "Ayarlar"};
+			{"TV", "Radyo", "YouTube", "Web", "Favoriler", "Listeler", "Asistan", "Ayarlar", "Uygulamalar"};
 	private static final String[] SUBS =
 			{"Canlı kanallar", "Canlı radyo", "Videolar", "İnternet", "Sevdikleriniz",
-					"Çalma listeleri", "Sesle kontrol", "Uygulama ayarları"};
+					"Çalma listeleri", "Sesle kontrol", "Uygulama ayarları", "Telefon uygulamaları"};
 	private static final int[][] COLORS = {
 			{0xFF00C6FF, 0xFF0072FF}, {0xFF8E2DE2, 0xFFB621FE}, {0xFFFF416C, 0xFFFF4B2B},
 			{0xFF11998E, 0xFF38EF7D}, {0xFFF7971E, 0xFFFFC23E}, {0xFF4568DC, 0xFFB06AB3},
-			{0xFF00B4DB, 0xFF0083B0}, {0xFF5B6573, 0xFF39424E}};
+			{0xFF00B4DB, 0xFF0083B0}, {0xFF5B6573, 0xFF39424E}, {0xFFFC5C7D, 0xFF6A82FB}};
 
 	// Çizim ikonları (24x24 ızgarada)
 	private static final int IC_BACK = 0, IC_HOME = 1, IC_POWER = 2, IC_CHEVRON = 3,
 			IC_SEARCH = 4, IC_ADD = 5, IC_DELETE = 6, IC_MIC = 7,
 			IC_TV = 8, IC_RADIO = 9, IC_PLAY = 10, IC_WEB = 11, IC_STAR = 12, IC_LIST = 13,
-			IC_SETTINGS = 14, IC_GRID = 15, IC_ROWS = 16;
+			IC_SETTINGS = 14, IC_GRID = 15, IC_ROWS = 16, IC_APPS = 17;
 	// Kart simgeleri (NAMES ile aynı sırada)
 	private static final int[] CARD_ICONS =
-			{IC_TV, IC_RADIO, IC_PLAY, IC_WEB, IC_STAR, IC_LIST, IC_MIC, IC_SETTINGS};
+			{IC_TV, IC_RADIO, IC_PLAY, IC_WEB, IC_STAR, IC_LIST, IC_MIC, IC_SETTINGS, IC_APPS};
 
 	private TextView speed;
 	private TextView gps;
@@ -133,7 +139,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		// 4. satır: Listeler | Sesli asistan (geniş) | Ayarlar
 		LinearLayout r4 = row(ctx);
 		r4.addView(tile(ctx, 5, BASE, EDGE, false), w(1));
-		r4.addView(tile(ctx, 6, 0xFF2A2418, 0xFF5A4A26, true), w(2));
+		r4.addView(tile(ctx, 8, BASE, EDGE, false), w(1));
+		r4.addView(tile(ctx, 6, 0xFF2A2418, 0xFF5A4A26, false), w(1));
 		r4.addView(tile(ctx, 7, BASE, EDGE, false), w(1));
 		root.addView(r4, h(1));
 		return root;
@@ -265,9 +272,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		name.setTextSize(wide ? 17 : 15);
 		name.setTypeface(Typeface.DEFAULT_BOLD);
 		name.setTextColor(0xFFFFFFFF);
-		name.setSingleLine(true);
-		name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-		texts.addView(name);
+		if (wide) {
+			name.setSingleLine(true);
+			name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+			texts.addView(name);
+		} else {
+			// Dar kutularda uzun ad kesilmesin: yazı kutuya sığacak kadar küçülür
+			name.setMaxLines(1);
+			if (android.os.Build.VERSION.SDK_INT >= 26)
+				name.setAutoSizeTextTypeUniformWithConfiguration(9, 15, 1, TypedValue.COMPLEX_UNIT_SP);
+			texts.addView(name, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(22)));
+		}
 		if (wide) {
 			TextView sub = new TextView(ctx);
 			sub.setText(SUBS[i]);
@@ -277,7 +292,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			texts.addView(sub);
 			t.addView(texts, w(1));
 		} else {
-			t.addView(texts);
+			t.addView(texts, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.WRAP_CONTENT));
 		}
 
 		t.setClickable(true);
@@ -334,6 +350,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			case 4 -> a.showFragment(R.id.favorites_fragment);
 			case 5 -> a.showFragment(R.id.playlists_fragment);
 			case 6 -> a.startVoiceAssistant();
+			case 8 -> AppsPanel.show(a);
 			default -> a.showFragment(R.id.settings_fragment);
 		}
 	}
@@ -359,6 +376,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	 */
 	public static boolean seyirBack(MainActivityDelegate a) {
 		if (a.getActiveMenu() != null) return false;
+		if (AppsPanel.back(a)) return true;
 		ActivityFragment f = a.getActiveFragment();
 		if (f == null) return false;
 		if (f instanceof HomeFragment) {
@@ -905,6 +923,252 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	 * Radyo ekranı: yavaşça renk değiştiren gün batımı zemini, nabız gibi atan halkalar,
 	 * ortada güneş, istasyon adı ve hareketli ses çubukları. Dokunmaları engellemez.
 	 */
+	/**
+	 * "Uygulamalarım": telefondaki uygulamalardan seçtiklerinizi gösterir.
+	 * + ile ekle/kaldır ekranı açılır; uygulamaya basılı tutunca listeden kaldırılır.
+	 */
+	static final class AppsPanel {
+		private static final String TAG = "seyir_apps";
+		private static final String PREFS = "seyir_apps";
+		private static final String KEY = "pinned";
+
+		private static final class App {
+			final String pkg, cls, label;
+			final Drawable icon;
+
+			App(String pkg, String cls, String label, Drawable icon) {
+				this.pkg = pkg;
+				this.cls = cls;
+				this.label = label;
+				this.icon = icon;
+			}
+		}
+
+		@Nullable
+		private static FrameLayout content(MainActivityDelegate a) {
+			View c = a.findViewById(android.R.id.content);
+			return (c instanceof FrameLayout f) ? f : null;
+		}
+
+		/** Geri tuşu: ekle/kaldır ekranından listeye, listeden ana sayfaya. */
+		static boolean back(MainActivityDelegate a) {
+			FrameLayout fl = content(a);
+			if (fl == null) return false;
+			View v = fl.findViewWithTag(TAG);
+			if (v == null) return false;
+			if (Boolean.TRUE.equals(v.getTag(R.id.home_fragment))) build(a, false);
+			else fl.removeView(v);
+			return true;
+		}
+
+		static void show(MainActivityDelegate a) {
+			build(a, false);
+		}
+
+		private static java.util.List<String> pinned(Context ctx) {
+			String s = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "");
+			java.util.List<String> l = new java.util.ArrayList<>();
+			for (String p : s.split("\n")) if (!p.isEmpty()) l.add(p);
+			return l;
+		}
+
+		private static void savePinned(Context ctx, java.util.List<String> l) {
+			ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+					.putString(KEY, android.text.TextUtils.join("\n", l)).apply();
+		}
+
+		private static void build(MainActivityDelegate a, boolean picker) {
+			FrameLayout fl = content(a);
+			if (fl == null) return;
+			View old = fl.findViewWithTag(TAG);
+			if (old != null) fl.removeView(old);
+			Context ctx = fl.getContext();
+			float d = ctx.getResources().getDisplayMetrics().density;
+			int p16 = (int) (16 * d);
+
+			LinearLayout panel = new LinearLayout(ctx);
+			panel.setTag(TAG);
+			panel.setTag(R.id.home_fragment, picker);
+			panel.setOrientation(LinearLayout.VERTICAL);
+			panel.setPadding(p16, p16, p16, p16);
+			panel.setBackgroundColor(0xF70B0B0C);
+			panel.setClickable(true);
+			panel.setElevation(24 * d);
+
+			LinearLayout head = new LinearLayout(ctx);
+			head.setOrientation(LinearLayout.HORIZONTAL);
+			head.setGravity(Gravity.CENTER_VERTICAL);
+			head.addView(Dock.circle(ctx, d, IC_BACK, 48, GOLD, 0xFF2A2418, GOLD, 2, v -> back(a)));
+			TextView title = new TextView(ctx);
+			title.setText(picker ? "Uygulama ekle / kaldır" : "Uygulamalarım");
+			title.setTextSize(22);
+			title.setTypeface(Typeface.DEFAULT_BOLD);
+			title.setTextColor(0xFFFFFFFF);
+			title.setSingleLine(true);
+			title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+			title.setPadding((int) (14 * d), 0, (int) (8 * d), 0);
+			head.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+			if (!picker) {
+				View add = Dock.circle(ctx, d, IC_ADD, 48, 0xFF111111, GOLD, GOLD, 1, v -> build(a, true));
+				head.addView(add);
+			}
+			panel.addView(head);
+
+			TextView hint = new TextView(ctx);
+			hint.setTextSize(13);
+			hint.setTextColor(TEXT_DIM);
+			hint.setPadding(0, (int) (10 * d), 0, (int) (12 * d));
+			hint.setText(picker ? "Eklemek ya da kaldırmak için uygulamaya dokunun. Altın çerçeveliler listenizde."
+					: "Yükleniyor…");
+			panel.addView(hint);
+
+			GridView grid = new GridView(ctx);
+			grid.setNumColumns(GridView.AUTO_FIT);
+			grid.setColumnWidth((int) (100 * d));
+			grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
+			grid.setVerticalSpacing((int) (12 * d));
+			grid.setHorizontalSpacing((int) (12 * d));
+			grid.setSelector(new ColorDrawable(0));
+			grid.setPadding(0, 0, 0, (int) (90 * d));
+			grid.setClipToPadding(false);
+			panel.addView(grid, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+			fl.addView(panel, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.MATCH_PARENT));
+
+			new Thread(() -> {
+				PackageManager pm = ctx.getPackageManager();
+				Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+				java.util.Map<String, App> all = new java.util.HashMap<>();
+				try {
+					for (ResolveInfo ri : pm.queryIntentActivities(q, 0)) {
+						String pkg = ri.activityInfo.packageName;
+						if (pkg.equals(ctx.getPackageName()) || all.containsKey(pkg)) continue;
+						all.put(pkg, new App(pkg, ri.activityInfo.name, String.valueOf(ri.loadLabel(pm)),
+								ri.loadIcon(pm)));
+					}
+				} catch (Exception ignore) {
+				}
+				java.util.List<String> pin = pinned(ctx);
+				java.util.List<App> items = new java.util.ArrayList<>();
+				if (picker) {
+					items.addAll(all.values());
+					java.text.Collator col = java.text.Collator.getInstance(new java.util.Locale("tr"));
+					items.sort((x, y) -> col.compare(x.label, y.label));
+				} else {
+					for (String p : pin) {
+						App ap = all.get(p);
+						if (ap != null) items.add(ap);
+					}
+				}
+				grid.post(() -> {
+					if (!picker) {
+						hint.setText(items.isEmpty()
+								? "Henüz uygulama eklemediniz. Sağ üstteki + düğmesiyle istediğiniz uygulamaları ekleyin."
+								: "Açmak için dokunun. Listeden kaldırmak için basılı tutun.");
+					}
+					AppsAdapter ad = new AppsAdapter(items, picker ? pin : null, d);
+					grid.setAdapter(ad);
+					grid.setOnItemClickListener((parent, v, pos, id) -> {
+						App ap = items.get(pos);
+						if (picker) {
+							if (!pin.remove(ap.pkg)) pin.add(ap.pkg);
+							savePinned(ctx, pin);
+							ad.notifyDataSetChanged();
+						} else {
+							Intent li = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+									.setClassName(ap.pkg, ap.cls)
+									.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+							try {
+								ctx.startActivity(li);
+							} catch (Exception ex) {
+								Toast.makeText(ctx, ap.label + " açılamadı", Toast.LENGTH_SHORT).show();
+							}
+						}
+					});
+					if (!picker) {
+						grid.setOnItemLongClickListener((parent, v, pos, id) -> {
+							App ap = items.get(pos);
+							pin.remove(ap.pkg);
+							savePinned(ctx, pin);
+							Toast.makeText(ctx, ap.label + " listeden kaldırıldı", Toast.LENGTH_SHORT).show();
+							build(a, false);
+							return true;
+						});
+					}
+				});
+			}).start();
+		}
+
+		private static final class AppsAdapter extends BaseAdapter {
+			private final java.util.List<App> items;
+			@Nullable
+			private final java.util.List<String> pinned;
+			private final float d;
+
+			AppsAdapter(java.util.List<App> items, @Nullable java.util.List<String> pinned, float d) {
+				this.items = items;
+				this.pinned = pinned;
+				this.d = d;
+			}
+
+			@Override
+			public int getCount() {
+				return items.size();
+			}
+
+			@Override
+			public Object getItem(int position) {
+				return items.get(position);
+			}
+
+			@Override
+			public long getItemId(int position) {
+				return position;
+			}
+
+			@Override
+			public View getView(int position, View convertView, ViewGroup parent) {
+				Context ctx = parent.getContext();
+				LinearLayout cell;
+				ImageView icon;
+				TextView label;
+				if (convertView instanceof LinearLayout l && l.getChildCount() == 2) {
+					cell = l;
+					icon = (ImageView) l.getChildAt(0);
+					label = (TextView) l.getChildAt(1);
+				} else {
+					cell = new LinearLayout(ctx);
+					cell.setOrientation(LinearLayout.VERTICAL);
+					cell.setGravity(Gravity.CENTER_HORIZONTAL);
+					int p = (int) (10 * d);
+					cell.setPadding(p, p, p, p);
+					icon = new ImageView(ctx);
+					cell.addView(icon, new LinearLayout.LayoutParams((int) (52 * d), (int) (52 * d)));
+					label = new TextView(ctx);
+					label.setTextSize(12);
+					label.setGravity(Gravity.CENTER);
+					label.setMaxLines(2);
+					label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+					label.setPadding(0, (int) (6 * d), 0, 0);
+					cell.addView(label, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+							ViewGroup.LayoutParams.WRAP_CONTENT));
+				}
+				App ap = items.get(position);
+				icon.setImageDrawable(ap.icon);
+				label.setText(ap.label);
+				boolean on = (pinned != null) && pinned.contains(ap.pkg);
+				label.setTextColor(on ? GOLD : 0xFFFFFFFF);
+				GradientDrawable bg = new GradientDrawable();
+				bg.setCornerRadius(16 * d);
+				bg.setColor(0xFF17181D);
+				bg.setStroke((int) ((on ? 2 : 1) * d), on ? GOLD : 0xFF23252B);
+				cell.setBackground(bg);
+				return cell;
+			}
+		}
+	}
+
 	static final class RadioVisual extends View {
 		static final String TAG = "seyir_radio";
 		private static final int[][] SKY = {
@@ -1176,6 +1440,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				case IC_ROWS -> {
 					path.addRoundRect(new RectF(4, 4.5f, 20, 9.5f), 1.5f, 1.5f, Path.Direction.CW);
 					path.addRoundRect(new RectF(4, 14.5f, 20, 19.5f), 1.5f, 1.5f, Path.Direction.CW);
+				}
+				case IC_APPS -> {
+					for (int r = 0; r < 3; r++)
+						for (int c2 = 0; c2 < 3; c2++)
+							path.addRoundRect(new RectF(4 + c2 * 6.2f, 4 + r * 6.2f, 7.6f + c2 * 6.2f,
+									7.6f + r * 6.2f), 1.2f, 1.2f, Path.Direction.CW);
 				}
 				case IC_SETTINGS -> {
 					path.moveTo(4, 7); path.lineTo(6.8f, 7); path.moveTo(11.2f, 7); path.lineTo(20, 7);
