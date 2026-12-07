@@ -7,6 +7,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.net.Uri;
+import android.view.View;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 
@@ -29,6 +30,71 @@ import me.aap.utils.log.Log;
 public class FermataWebClient extends WebViewClientCompat {
 	BooleanConsumer loading;
 
+	// ---- Seyir: ana sayfadan Web / YouTube Muzik / Haritalar acilinca
+	// onceki sayfa gorunmesin; yeni sayfa gelene kadar tarayici gizli kalir. ----
+	private static String seyirHost;
+	private static String seyirPath;
+	private static boolean seyirClearHistory;
+	private static boolean seyirStarted;
+
+	public static void seyirHideUntilLoaded(View root, String url) {
+		Uri u = Uri.parse(url);
+		seyirHost = trimWww(u.getHost());
+		String path = u.getPath();
+		seyirPath = (path == null) ? "" : (path.endsWith("/") ? path.substring(0, path.length() - 1) : path);
+		seyirClearHistory = true;
+		seyirStarted = false;
+		if (root == null) return;
+		View v = root.findViewById(R.id.browserWebView);
+		if (!(v instanceof WebView wv)) return;
+		wv.setVisibility(View.INVISIBLE);
+		wv.removeCallbacks(SEYIR_SHOW);
+		SEYIR_SHOW.view = wv;
+		wv.postDelayed(SEYIR_SHOW, 7000); // ne olursa olsun 7 sn sonra goster
+	}
+
+	private static final ShowTask SEYIR_SHOW = new ShowTask();
+
+	private static final class ShowTask implements Runnable {
+		WebView view;
+
+		@Override
+		public void run() {
+			WebView v = view;
+			view = null;
+			if (v != null) v.setVisibility(View.VISIBLE);
+		}
+	}
+
+	private static String trimWww(String h) {
+		if (h == null) return "";
+		h = h.toLowerCase();
+		return h.startsWith("www.") ? h.substring(4) : h;
+	}
+
+	private static boolean isSeyirTarget(String url) {
+		if ((seyirHost == null) || (url == null)) return false;
+		Uri u = Uri.parse(url);
+		String h = trimWww(u.getHost());
+		if (!h.equals(seyirHost) && !h.endsWith("." + seyirHost)) return false;
+		String p = u.getPath();
+		return seyirPath.isEmpty() || ((p != null) && p.startsWith(seyirPath));
+	}
+
+	private static void seyirPageReady(WebView view, String url, boolean finished) {
+		if (!seyirStarted || !isSeyirTarget(url)) return;
+		if (view.getVisibility() != View.VISIBLE) {
+			view.removeCallbacks(SEYIR_SHOW);
+			SEYIR_SHOW.view = null;
+			view.setVisibility(View.VISIBLE);
+		}
+		if (finished && seyirClearHistory) {
+			// Geri tusu eski siteye (ornegin Haritalar -> YouTube Muzik) donmesin
+			seyirClearHistory = false;
+			view.clearHistory();
+		}
+	}
+
 	@Override
 	public void onPageStarted(WebView view, String url, Bitmap favicon) {
 		// Seyir: kayitli son adres intent:// gibi acilamayan bir adresse, web surumune don
@@ -37,6 +103,7 @@ public class FermataWebClient extends WebViewClientCompat {
 			recoverFrom(view, url);
 			return;
 		}
+		if (isSeyirTarget(url)) seyirStarted = true;
 		if (loading != null) {
 			loading.accept(true);
 		} else {
@@ -61,6 +128,7 @@ public class FermataWebClient extends WebViewClientCompat {
 		}
 
 		super.onPageFinished(view, url);
+		seyirPageReady(view, url, true);
 		((FermataWebView) view).hideKeyboard();
 		v.pageLoaded(url);
 		f.onSuccess(a -> a.fireBroadcastEvent(FRAGMENT_CONTENT_CHANGED));
@@ -69,6 +137,7 @@ public class FermataWebClient extends WebViewClientCompat {
 	@Override
 	public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
 		super.doUpdateVisitedHistory(view, url, isReload);
+		seyirPageReady(view, url, false);
 		((FermataWebView) view).urlChanged(url);
 	}
 

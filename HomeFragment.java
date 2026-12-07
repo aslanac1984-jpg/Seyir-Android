@@ -598,17 +598,27 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	private void open(int i, MainActivityDelegate a) {
 		switch (i) {
 			case 0 -> openAddon("tv", a);
-			case 1 -> a.showFragment(R.id.folders_fragment);
+			case 1 -> openFolders(false, a);
 			case 2 -> openAddon("youtube", a);
 			case 3 -> openWeb("https://www.google.com", a);
 			case 4 -> a.showFragment(R.id.favorites_fragment);
 			case 5 -> a.showFragment(R.id.playlists_fragment);
 			case 6 -> a.startVoiceAssistant();
 			case 8 -> AppsPanel.show(a);
-			case 9 -> a.showFragment(R.id.folders_fragment);
+			case 9 -> openFolders(true, a);
 			case 10 -> openWeb("https://music.youtube.com", a);
 			case 11 -> openWeb("https://www.google.com/maps", a);
 			default -> a.showFragment(R.id.settings_fragment);
+		}
+	}
+
+	/** Radyo: tüm listeler. Müzik: yalnızca müzik klasörleri (radyo listeleri gizli). */
+	private void openFolders(boolean music, MainActivityDelegate a) {
+		boolean changed = FoldersFragment.seyirMusicOnly != music;
+		FoldersFragment.seyirMusicOnly = music;
+		ActivityFragment f = a.showFragment(R.id.folders_fragment);
+		if (changed && (f instanceof FoldersFragment ff) && (ff.getAdapter() != null)) {
+			ff.getAdapter().setParent(a.getLib().getFolders());
 		}
 	}
 
@@ -617,7 +627,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		for (FermataAddon ad : AddonManager.get().getAddons()) {
 			if (ad instanceof FermataFragmentAddon f &&
 					ad.getClass().getSimpleName().equals("WebBrowserAddon")) {
-				a.showFragment(f.getFragmentId(), url);
+				ActivityFragment wf = a.showFragment(f.getFragmentId(), url);
+				// Önceki site (ör. YouTube Müzik) görünmesin, yeni sayfa gelince göster
+				if (wf != null) {
+					try {
+						wf.getClass().getClassLoader()
+								.loadClass("me.aap.fermata.addon.web.FermataWebClient")
+								.getMethod("seyirHideUntilLoaded", View.class, String.class)
+								.invoke(null, wf.getView(), url);
+					} catch (Throwable ignore) {
+					}
+				}
 				return;
 			}
 		}
@@ -1146,6 +1166,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					int id = 100;
 					for (Object o : (java.util.List) list) {
 						Item it = (Item) o;
+						// Müzik ekranında radyo listeleri silme menüsünde de görünmesin
+						if ((f instanceof FoldersFragment) && FoldersFragment.seyirMusicOnly &&
+								(it instanceof me.aap.fermata.media.lib.M3uItem)) continue;
 						b.addItem(id++, R.drawable.delete, it.getName()).setHandler(mi -> {
 							new android.os.Handler(android.os.Looper.getMainLooper())
 									.postDelayed(() -> confirmDelete(a, f, root, it), 150);

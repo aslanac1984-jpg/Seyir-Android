@@ -7,6 +7,7 @@ on:
       - '*.zip'
       - 'HomeFragment.java'
       - 'FermataWebClient.java'
+      - 'FoldersFragment.java'
       - '.github/workflows/build.yml'
 
 jobs:
@@ -47,6 +48,10 @@ jobs:
             cp seyir/HomeFragment.java Fermata/fermata/src/main/java/me/aap/fermata/ui/fragment/HomeFragment.java
           fi
           ls -l Fermata/fermata/src/main/java/me/aap/fermata/ui/fragment/HomeFragment.java
+          if [ -f seyir/FoldersFragment.java ]; then
+            echo "Yeni FoldersFragment.java kullaniliyor"
+            cp seyir/FoldersFragment.java Fermata/fermata/src/main/java/me/aap/fermata/ui/fragment/FoldersFragment.java
+          fi
           if [ -f seyir/FermataWebClient.java ]; then
             echo "Yeni FermataWebClient.java kullaniliyor"
             cp seyir/FermataWebClient.java Fermata/modules/web/src/main/java/me/aap/fermata/addon/web/FermataWebClient.java
