@@ -994,7 +994,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				} catch (Exception ignore) {
 				}
 				long dims = ((eng == null) || (eng.getVideoWidth() <= 0) || (eng.getVideoHeight() <= 0))
-						? 0 : (long) eng.getVideoWidth() * eng.getVideoHeight();
+						? 0 : Math.round((double) eng.getVideoWidth() * eng.getVideoHeight());
 				if (p != radioItem) {
 					// Yeni kanal/istasyon: eski görüntü boyutunu not al
 					radioItem = p;
