@@ -270,6 +270,20 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	private View topButtons(Context ctx) {
 		LinearLayout l = row(ctx);
 		l.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+		// Jarvis: altın mikrofon düğmesi, dokununca hemen dinlemeye başlar
+		ImageView mic = new ImageView(ctx);
+		mic.setImageDrawable(new LineIcon(IC_MIC, 0xFF0B0B0C, dp(2)));
+		int mp = dp(12);
+		mic.setPadding(mp, mp, mp, mp);
+		GradientDrawable mg = new GradientDrawable();
+		mg.setShape(GradientDrawable.OVAL);
+		mg.setColor(GOLD);
+		mic.setBackground(mg);
+		mic.setContentDescription("Jarvis");
+		mic.setOnClickListener(v -> openAssistant(MainActivityDelegate.get(v.getContext())));
+		var mlp = new LinearLayout.LayoutParams(dp(48), dp(48));
+		mlp.setMargins(0, 0, dp(10), 0);
+		l.addView(mic, mlp);
 		View edit = roundIconButton(ctx, IC_EDIT, dp(40));
 		edit.setOnClickListener(v -> HomeEditor.show(MainActivityDelegate.get(v.getContext()), this));
 		View exit = roundIconButton(ctx, IC_POWER, dp(40));
@@ -643,7 +657,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				String label = String.valueOf(ri.loadLabel(pm)).toLowerCase(java.util.Locale.ROOT);
 				if (!label.contains("jarvis") && !pkg.toLowerCase(java.util.Locale.ROOT).contains("jarvis"))
 					continue;
-				Intent li = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+				Intent li = new Intent("tr.seyir.jarvis.action.LISTEN")
 						.setClassName(pkg, ri.activityInfo.name)
 						.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
 				ctx.startActivity(li);
