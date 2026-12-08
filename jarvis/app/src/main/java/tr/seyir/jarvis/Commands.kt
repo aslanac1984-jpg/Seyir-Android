@@ -155,10 +155,8 @@ class Commands(private val svc: JarvisService) {
                 return navigate(place)
             }
 
-        // ---- uygulama aç
-        Regex("^(.+?)\\s+(uygulamasını |uygulamasın |uygulaması )?(aç|başlat|çalıştır|açar mısın|açabilir misin|açsana|aç lütfen|başlatır mısın)$").find(t)?.let { m ->
-            openApp(m.groupValues[1].trim())?.let { return it }
-        }
+        // ---- uygulama aç ("bana youtube aç", "youtubu ac", "whatsapp'ı açar mısın", "aç instagram")
+        openAppCommand(t)?.let { return it }
 
         return null
     }
@@ -431,15 +429,49 @@ class Commands(private val svc: JarvisService) {
         return overlayHint(ok, "$q için yol tarifi açılıyor.")
     }
 
+    private val openVerbs = listOf(
+        "acabilir misin", "acar misin", "acsana", "ac lutfen", "baslatir misin", "baslat", "calistir", "ac"
+    )
+    private val fillers = setOf(
+        "bana", "bi", "bir", "lutfen", "su", "hemen", "jarvis", "hey", "telefonda", "telefondan",
+        "uygulamasini", "uygulamasi", "uygulamayi", "uygulama", "uygulamasin"
+    )
+
+    /** Cümlede "aç / ac / açar mısın / başlat" varsa, kalan kelimelerden telefondaki uygulamayı bulur. */
+    private fun openAppCommand(t: String): Result? {
+        val s = norm(t.replace('’', '\'').replace(Regex("'\\p{L}+"), ""))
+        var rest: String? = null
+        for (v in openVerbs) {
+            if (s.endsWith(" $v")) { rest = s.dropLast(v.length + 1); break }
+            if (s.startsWith("$v ")) { rest = s.drop(v.length + 1); break }
+        }
+        val words = (rest ?: return null).split(' ').filter { it.isNotEmpty() && it !in fillers }
+        if (words.isEmpty()) return null
+        for (len in words.size downTo 1) {
+            for (start in words.size - len downTo 0) {
+                openApp(words.subList(start, start + len).joinToString(" "))?.let { return it }
+            }
+        }
+        return Result("Telefonda \"${words.joinToString(" ")}\" adında bir uygulama bulamadım.")
+    }
+
     private fun openApp(name: String): Result? {
-        val q = norm(stripCase(name))
-        if (q.isEmpty() || q.length < 2) return null
+        val qs = candidates(name).map { norm(it) }.filter { it.length >= 2 }.distinct()
+        if (qs.isEmpty()) return null
         val pm = ctx.packageManager
         val list = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-        val hit = list.firstOrNull { norm(it.loadLabel(pm).toString()) == q }
-            ?: list.firstOrNull { norm(it.loadLabel(pm).toString()).startsWith(q) }
-            ?: list.firstOrNull { norm(it.loadLabel(pm).toString()).contains(q) && q.length >= 4 }
-            ?: return null
+            .filter { it.activityInfo.packageName != ctx.packageName }
+        val labels = list.map { norm(it.loadLabel(pm).toString()) }
+        fun find(test: (String, String) -> Boolean): Int {
+            for (q in qs) labels.forEachIndexed { i, l -> if (test(l, q)) return i }
+            return -1
+        }
+        var idx = find { l, q -> l == q }
+        if (idx < 0) idx = find { l, q -> l.startsWith(q) && q.length >= 3 }
+        if (idx < 0) idx = find { l, q -> l.split(' ').contains(q) && q.length >= 3 }
+        if (idx < 0) idx = find { l, q -> l.contains(q) && q.length >= 4 }
+        if (idx < 0) return null
+        val hit = list[idx]
         val label = hit.loadLabel(pm).toString()
         val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
             .setClassName(hit.activityInfo.packageName, hit.activityInfo.name)
