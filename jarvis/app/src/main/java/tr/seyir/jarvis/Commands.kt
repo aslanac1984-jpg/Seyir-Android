@@ -156,7 +156,7 @@ class Commands(private val svc: JarvisService) {
             }
 
         // ---- uygulama aç
-        Regex("^(.+?)\\s+(uygulamasını |uygulamasın )?(aç|başlat|çalıştır)$").find(t)?.let { m ->
+        Regex("^(.+?)\\s+(uygulamasını |uygulamasın |uygulaması )?(aç|başlat|çalıştır|açar mısın|açabilir misin|açsana|aç lütfen|başlatır mısın)$").find(t)?.let { m ->
             openApp(m.groupValues[1].trim())?.let { return it }
         }
 
@@ -195,12 +195,51 @@ class Commands(private val svc: JarvisService) {
         return out.toList()
     }
 
-    private fun startActivity(i: Intent): Boolean = try {
+    /**
+     * Arka plandan (Hey Jarvis, bildirim, Seyir) bir ekran açar.
+     * Android 15 ve sonrası, arka plandaki uygulamanın ekran açmasına ancak o an ekranda bir
+     * "üstte göster" penceresi varsa izin veriyor; bu yüzden açmadan hemen önce görünmez,
+     * 1 piksellik bir pencere koyup biraz sonra kaldırıyoruz. (Arama bu yüzden çalışıyordu:
+     * arama ekran açmadan başlatılıyor.)
+     */
+    private fun startActivity(i: Intent): Boolean {
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        ctx.startActivity(i)
-        true
-    } catch (_: Throwable) {
-        false
+        // Jarvis ekranı açık değilse ve izin yoksa Android ekranı sessizce engeller: izni isteyelim
+        if (svc.ui == null && !Settings.canDrawOverlays(ctx)) return false
+        val anchor = showAnchor()
+        return try {
+            ctx.startActivity(i)
+            true
+        } catch (_: Throwable) {
+            false
+        } finally {
+            if (anchor != null) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                try {
+                    (ctx.getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager).removeView(anchor)
+                } catch (_: Throwable) {
+                }
+            }, 2500)
+        }
+    }
+
+    private fun showAnchor(): android.view.View? {
+        if (!Settings.canDrawOverlays(ctx)) return null
+        return try {
+            val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager
+            val v = android.view.View(ctx)
+            val lp = android.view.WindowManager.LayoutParams(
+                1, 1,
+                android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                        android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                android.graphics.PixelFormat.TRANSLUCENT
+            ).apply { gravity = android.view.Gravity.TOP or android.view.Gravity.START }
+            wm.addView(v, lp)
+            v
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     private fun overlayHint(ok: Boolean, done: String): Result =
