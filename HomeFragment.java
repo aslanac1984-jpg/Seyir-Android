@@ -57,6 +57,7 @@ import me.aap.fermata.media.lib.MediaLib.Folders;
 import me.aap.fermata.media.lib.MediaLib.Item;
 import me.aap.fermata.media.lib.MediaLib.PlayableItem;
 import me.aap.fermata.media.engine.MediaEngine;
+import me.aap.fermata.ui.view.BodyLayout;
 import me.aap.fermata.ui.view.VideoView;
 import me.aap.fermata.ui.activity.MainActivityDelegate;
 import me.aap.utils.async.FutureSupplier;
@@ -849,7 +850,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				ActivityFragment f = a.getActiveFragment();
 				boolean home0 = f instanceof HomeFragment;
 				boolean video = a.isVideoMode();
-				boolean show = (f != null) && !home0 && !video;
+				// Bölünmüş görünüm: bir yanda oynatıcı, öbür yanda kanal / müzik listesi
+				BodyLayout bl = a.getBody();
+				boolean split = video && (bl != null) && bl.isBothMode();
+				boolean full = video && !split;
+				boolean show = (f != null) && !home0 && !full;
 
 				// Fermata'nın alt menüsü her zaman gizli
 				View nb = a.getNavBar();
@@ -861,7 +866,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 				// Video izlerken Fermata'nın üst çubuğu da gizli: ekranda sadece video ve oynatıcı kartı
 				ToolBarView vtb = a.getToolBar();
-				if (video && vtb != null && vtb.getVisibility() != View.GONE) vtb.setVisibility(View.GONE);
+				if (full && vtb != null && vtb.getVisibility() != View.GONE) vtb.setVisibility(View.GONE);
 
 				// Üst çubuk: liste ve ayar ekranlarında yalnız arama açıkken görünür
 				ToolBarView tb = a.getToolBar();
@@ -917,7 +922,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 				updateRadioVisual(a, fl, video);
 				View cpv = a.getControlPanel();
-				boolean vbShow = video && ((cpv == null) || (cpv.getVisibility() == View.VISIBLE));
+				boolean vbShow = full && ((cpv == null) || (cpv.getVisibility() == View.VISIBLE));
 				setVis(videoBar, vbShow);
 				if (vbShow) {
 					PlayableItem cur = a.getCurrentPlayable();
@@ -942,6 +947,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		private static boolean videoWasOn;
+		/** Kendiliğinden bölünmüş görünüme alınan son yayın (aynı yayında tekrar zorlamamak için). */
+		private static PlayableItem autoSplitItem;
 		private static long videoStart;
 
 		/**
@@ -976,6 +983,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				boolean noPicture = (eng == null) || (eng.getVideoWidth() <= 0) || (eng.getVideoHeight() <= 0);
 				radio = noPicture && (((p != null) && !p.isVideo()) || (now - videoStart > 2500));
 				if (p != null) name = p.getName();
+				autoSplit(a, fl, p, radio, noPicture);
 				if (radio && (ov == null)) {
 					ov = new RadioVisual(vv.getContext());
 					vv.addView(ov, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -989,6 +997,32 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				rv.setStation(name);
 				int vis = radio ? View.VISIBLE : View.GONE;
 				if (rv.getVisibility() != vis) rv.setVisibility(vis);
+			}
+		}
+
+		/**
+		 * Radyo / müzik (görüntüsüz) çalarken tam ekran yerine bölünmüş görünüm:
+		 * bir yanda animasyon ve oynatıcı, öbür yanda radyolar / müzikler listesi.
+		 * Görüntü gelirse (TV kanalı) yeniden tam ekrana döner. Çalan yayına tekrar
+		 * dokunulursa Fermata yine tam ekran açar; o yayında bir daha zorlanmaz.
+		 */
+		private static void autoSplit(MainActivityDelegate a, FrameLayout fl, PlayableItem p,
+																	boolean radio, boolean noPicture) {
+			BodyLayout b = a.getBody();
+			if ((b == null) || (p == null)) return;
+			if (radio && b.isVideoMode() && !p.equals(autoSplitItem)
+					&& (a.getActiveMediaLibFragment() != null)) {
+				autoSplitItem = p;
+				fl.post(() -> {
+					BodyLayout bb = a.getBody();
+					if ((bb != null) && bb.isVideoMode()) bb.setMode(BodyLayout.Mode.BOTH);
+				});
+			} else if (!noPicture && b.isBothMode() && p.equals(autoSplitItem)) {
+				autoSplitItem = null;
+				fl.post(() -> {
+					BodyLayout bb = a.getBody();
+					if ((bb != null) && bb.isBothMode()) bb.setMode(BodyLayout.Mode.VIDEO);
+				});
 			}
 		}
 
