@@ -294,7 +294,10 @@ class MainActivity : AppCompatActivity(), JarvisService.Ui {
         }, LinearLayout.LayoutParams(dp(48), dp(48)))
         root.addView(header)
 
-        scroll = ScrollView(this).apply { isFillViewport = true }
+        scroll = ScrollView(this).apply {
+            isFillViewport = true
+            isFocusable = false
+        }
         chatBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(12), 0, dp(12))
@@ -430,7 +433,11 @@ class MainActivity : AppCompatActivity(), JarvisService.Ui {
         return tv
     }
 
-    private fun scrollDown() = scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+    /**
+     * Sohbetin sonuna kaydırır. fullScroll() odağı yazı kutusundan alıyordu (klavye açılınca
+     * ikinci kez dokunmak gerekiyordu); scrollTo odağa dokunmaz.
+     */
+    private fun scrollDown() = scroll.post { scroll.scrollTo(0, maxOf(0, chatBox.height - scroll.height)) }
 
     private fun loadHistory() {
         val a = JSONArray(prefs.getString("history", "[]"))

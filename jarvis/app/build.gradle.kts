@@ -11,8 +11,8 @@ android {
         applicationId = "tr.seyir.jarvis"
         minSdk = 29
         targetSdk = 36
-        versionCode = 10
-        versionName = "2.8"
+        versionCode = 11
+        versionName = "2.9"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
