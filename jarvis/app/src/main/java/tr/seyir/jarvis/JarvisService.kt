@@ -388,19 +388,69 @@ class JarvisService : Service() {
             if (st == TextToSpeech.SUCCESS) {
                 val r = tts?.setLanguage(Locale("tr", "TR")) ?: TextToSpeech.LANG_NOT_SUPPORTED
                 ttsReady = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED
+                applyVoice()
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(id: String?) {}
                     override fun onDone(id: String?) {
+                        if (id == "test") return
                         scope.launch { afterSpeech(id == "keep") }
                     }
 
                     @Deprecated("Deprecated in Java")
                     override fun onError(id: String?) {
+                        if (id == "test") return
                         scope.launch { afterSpeech(id == "keep") }
                     }
                 })
             }
         }
+    }
+
+    /**
+     * Ayarlardaki "Kadın / Erkek" ses seçimi. Telefondaki Türkçe seslerden uygun olanı seçer;
+     * o cinsiyette ses yüklü değilse aynı sesi daha kalın / ince tonda okutur.
+     */
+    fun applyVoice() {
+        val t = tts ?: return
+        val male = prefs.getString("voice", "female") == "male"
+        val voices = try {
+            t.voices?.filter {
+                it.locale.language == "tr" && !it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)
+            } ?: emptyList()
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        val pick = voices.filter { voiceIsMale(it.name) == male }
+            .sortedWith(compareBy({ it.isNetworkConnectionRequired }, { it.name }))
+            .firstOrNull()
+        try {
+            if (pick != null) {
+                t.voice = pick
+                t.setPitch(1.0f)
+            } else {
+                t.setLanguage(Locale("tr", "TR"))
+                t.setPitch(if (male) 0.72f else 1.12f)
+            }
+        } catch (_: Throwable) {
+            t.setPitch(if (male) 0.72f else 1.12f)
+        }
+    }
+
+    /** Ses adından cinsiyet tahmini (Google: mfm/tmc erkek; cfs/efu/ama kadın). */
+    private fun voiceIsMale(name: String): Boolean? {
+        val n = name.lowercase(Locale.ROOT)
+        if (n.contains("female") || n.contains("kadin")) return false
+        if (n.contains("male") || n.contains("erkek")) return true
+        if (n.contains("-mfm") || n.contains("-tmc")) return true
+        if (n.contains("-cfs") || n.contains("-efu") || n.contains("-ama")) return false
+        return null
+    }
+
+    /** Seçilen sesi denemek için kısa bir cümle okur. */
+    fun testVoice() {
+        applyVoice()
+        if (!ttsReady) return
+        tts?.speak("Merhaba, ben Jarvis. Bu sesle konuşacağım.", TextToSpeech.QUEUE_FLUSH, null, "test")
     }
 
     fun speak(text: String, keepListening: Boolean = true) {

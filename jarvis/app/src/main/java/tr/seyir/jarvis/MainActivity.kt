@@ -718,6 +718,53 @@ class MainActivity : AppCompatActivity(), JarvisService.Ui {
             c.addView(row)
         }
 
+        /** Jarvis'in sesi: Kadın / Erkek (dokununca kısa bir deneme cümlesi okunur). */
+        fun voiceChoice(c: LinearLayout) {
+            divider(c)
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), dp(12), dp(12), dp(12))
+            }
+            val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            texts.addView(TextView(this).apply { text = "Jarvis'in sesi"; textSize = 16f; setTextColor(Color.WHITE) })
+            texts.addView(TextView(this).apply {
+                text = "Seçince örnek okur"; textSize = 13f; setTextColor(0xFF8E8F95.toInt())
+            })
+            row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val pill = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(dp(3), dp(3), dp(3), dp(3))
+                background = round(0xFF2A2B30.toInt(), 20)
+            }
+            val opts = listOf("female" to "Kadın", "male" to "Erkek")
+            val btns = mutableListOf<TextView>()
+            fun paint() {
+                val cur = prefs.getString("voice", "female")
+                opts.forEachIndexed { i, (k, _) ->
+                    val on = k == cur
+                    btns[i].background = if (on) round(0xFFD9B25E.toInt(), 17) else null
+                    btns[i].setTextColor(if (on) 0xFF16171A.toInt() else 0xFFC9CAD0.toInt())
+                }
+            }
+            opts.forEach { (k, label) ->
+                val b = TextView(this).apply {
+                    text = label; textSize = 14f; typeface = Typeface.DEFAULT_BOLD
+                    gravity = Gravity.CENTER
+                    setPadding(dp(14), dp(7), dp(14), dp(7))
+                    setOnClickListener {
+                        prefs.edit().putString("voice", k).apply()
+                        paint()
+                        svc?.testVoice()
+                    }
+                }
+                btns.add(b)
+                pill.addView(b)
+            }
+            paint()
+            row.addView(pill)
+            c.addView(row)
+        }
+
         section("Ses")
         val ses = card()
         toggle(ses, "Hey Jarvis", "Dokunmadan sesle uyandır", "wake", false) { on, sw ->
@@ -729,6 +776,7 @@ class MainActivity : AppCompatActivity(), JarvisService.Ui {
             } else svc?.updateWake()
         }
         toggle(ses, "Sesli yanıt", "Cevapları sesli oku", "speak", true)
+        voiceChoice(ses)
         toggle(ses, "Açılınca dinle", "Jarvis açılır açılmaz mikrofonu aç", "auto_listen", false)
         toggle(ses, "İnternetsiz ses tanıma", "Daha az doğru, internet gerekmez", "offline_stt", false)
 

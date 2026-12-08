@@ -614,7 +614,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		switch (i) {
 			case 0 -> openAddon("tv", a);
 			case 1 -> a.showFragment(R.id.folders_fragment);
-			case 2 -> openAddon("youtube", a);
+			case 2 -> openYoutubeHome(a);
 			case 3 -> openWeb("https://www.google.com", a);
 			case 4 -> a.showFragment(R.id.favorites_fragment);
 			case 5 -> a.showFragment(R.id.playlists_fragment);
@@ -667,6 +667,49 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 		Toast.makeText(ctx, "Jarvis yüklü değil, Seyir asistanı açılıyor", Toast.LENGTH_SHORT).show();
 		a.startVoiceAssistant();
+	}
+
+	private static final String YT_HOME = "https://m.youtube.com";
+
+	/**
+	 * YouTube kartı: her açılışta YouTube'un ana sayfası gelsin, en son izlenen videoda kalmasın.
+	 * Fragment yeni oluşursa Fermata son videoyu kendisi açmaya çalışır; kısa bir süre sonra
+	 * sayfa hâlâ ana sayfa değilse yeniden ana sayfaya alınır.
+	 */
+	private void openYoutubeHome(MainActivityDelegate a) {
+		int id = R.id.youtube_fragment;
+		if (!AddonManager.get().hasAddon(id)) {
+			Toast.makeText(requireContext(), "youtube eklentisi bulunamadı", Toast.LENGTH_SHORT).show();
+			return;
+		}
+		a.showFragment(id, YT_HOME);
+		android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+		for (long delay : new long[]{700}) {
+			h.postDelayed(() -> {
+				ActivityFragment f = a.getActiveFragment();
+				if ((f == null) || (f.getFragmentId() != id)) return;
+				String url = null;
+				try {
+					Object u = f.getClass().getMethod("getUrl").invoke(f);
+					if (u != null) url = u.toString();
+				} catch (Exception ignore) {
+				}
+				if ((url != null) && isYoutubeHome(url)) return;
+				f.setInput(YT_HOME);
+			}, delay);
+		}
+	}
+
+	private static boolean isYoutubeHome(String url) {
+		try {
+			android.net.Uri u = android.net.Uri.parse(url);
+			String host = u.getHost();
+			String path = u.getPath();
+			return (host != null) && host.endsWith("youtube.com") &&
+					((path == null) || path.isEmpty() || path.equals("/"));
+		} catch (Exception ex) {
+			return false;
+		}
 	}
 
 	/** Adresi Seyir'in kendi tarayıcısında açar (araç ekranında da görünür). */
