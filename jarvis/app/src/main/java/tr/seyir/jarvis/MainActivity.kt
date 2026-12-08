@@ -32,6 +32,8 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -287,7 +289,16 @@ class MainActivity : AppCompatActivity(), JarvisService.Ui {
         }
         bottom.addView(micBtn, LinearLayout.LayoutParams(dp(72), dp(72)).apply { marginStart = dp(8) })
         root.addView(bottom)
-        return FrameLayout(this).apply { addView(root) }
+        val frame = FrameLayout(this).apply { addView(root) }
+        // Durum çubuğu, gezinme tuşları ve klavye için boşluk bırak
+        ViewCompat.setOnApplyWindowInsetsListener(frame) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            v.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
+            scrollDown()
+            WindowInsetsCompat.CONSUMED
+        }
+        return frame
     }
 
     private fun addBubble(text: String, user: Boolean): TextView {
