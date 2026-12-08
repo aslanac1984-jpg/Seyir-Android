@@ -604,13 +604,44 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			case 3 -> openWeb("https://www.google.com", a);
 			case 4 -> a.showFragment(R.id.favorites_fragment);
 			case 5 -> a.showFragment(R.id.playlists_fragment);
-			case 6 -> a.startVoiceAssistant();
+			case 6 -> openAssistant(a);
 			case 8 -> AppsPanel.show(a);
 			case 9 -> a.showFragment(R.id.folders_fragment);
 			case 10 -> openWeb("https://music.youtube.com", a);
 			case 11 -> openWeb("https://www.google.com/maps", a);
 			default -> a.showFragment(R.id.settings_fragment);
 		}
+	}
+
+	/**
+	 * Asistan kartı: telefonda adı ya da paketi "jarvis" içeren bir uygulama varsa onu açar.
+	 * Yoksa (veya araç ekranında, ayna modu kapalıyken) Seyir'in kendi sesli asistanı açılır.
+	 */
+	private void openAssistant(MainActivityDelegate a) {
+		Context ctx = requireContext();
+		if (a.isCarActivity() && !me.aap.fermata.FermataApplication.get().isMirroringMode()) {
+			a.startVoiceAssistant();
+			return;
+		}
+		PackageManager pm = ctx.getPackageManager();
+		Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+		try {
+			for (ResolveInfo ri : pm.queryIntentActivities(q, 0)) {
+				String pkg = ri.activityInfo.packageName;
+				if (pkg.equals(ctx.getPackageName())) continue;
+				String label = String.valueOf(ri.loadLabel(pm)).toLowerCase(java.util.Locale.ROOT);
+				if (!label.contains("jarvis") && !pkg.toLowerCase(java.util.Locale.ROOT).contains("jarvis"))
+					continue;
+				Intent li = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+						.setClassName(pkg, ri.activityInfo.name)
+						.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+				ctx.startActivity(li);
+				return;
+			}
+		} catch (Exception ignore) {
+		}
+		Toast.makeText(ctx, "Jarvis yüklü değil, Seyir asistanı açılıyor", Toast.LENGTH_SHORT).show();
+		a.startVoiceAssistant();
 	}
 
 	/** Adresi Seyir'in kendi tarayıcısında açar (araç ekranında da görünür). */
