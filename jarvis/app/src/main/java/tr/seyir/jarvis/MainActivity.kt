@@ -26,6 +26,11 @@ import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -57,6 +62,18 @@ class MainActivity : AppCompatActivity(), JarvisService.Ui {
     private lateinit var micBtn: ImageView
     private lateinit var sendBtn: ImageView
     private var listeningNow = false
+    private var pendingPhoto: File? = null
+    private lateinit var photoBox: FrameLayout
+    private lateinit var photoThumb: ImageView
+    private var cameraFile: File? = null
+
+    private val pickPhoto = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) attachPhoto(uri)
+    }
+    private val takePhoto = registerForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val f = cameraFile
+        if (ok && f != null && f.length() > 0) attachPhoto(Uri.fromFile(f))
+    }
     private lateinit var orb: View
     private var partialView: TextView? = null
 
@@ -278,6 +295,19 @@ class MainActivity : AppCompatActivity(), JarvisService.Ui {
                 override fun afterTextChanged(e: android.text.Editable?) = updateComposer()
             })
         }
+        photoBox = FrameLayout(this).apply { visibility = View.GONE; setPadding(dp(8), dp(8), 0, 0) }
+        photoThumb = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            clipToOutline = true
+            background = round(0xFF2C2D33.toInt(), 12)
+        }
+        photoBox.addView(photoThumb, FrameLayout.LayoutParams(dp(72), dp(72)))
+        photoBox.addView(TextView(this).apply {
+            text = "✕"; textSize = 12f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xCC000000.toInt()) }
+            setOnClickListener { clearPhoto() }
+        }, FrameLayout.LayoutParams(dp(22), dp(22)).apply { leftMargin = dp(54); topMargin = dp(-4) })
+        composer.addView(photoBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         composer.addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -321,7 +351,7 @@ class MainActivity : AppCompatActivity(), JarvisService.Ui {
     /** Yazı varken gönder düğmesi, yokken dolu mikrofon; dinlerken kırmızı. */
     private fun updateComposer() {
         if (!::sendBtn.isInitialized) return
-        val hasText = input.text.isNotBlank()
+        val hasText = input.text.isNotBlank() || pendingPhoto != null
         sendBtn.visibility = if (hasText) View.VISIBLE else View.GONE
         val bg = GradientDrawable().apply { shape = GradientDrawable.OVAL }
         when {
@@ -337,10 +367,14 @@ class MainActivity : AppCompatActivity(), JarvisService.Ui {
         AlertDialog.Builder(this)
             .setItems(items) { _, which ->
                 when (which) {
-                    0, 1 -> AlertDialog.Builder(this)
-                        .setTitle("Fotoğraf")
-                        .setMessage("Jarvis'in fotoğrafları anlayabilmesi için ek bir görme modeli gerekiyor. Bu özellik bir sonraki sürümde gelecek.")
-                        .setPositiveButton("Tamam", null).show()
+                    0 -> try {
+                        val f = File(cacheDir, "kamera.jpg").also { it.delete() }
+                        cameraFile = f
+                        takePhoto.launch(FileProvider.getUriForFile(this, "tr.seyir.jarvis.files", f))
+                    } catch (_: Throwable) {
+                        Toast.makeText(this, "Kamera açılamadı", Toast.LENGTH_SHORT).show()
+                    }
+                    1 -> pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     2 -> {
                         chatBox.removeAllViews(); prefs.edit().remove("history").apply(); svc?.resetChat()
                     }
@@ -379,8 +413,108 @@ class MainActivity : AppCompatActivity(), JarvisService.Ui {
         }
     }
 
+    // ---------------------------------------------------------------- fotoğraf
+
+    /** Fotoğrafı küçültüp (en uzun kenar 1280) önizlemeye koyar. */
+    private fun attachPhoto(uri: Uri) {
+        lifecycleScope.launch {
+            val f = withContext(Dispatchers.IO) {
+                try {
+                    val src = ImageDecoder.createSource(contentResolver, uri)
+                    val bmp = ImageDecoder.decodeBitmap(src) { dec, info, _ ->
+                        dec.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                        val w = info.size.width
+                        val h = info.size.height
+                        val k = 1280f / maxOf(w, h)
+                        if (k < 1f) dec.setTargetSize((w * k).toInt(), (h * k).toInt())
+                    }
+                    val out = File(cacheDir, "foto_${System.currentTimeMillis()}.jpg")
+                    out.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+                    out
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+            if (f == null) {
+                Toast.makeText(this@MainActivity, "Fotoğraf açılamadı", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            pendingPhoto?.delete()
+            pendingPhoto = f
+            photoThumb.setImageURI(Uri.fromFile(f))
+            photoBox.visibility = View.VISIBLE
+            input.hint = "Fotoğraf hakkında sor…"
+            updateComposer()
+        }
+    }
+
+    private fun clearPhoto() {
+        pendingPhoto = null
+        photoBox.visibility = View.GONE
+        input.hint = "Jarvis'e yaz…"
+        updateComposer()
+    }
+
+    private fun addPhotoBubble(f: File) {
+        val iv = ImageView(this).apply {
+            setImageURI(Uri.fromFile(f))
+            adjustViewBounds = true
+            maxHeight = dp(220)
+            maxWidth = dp(220)
+            scaleType = ImageView.ScaleType.FIT_END
+            clipToOutline = true
+            background = round(0xFF1E1F23.toInt(), 16)
+        }
+        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        lp.gravity = Gravity.END
+        lp.topMargin = dp(6)
+        chatBox.addView(iv, lp)
+        scrollDown()
+    }
+
+    private fun sendPhoto(photo: File, question: String) {
+        val s = svc ?: run { Toast.makeText(this, "Jarvis hazırlanıyor…", Toast.LENGTH_SHORT).show(); return }
+        val m = Models.byKey(prefs.getString("model", null))
+        if (m == null || !modelFile(m).exists()) {
+            Toast.makeText(this, "Önce bir model indirin", Toast.LENGTH_SHORT).show(); return
+        }
+        val mm = File(modelsDir(), m.mmprojName)
+        val go = {
+            clearPhoto()
+            input.setText("")
+            addPhotoBubble(photo)
+            addBubble(question, true)
+            s.askImage(photo.path, question)
+        }
+        if (mm.exists()) {
+            go(); return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Fotoğraf için görme dosyası")
+            .setMessage(
+                "Jarvis'in fotoğrafları anlayabilmesi için bir kez ${m.visionSize} indirilecek. " +
+                        "Wi-Fi önerilir. İndirme bitince fotoğrafınıza bakacağım."
+            )
+            .setPositiveButton("İndir") { _, _ ->
+                val id = enqueue(m.mmprojUrl, "Jarvis: görme dosyası", "models", m.mmprojName + ".part")
+                addBubble("Görme dosyası indiriliyor…", false)
+                lifecycleScope.launch {
+                    val ok = waitDownload(id, "Görme dosyası")
+                    if (ok && File(modelsDir(), m.mmprojName + ".part").renameTo(mm)) go()
+                    else addBubble("Görme dosyası indirilemedi. İnternet bağlantınızı kontrol edin.", false)
+                    svc?.let { onStatus(it.status) }
+                }
+            }
+            .setNegativeButton("Vazgeç", null)
+            .show()
+    }
+
     private fun sendTyped() {
         val t = input.text.toString().trim()
+        pendingPhoto?.let { p ->
+            sendPhoto(p, t.ifEmpty { "Bu fotoğrafta ne var? Kısaca anlat." })
+            return
+        }
         if (t.isEmpty()) return
         input.setText("")
         val s = svc ?: run { Toast.makeText(this, "Jarvis hazırlanıyor…", Toast.LENGTH_SHORT).show(); return }

@@ -312,6 +312,47 @@ class JarvisService : Service() {
         }
     }
 
+    /**
+     * Fotoğraf hakkında soru: sohbet modeli kapatılır, model + görme dosyası ile cevap üretilir,
+     * sonra sohbet modeli yeniden açılır (telefonun belleği iki modele birden yetmeyebilir).
+     */
+    fun askImage(imagePath: String, question: String) {
+        if (busy) return
+        val m = Models.byKey(prefs.getString("model", null))
+        val model = m?.let { File(modelsDir(), it.fileName) }
+        val mm = m?.let { File(modelsDir(), it.mmprojName) }
+        if (m == null || model == null || mm == null || !model.exists() || !mm.exists()) {
+            post("Fotoğraf için model ya da görme dosyası eksik.")
+            return
+        }
+        conversation = false
+        saveMsg("[Fotoğraf] $question", true)
+        busy = true
+        modelReady = false
+        setStatus("Fotoğrafa bakıyor… (biraz sürebilir)")
+        val sys = "Sen Jarvis'sin, Türkçe konuşan bir asistansın. Fotoğrafı dikkatle incele ve soruyu " +
+                "doğru, akıcı Türkçe ile en fazla dört cümlede cevapla. Fotoğrafta yazı varsa olduğu gibi oku."
+        genJob = scope.launch {
+            val ans = withContext(Dispatchers.IO) {
+                try {
+                    engine?.cleanUp()
+                } catch (_: Throwable) {
+                }
+                try {
+                    String(Vision.describe(model.path, mm.path, imagePath, sys, question, 320), Charsets.UTF_8)
+                } catch (t: Throwable) {
+                    "!HATA: ${t.message ?: t.javaClass.simpleName}"
+                }
+            }
+            busy = false
+            val text = if (ans.startsWith("!HATA")) "Fotoğrafı inceleyemedim: ${ans.removePrefix("!HATA: ")}."
+            else clean(ans).ifEmpty { "Fotoğrafta bir şey çıkaramadım." }
+            post(text)
+            speak(text, keepListening = false)
+            loadSelectedModel()
+        }
+    }
+
     /** Düşünme bölümlerini ve özel etiketleri gizler. */
     fun clean(s: String): String {
         var t = s.replace(Regex("(?s)<think>.*?</think>"), "")
