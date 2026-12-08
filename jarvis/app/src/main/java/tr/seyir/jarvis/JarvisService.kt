@@ -229,6 +229,10 @@ class JarvisService : Service() {
                 loadedModel = path
                 modelReady = true
                 setStatus("Hazır · $title · internetsiz")
+                pendingQuestion?.let { (q, v) ->
+                    pendingQuestion = null
+                    answer(q, v)
+                }
             } catch (t: Throwable) {
                 setStatus("Model yüklenemedi")
                 post("Model açılamadı (${t.message ?: t.javaClass.simpleName}). Ayarlardan daha küçük bir model deneyin.")
@@ -286,12 +290,29 @@ class JarvisService : Service() {
 
         val e = engine
         if (!modelReady || e == null) {
-            val msg = "Yapay zekâ modeli henüz hazır değil. Komutları yine de kullanabilirsiniz."
+            if (status.startsWith("Model yükleniyor") || status.startsWith("Hazırlanıyor") ||
+                status.startsWith("Fotoğrafa")
+            ) {
+                // Beklet ama soruyu kaybetme: model hazır olunca kendiliğinden cevaplanır
+                pendingQuestion = text to byVoice
+                post("Bir saniye, hazırlanıyorum; hazır olunca hemen cevaplayacağım.")
+                return
+            }
+            val msg = "Yapay zekâ modeli hazır değil. Ayarlar → Model'den bir model seçin. Komutları yine de kullanabilirsiniz."
             post(msg)
             speak(msg)
             return
         }
 
+        answer(text, byVoice)
+    }
+
+    private var pendingQuestion: Pair<String, Boolean>? = null
+
+    /** Soruyu modele sorar (komut değilse). */
+    private fun answer(text: String, @Suppress("UNUSED_PARAMETER") byVoice: Boolean) {
+        val e = engine ?: return
+        if (busy) return
         busy = true
         setStatus("Düşünüyor…")
         val raw = StringBuilder()

@@ -162,6 +162,33 @@ class MainActivity : AppCompatActivity(), JarvisService.Ui {
         if (Build.VERSION.SDK_INT >= 33) need.add(Manifest.permission.POST_NOTIFICATIONS)
         val missing = need.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) ActivityCompat.requestPermissions(this, missing.toTypedArray(), 7)
+        else askBatteryOnce()
+    }
+
+    /**
+     * Samsung pil tasarrufu Jarvis'i arka planda kapatıyor; sonra her açılışta model baştan yükleniyordu.
+     * Pil kısıtlamasından muaf tutulursa model bellekte hazır bekler.
+     */
+    private fun batteryFree(): Boolean =
+        (getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isIgnoringBatteryOptimizations(packageName)
+
+    private fun askBattery() {
+        try {
+            startActivity(
+                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
+            )
+        } catch (_: Throwable) {
+            try {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun askBatteryOnce() {
+        if (batteryFree() || prefs.getBoolean("battery_asked", false)) return
+        prefs.edit().putBoolean("battery_asked", true).apply()
+        askBattery()
     }
 
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, res: IntArray) {
@@ -787,6 +814,21 @@ class MainActivity : AppCompatActivity(), JarvisService.Ui {
         section("Araç")
         val arac = card()
         toggle(arac, "Arka planda hazır bekle", "Seyir araç ekranından çağırabilmek için", "background", true)
+        divider(arac)
+        arac.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            addView(TextView(this@MainActivity).apply {
+                text = "Modeli bellekte tut"; textSize = 16f; setTextColor(Color.WHITE)
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = if (batteryFree()) "Açık · Jarvis her girişte yeniden yüklenmez"
+                else "Kapalı · dokunun: pil kısıtlamasını kaldırın"
+                textSize = 13f
+                setTextColor(if (batteryFree()) 0xFFD9B25E.toInt() else 0xFF8E8F95.toInt())
+            })
+            setOnClickListener { if (!batteryFree()) askBattery() }
+        })
 
         section("Yapay zekâ")
         val ai = card()
