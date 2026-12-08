@@ -617,6 +617,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		for (FermataAddon ad : AddonManager.get().getAddons()) {
 			if (ad instanceof FermataFragmentAddon f &&
 					ad.getClass().getSimpleName().equals("WebBrowserAddon")) {
+				// Seyir: yeni kartla acilan sayfa gecmisin ilk sayfasi olsun;
+				// geri tusu onceki karttan kalan sayfalara (or. Haritalar) gitmesin.
+				System.setProperty("seyir.web.reset", String.valueOf(SystemClock.elapsedRealtime()));
 				a.showFragment(f.getFragmentId(), url);
 				return;
 			}

@@ -61,6 +61,17 @@ public class FermataWebClient extends WebViewClientCompat {
 		}
 
 		super.onPageFinished(view, url);
+		// Seyir: ana ekrandaki karttan yeni acildiysa eski gecmisi sil
+		String reset = System.getProperty("seyir.web.reset");
+		if (reset != null) {
+			System.clearProperty("seyir.web.reset");
+			try {
+				if (android.os.SystemClock.elapsedRealtime() - Long.parseLong(reset) < 30000) {
+					view.clearHistory();
+				}
+			} catch (NumberFormatException ignore) {
+			}
+		}
 		((FermataWebView) view).hideKeyboard();
 		v.pageLoaded(url);
 		f.onSuccess(a -> a.fireBroadcastEvent(FRAGMENT_CONTENT_CHANGED));
@@ -139,8 +150,14 @@ public class FermataWebClient extends WebViewClientCompat {
 		} catch (Exception ex) {
 			Log.d(ex);
 		}
-		String target = (fb != null && !isExternalUrl(fb)) ? fb : "https://www.google.com/maps";
-		view.post(() -> view.loadUrl(target));
+		// Seyir: yedek adres yoksa yalnizca harita adreslerinde Haritalar web'e git;
+		// digerlerinde (or. geri tusuyla gelinen) bir onceki sayfaya don.
+		String target = (fb != null && !isExternalUrl(fb)) ? fb
+				: (url.contains("maps") || url.startsWith("geo:")) ? "https://www.google.com/maps" : null;
+		view.post(() -> {
+			if (target != null) view.loadUrl(target);
+			else if (view.canGoBack()) view.goBack();
+		});
 	}
 
 	public static boolean isYoutubeUri(Uri uri) {
