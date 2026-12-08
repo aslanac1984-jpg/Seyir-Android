@@ -728,7 +728,7 @@ class MainActivity : AppCompatActivity(), JarvisService.Ui {
             val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             texts.addView(TextView(this).apply { text = "Jarvis'in sesi"; textSize = 16f; setTextColor(Color.WHITE) })
             texts.addView(TextView(this).apply {
-                text = "Seçince örnek okur"; textSize = 13f; setTextColor(0xFF8E8F95.toInt())
+                text = "Seçince örnek okur · Motor: " + (svc?.ttsInfo ?: "—"); textSize = 13f; setTextColor(0xFF8E8F95.toInt())
             })
             row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             val pill = LinearLayout(this).apply {
@@ -754,7 +754,11 @@ class MainActivity : AppCompatActivity(), JarvisService.Ui {
                     setOnClickListener {
                         prefs.edit().putString("voice", k).apply()
                         paint()
-                        svc?.testVoice()
+                        val s = svc
+                        if (s == null || !s.testVoice())
+                            Toast.makeText(this@MainActivity,
+                                "Telefonda Türkçe konuşma sesi yok. Diğer → Türkçe sesler'den indirin.",
+                                Toast.LENGTH_LONG).show()
                     }
                 }
                 btns.add(b)
@@ -808,6 +812,14 @@ class MainActivity : AppCompatActivity(), JarvisService.Ui {
             }
         }
         link(other, "Neler yapabilirim?", "") { showHelp() }
+
+        box.addView(TextView(this).apply {
+            text = "Jarvis sürüm " + try {
+                packageManager.getPackageInfo(packageName, 0).versionName
+            } catch (_: Throwable) { "?" }
+            textSize = 12f; setTextColor(0xFF6B6C72.toInt()); gravity = Gravity.CENTER
+            setPadding(0, dp(18), 0, 0)
+        })
 
         val scrollBox = ScrollView(this).apply { addView(box) }
         sheet.setContentView(scrollBox)

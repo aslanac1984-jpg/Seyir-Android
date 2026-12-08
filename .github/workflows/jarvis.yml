@@ -93,5 +93,5 @@ jobs:
       - name: APK yukle
         uses: actions/upload-artifact@v4
         with:
-          name: Jarvis-APK
+          name: Jarvis-APK-${{ github.run_number }}
           path: Jarvis.apk

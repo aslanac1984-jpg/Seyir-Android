@@ -383,27 +383,71 @@ class JarvisService : Service() {
 
     // ---------------------------------------------------------------- ses: konuşma
 
-    private fun initTts() {
-        tts = TextToSpeech(this) { st ->
-            if (st == TextToSpeech.SUCCESS) {
-                val r = tts?.setLanguage(Locale("tr", "TR")) ?: TextToSpeech.LANG_NOT_SUPPORTED
-                ttsReady = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED
-                applyVoice()
-                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(id: String?) {}
-                    override fun onDone(id: String?) {
-                        if (id == "test") return
-                        scope.launch { afterSpeech(id == "keep") }
-                    }
+    /** Konuşma motorunun durumu (ayarlarda gösterilir). */
+    var ttsInfo = "Hazırlanıyor…"
+        private set
+    private var ttsWarned = false
 
-                    @Deprecated("Deprecated in Java")
-                    override fun onError(id: String?) {
-                        if (id == "test") return
-                        scope.launch { afterSpeech(id == "keep") }
-                    }
-                })
-            }
+    /**
+     * Konuşma motorunu başlatır. Önce Google'ın sesini, olmazsa telefondaki diğer motorları dener;
+     * Türkçe konuşabilen ilk motoru kullanır (Samsung'un kendi motorunda çoğu zaman Türkçe yoktur).
+     */
+    private fun initTts() {
+        val order = mutableListOf<String?>()
+        try {
+            val probe = TextToSpeech(this) { }
+            val engines = probe.engines.map { it.name }
+            probe.shutdown()
+            if ("com.google.android.tts" in engines) order.add("com.google.android.tts")
+            engines.filter { it != "com.google.android.tts" }.forEach { order.add(it) }
+        } catch (_: Throwable) {
         }
+        if (order.isEmpty()) order.add(null)
+        tryEngine(order, 0)
+    }
+
+    private fun tryEngine(order: List<String?>, i: Int) {
+        if (i >= order.size) {
+            ttsReady = false
+            ttsInfo = "Türkçe ses yok"
+            if (!ttsWarned) {
+                ttsWarned = true
+                post("Telefonda Türkçe konuşma sesi bulunamadı, bu yüzden sesli cevap veremiyorum. " +
+                        "Ayarlar → Türkçe sesler'den \"Google Konuşma Hizmetleri\"ni seçip Türkçe sesi indirin, " +
+                        "sonra Jarvis'i kapatıp açın.")
+            }
+            return
+        }
+        var t: TextToSpeech? = null
+        val listener = TextToSpeech.OnInitListener { st -> scope.launch { onEngineInit(t, st, order, i) } }
+        t = if (order[i] == null) TextToSpeech(this, listener) else TextToSpeech(this, listener, order[i])
+    }
+
+    private fun onEngineInit(t: TextToSpeech?, st: Int, order: List<String?>, i: Int) {
+            val e = t ?: run { tryEngine(order, i + 1); return }
+            val r = if (st == TextToSpeech.SUCCESS) e.setLanguage(Locale("tr", "TR")) else TextToSpeech.LANG_NOT_SUPPORTED
+            if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
+                try { e.shutdown() } catch (_: Throwable) {}
+                tryEngine(order, i + 1)
+                return
+            }
+            tts = e
+            ttsReady = true
+            ttsInfo = if (order[i] == "com.google.android.tts") "Google" else (order[i] ?: "Telefon")
+            applyVoice()
+            e.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(id: String?) {}
+                override fun onDone(id: String?) {
+                    if (id == "test") return
+                    scope.launch { afterSpeech(id == "keep") }
+                }
+
+                @Deprecated("Deprecated in Java")
+                override fun onError(id: String?) {
+                    if (id == "test") return
+                    scope.launch { afterSpeech(id == "keep") }
+                }
+            })
     }
 
     /**
@@ -447,10 +491,11 @@ class JarvisService : Service() {
     }
 
     /** Seçilen sesi denemek için kısa bir cümle okur. */
-    fun testVoice() {
+    fun testVoice(): Boolean {
         applyVoice()
-        if (!ttsReady) return
+        if (!ttsReady) return false
         tts?.speak("Merhaba, ben Jarvis. Bu sesle konuşacağım.", TextToSpeech.QUEUE_FLUSH, null, "test")
+        return true
     }
 
     fun speak(text: String, keepListening: Boolean = true) {

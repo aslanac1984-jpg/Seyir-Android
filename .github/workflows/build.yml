@@ -130,5 +130,5 @@ jobs:
       - name: APK yukle
         uses: actions/upload-artifact@v4
         with:
-          name: Seyir-Auto-APK
+          name: Seyir-Auto-APK-${{ github.run_number }}
           path: Seyir-Auto.apk
