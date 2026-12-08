@@ -429,24 +429,28 @@ class Commands(private val svc: JarvisService) {
         return overlayHint(ok, "$q için yol tarifi açılıyor.")
     }
 
-    private val openVerbs = listOf(
-        "acabilir misin", "acar misin", "acsana", "ac lutfen", "baslatir misin", "baslat", "calistir", "ac"
-    )
+    /** "aç" fiilinin her hâli: aç, açar mısın, acarmisin, açabilir misin, açsana, açıver, açmanı istiyorum… */
+    private fun isOpenVerb(w: String): Boolean =
+        w in setOf("ac", "acsana", "aciver", "acin", "acar", "acabilir", "acarmisin", "acarmisiniz", "acmani",
+            "acmanizi", "acalim", "acarsin", "acarsan", "acmak", "baslat", "baslatir", "calistir", "calistirir",
+            "acarmisin") ||
+                w.startsWith("acabilir") || w.startsWith("acarmi") || w.startsWith("baslatir") ||
+                w.startsWith("calistirir") || w.startsWith("acmani")
+
     private val fillers = setOf(
-        "bana", "bi", "bir", "lutfen", "su", "hemen", "jarvis", "hey", "telefonda", "telefondan",
-        "uygulamasini", "uygulamasi", "uygulamayi", "uygulama", "uygulamasin"
+        "bana", "beni", "bi", "bir", "lutfen", "su", "hemen", "jarvis", "hey", "telefonda", "telefondan", "telefonu",
+        "uygulamasini", "uygulamasi", "uygulamayi", "uygulama", "uygulamasin", "uygulamasina", "misin", "misiniz",
+        "musun", "musunuz", "mi", "mu", "istiyorum", "rica", "ederim", "bakalim", "simdi", "acaba", "sen", "senden",
+        "icin", "benim", "da", "de", "ve", "ile"
     )
 
-    /** Cümlede "aç / ac / açar mısın / başlat" varsa, kalan kelimelerden telefondaki uygulamayı bulur. */
+    /** Cümlede "aç"ın herhangi bir hâli varsa, kalan kelimelerden telefondaki uygulamayı bulur. */
     private fun openAppCommand(t: String): Result? {
         val s = norm(t.replace('’', '\'').replace(Regex("'\\p{L}+"), ""))
-        var rest: String? = null
-        for (v in openVerbs) {
-            if (s.endsWith(" $v")) { rest = s.dropLast(v.length + 1); break }
-            if (s.startsWith("$v ")) { rest = s.drop(v.length + 1); break }
-        }
-        val words = (rest ?: return null).split(' ').filter { it.isNotEmpty() && it !in fillers }
-        if (words.isEmpty()) return null
+        val all = s.split(' ').filter { it.isNotEmpty() }
+        if (all.none { isOpenVerb(it) }) return null
+        val words = all.filter { !isOpenVerb(it) && it !in fillers }
+        if (words.isEmpty()) return Result("Hangi uygulamayı açayım?")
         for (len in words.size downTo 1) {
             for (start in words.size - len downTo 0) {
                 openApp(words.subList(start, start + len).joinToString(" "))?.let { return it }
