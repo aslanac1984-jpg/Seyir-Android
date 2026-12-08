@@ -645,59 +645,128 @@ class MainActivity : AppCompatActivity(), JarvisService.Ui {
 
     // ---------------------------------------------------------------- ayarlar
 
-    private fun onOff(b: Boolean) = if (b) "Açık" else "Kapalı"
-
+    /** Ayarlar: alttan açılan sade ekran, aç/kapa düğmeleri ve birkaç satır. */
     private fun showSettings() {
-        val speak = prefs.getBoolean("speak", true)
-        val auto = prefs.getBoolean("auto_listen", false)
-        val bg = prefs.getBoolean("background", true)
-        val wake = prefs.getBoolean("wake", false)
-        val offline = prefs.getBoolean("offline_stt", false)
-        val m = Models.byKey(prefs.getString("model", null))
-        val items = arrayOf(
-            "Model değiştir (şu an: ${m?.title ?: "yok"})",
-            "\"Hey Jarvis\" ile uyandır: ${onOff(wake)}",
-            "Arka planda hazır bekle (araç için): ${onOff(bg)}",
-            "Sesli yanıt: ${onOff(speak)}",
-            "Açılınca dinlemeye başla: ${onOff(auto)}",
-            "İnternetsiz ses tanıma: ${onOff(offline)}",
-            "Yeni sohbet",
-            "Hatırladıklarım (${notes().size})",
-            "İzinler (rehber, arama, mesaj, üstte gösterme)",
-            "Türkçe sesleri yükle / ayarla",
-            "Neler yapabilirim?",
-        )
-        AlertDialog.Builder(this)
-            .setTitle("Jarvis ayarları")
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> showModelPicker(false)
-                    1 -> if (wake) {
-                        prefs.edit().putBoolean("wake", false).apply(); svc?.updateWake()
-                    } else if (WakeWord.modelDir(this) != null) {
-                        prefs.edit().putBoolean("wake", true).apply(); svc?.updateWake()
-                    } else downloadWakeModel()
-                    2 -> prefs.edit().putBoolean("background", !bg).apply()
-                    3 -> prefs.edit().putBoolean("speak", !speak).apply()
-                    4 -> prefs.edit().putBoolean("auto_listen", !auto).apply()
-                    5 -> prefs.edit().putBoolean("offline_stt", !offline).apply()
-                    6 -> {
-                        chatBox.removeAllViews(); prefs.edit().remove("history").apply(); svc?.resetChat()
-                    }
-                    7 -> showNotes()
-                    8 -> {
-                        askPermissions()
-                        if (!Settings.canDrawOverlays(this)) openOverlaySettings()
-                    }
-                    9 -> try {
-                        startActivity(Intent("com.android.settings.TTS_SETTINGS"))
-                    } catch (_: Throwable) {
-                        Toast.makeText(this, "Ayarlar açılamadı", Toast.LENGTH_SHORT).show()
-                    }
-                    10 -> showHelp()
+        val sheet = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(24))
+            background = GradientDrawable().apply {
+                setColor(0xFF16171A.toInt())
+                cornerRadii = floatArrayOf(dp(24).toFloat(), dp(24).toFloat(), dp(24).toFloat(), dp(24).toFloat(), 0f, 0f, 0f, 0f)
+            }
+        }
+        // tutamak
+        box.addView(View(this).apply { background = round(0xFF3A3B42.toInt(), 3) },
+            LinearLayout.LayoutParams(dp(40), dp(5)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(14) })
+        box.addView(TextView(this).apply {
+            text = "Ayarlar"; textSize = 22f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE)
+            setPadding(0, 0, 0, dp(10))
+        })
+
+        fun section(title: String) = box.addView(TextView(this).apply {
+            text = title.uppercase(java.util.Locale("tr")); textSize = 12f; letterSpacing = 0.08f
+            setTextColor(0xFF8E8F95.toInt()); setPadding(dp(4), dp(16), 0, dp(6))
+        })
+
+        fun card(): LinearLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = round(0xFF1E1F23.toInt(), 18, 0xFF2C2D33.toInt())
+        }.also { box.addView(it) }
+
+        fun divider(c: LinearLayout) {
+            if (c.childCount > 0) c.addView(View(this).apply { setBackgroundColor(0xFF2C2D33.toInt()) },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply { marginStart = dp(16) })
+        }
+
+        fun toggle(c: LinearLayout, title: String, sub: String, key: String, def: Boolean,
+                   onChange: (Boolean, com.google.android.material.materialswitch.MaterialSwitch) -> Unit = { _, _ -> }) {
+            divider(c)
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), dp(12), dp(12), dp(12))
+            }
+            val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            texts.addView(TextView(this).apply { text = title; textSize = 16f; setTextColor(Color.WHITE) })
+            texts.addView(TextView(this).apply { text = sub; textSize = 13f; setTextColor(0xFF8E8F95.toInt()) })
+            row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val sw = com.google.android.material.materialswitch.MaterialSwitch(this).apply {
+                isChecked = prefs.getBoolean(key, def)
+                setOnCheckedChangeListener { b, on ->
+                    if (b.tag == "set") return@setOnCheckedChangeListener
+                    prefs.edit().putBoolean(key, on).apply()
+                    onChange(on, this)
                 }
             }
-            .show()
+            row.addView(sw)
+            row.setOnClickListener { sw.toggle() }
+            c.addView(row)
+        }
+
+        fun link(c: LinearLayout, title: String, value: String, click: () -> Unit) {
+            divider(c)
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), dp(16), dp(16), dp(16))
+                setOnClickListener { sheet.dismiss(); click() }
+            }
+            row.addView(TextView(this).apply { text = title; textSize = 16f; setTextColor(Color.WHITE) },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(TextView(this).apply {
+                text = if (value.isEmpty()) "›" else "$value  ›"; textSize = 14f; setTextColor(0xFF8E8F95.toInt())
+            })
+            c.addView(row)
+        }
+
+        section("Ses")
+        val ses = card()
+        toggle(ses, "Hey Jarvis", "Dokunmadan sesle uyandır", "wake", false) { on, sw ->
+            if (on && WakeWord.modelDir(this) == null) {
+                prefs.edit().putBoolean("wake", false).apply()
+                sw.tag = "set"; sw.isChecked = false; sw.tag = null
+                sheet.dismiss()
+                downloadWakeModel()
+            } else svc?.updateWake()
+        }
+        toggle(ses, "Sesli yanıt", "Cevapları sesli oku", "speak", true)
+        toggle(ses, "Açılınca dinle", "Jarvis açılır açılmaz mikrofonu aç", "auto_listen", false)
+        toggle(ses, "İnternetsiz ses tanıma", "Daha az doğru, internet gerekmez", "offline_stt", false)
+
+        section("Araç")
+        val arac = card()
+        toggle(arac, "Arka planda hazır bekle", "Seyir araç ekranından çağırabilmek için", "background", true)
+
+        section("Yapay zekâ")
+        val ai = card()
+        link(ai, "Model", Models.byKey(prefs.getString("model", null))?.title?.substringBefore(" ·") ?: "Yok") {
+            showModelPicker(false)
+        }
+        link(ai, "Hatırladıklarım", notes().size.toString()) { showNotes() }
+        link(ai, "Yeni sohbet", "") {
+            chatBox.removeAllViews(); prefs.edit().remove("history").apply(); svc?.resetChat()
+        }
+
+        section("Diğer")
+        val other = card()
+        link(other, "İzinler", "") {
+            askPermissions()
+            if (!Settings.canDrawOverlays(this)) openOverlaySettings()
+        }
+        link(other, "Türkçe sesler", "") {
+            try {
+                startActivity(Intent("com.android.settings.TTS_SETTINGS"))
+            } catch (_: Throwable) {
+                Toast.makeText(this, "Ayarlar açılamadı", Toast.LENGTH_SHORT).show()
+            }
+        }
+        link(other, "Neler yapabilirim?", "") { showHelp() }
+
+        val scrollBox = ScrollView(this).apply { addView(box) }
+        sheet.setContentView(scrollBox)
+        (scrollBox.parent as? View)?.setBackgroundColor(Color.TRANSPARENT)
+        sheet.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+        sheet.behavior.skipCollapsed = true
+        sheet.show()
     }
 
     private fun notes(): List<String> {
