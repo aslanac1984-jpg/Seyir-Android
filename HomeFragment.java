@@ -620,11 +620,30 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				// Seyir: yeni kartla acilan sayfa gecmisin ilk sayfasi olsun;
 				// geri tusu onceki karttan kalan sayfalara (or. Haritalar) gitmesin.
 				System.setProperty("seyir.web.reset", String.valueOf(SystemClock.elapsedRealtime()));
+				// Seyir: önceki sayfa bir an görünmesin; yeni sayfa çizilene kadar tarayıcıyı gizle
+				android.webkit.WebView wv = findWebView(a.findViewById(android.R.id.content));
+				if (wv != null) {
+					wv.stopLoading();
+					wv.setVisibility(View.INVISIBLE);
+					wv.postDelayed(() -> wv.setVisibility(View.VISIBLE), 8000);
+				}
 				a.showFragment(f.getFragmentId(), url);
 				return;
 			}
 		}
 		Toast.makeText(requireContext(), "Web eklentisi bulunamadı", Toast.LENGTH_SHORT).show();
+	}
+
+	@Nullable
+	private static android.webkit.WebView findWebView(@Nullable View v) {
+		if (v instanceof android.webkit.WebView w) return w;
+		if (v instanceof ViewGroup g) {
+			for (int i = 0; i < g.getChildCount(); i++) {
+				android.webkit.WebView w = findWebView(g.getChildAt(i));
+				if (w != null) return w;
+			}
+		}
+		return null;
 	}
 
 	private void openAddon(String key, MainActivityDelegate a) {
@@ -944,12 +963,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			fl.requestLayout();
 		}
 
-		private static boolean videoWasOn;
-		private static long videoStart;
+		private static Object radioItem;
+		private static long itemStart;
+		private static long dimsAtStart;
 
 		/**
 		 * Radyo (görüntüsüz yayın) çalarken siyah ekran yerine animasyon gösterir.
-		 * Görüntü gelmezse 2,5 saniye sonra animasyon açılır; görüntü gelince kapanır.
+		 * Kanal değişince eski kanalın son karesi görünmesin diye perde hemen açılır;
+		 * yeni yayının görüntüsü gelince kapanır.
 		 */
 		private static void updateRadioVisual(MainActivityDelegate a, FrameLayout fl, boolean video) {
 			VideoView vv;
@@ -960,37 +981,49 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 			if (vv == null) return;
 			View ov = vv.findViewWithTag(RadioVisual.TAG);
-			boolean radio = false;
+			boolean cover = false;
+			boolean loading = false;
 			String name = "";
 			long now = SystemClock.uptimeMillis();
 
 			if (video) {
-				if (!videoWasOn) {
-					videoWasOn = true;
-					videoStart = now;
-					fl.postDelayed(fl::requestLayout, 2600);
-				}
 				PlayableItem p = a.getCurrentPlayable();
 				MediaEngine eng = null;
 				try {
 					eng = a.getMediaSessionCallback().getEngine();
 				} catch (Exception ignore) {
 				}
-				boolean noPicture = (eng == null) || (eng.getVideoWidth() <= 0) || (eng.getVideoHeight() <= 0);
-				radio = noPicture && (((p != null) && !p.isVideo()) || (now - videoStart > 2500));
+				long dims = ((eng == null) || (eng.getVideoWidth() <= 0) || (eng.getVideoHeight() <= 0))
+						? 0 : (long) eng.getVideoWidth() * eng.getVideoHeight();
+				if (p != radioItem) {
+					// Yeni kanal/istasyon: eski görüntü boyutunu not al
+					radioItem = p;
+					itemStart = now;
+					dimsAtStart = dims;
+					fl.postDelayed(fl::requestLayout, 400);
+					fl.postDelayed(fl::requestLayout, 1500);
+					fl.postDelayed(fl::requestLayout, 3100);
+				}
+				long age = now - itemStart;
+				// Görüntü var sayılır: boyut gelmiş VE (önceki kanaldan farklı ya da 3 sn geçmiş)
+				boolean picture = (dims > 0) && ((dims != dimsAtStart) || (dimsAtStart == 0) || (age > 3000));
+				cover = !picture;
+				loading = cover && (p != null) && p.isVideo() && (age < 2500);
 				if (p != null) name = p.getName();
-				if (radio && (ov == null)) {
+				if (cover && (ov == null)) {
 					ov = new RadioVisual(vv.getContext());
 					vv.addView(ov, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 							ViewGroup.LayoutParams.MATCH_PARENT));
 				}
+				if (cover && loading) fl.postDelayed(fl::requestLayout, 300);
 			} else {
-				videoWasOn = false;
+				radioItem = null;
 			}
 
 			if (ov instanceof RadioVisual rv) {
 				rv.setStation(name);
-				int vis = radio ? View.VISIBLE : View.GONE;
+				rv.setLoading(loading);
+				int vis = cover ? View.VISIBLE : View.GONE;
 				if (rv.getVisibility() != vis) rv.setVisibility(vis);
 			}
 		}
@@ -1713,6 +1746,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			txt.setTextAlign(Paint.Align.CENTER);
 		}
 
+		private boolean loading;
+
+		void setLoading(boolean l) {
+			if (l != loading) {
+				loading = l;
+				invalidate();
+			}
+		}
+
 		void setStation(String s) {
 			if (s == null) s = "";
 			if (!s.equals(station)) {
@@ -1790,7 +1832,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			txt.setTypeface(Typeface.DEFAULT);
 			txt.setTextSize(m * 0.032f);
 			txt.setColor(GOLD);
-			String live = "CANLI RADYO";
+			String live = loading ? "YÜKLENİYOR" : "CANLI RADYO";
 			float lw = txt.measureText(live);
 			c.drawText(live, cx + m * 0.012f, h * 0.69f, txt);
 			boolean on = ((int) (t * 1.6f)) % 2 == 0;

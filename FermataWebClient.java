@@ -61,6 +61,7 @@ public class FermataWebClient extends WebViewClientCompat {
 		}
 
 		super.onPageFinished(view, url);
+		if (view.getVisibility() != android.view.View.VISIBLE) view.setVisibility(android.view.View.VISIBLE);
 		// Seyir: ana ekrandaki karttan yeni acildiysa eski gecmisi sil
 		String reset = System.getProperty("seyir.web.reset");
 		if (reset != null) {
@@ -75,6 +76,13 @@ public class FermataWebClient extends WebViewClientCompat {
 		((FermataWebView) view).hideKeyboard();
 		v.pageLoaded(url);
 		f.onSuccess(a -> a.fireBroadcastEvent(FRAGMENT_CONTENT_CHANGED));
+	}
+
+	@Override
+	public void onPageCommitVisible(@NonNull WebView view, @NonNull String url) {
+		super.onPageCommitVisible(view, url);
+		// Seyir: yeni sayfa çizilmeye başladı, gizlenen tarayıcıyı göster
+		if (view.getVisibility() != android.view.View.VISIBLE) view.setVisibility(android.view.View.VISIBLE);
 	}
 
 	@Override
