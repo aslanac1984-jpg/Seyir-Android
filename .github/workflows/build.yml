@@ -7,6 +7,7 @@ on:
       - '*.zip'
       - 'HomeFragment.java'
       - 'FermataWebClient.java'
+      - 'DefaultFolders.java'
       - '.github/workflows/build.yml'
 
 jobs:
@@ -51,6 +52,10 @@ jobs:
             echo "Yeni FermataWebClient.java kullaniliyor"
             cp seyir/FermataWebClient.java Fermata/modules/web/src/main/java/me/aap/fermata/addon/web/FermataWebClient.java
             grep -n "openExternal" Fermata/modules/web/src/main/java/me/aap/fermata/addon/web/FermataWebClient.java | head -2
+          fi
+          if [ -f seyir/DefaultFolders.java ]; then
+            echo "Yeni DefaultFolders.java kullaniliyor (Radyo/Muzik ayri)"
+            cp seyir/DefaultFolders.java Fermata/fermata/src/main/java/me/aap/fermata/media/lib/DefaultFolders.java
           fi
           grep -n "Seyir Auto" Fermata/fermata/src/main/res/values/strings.xml | head -3
 

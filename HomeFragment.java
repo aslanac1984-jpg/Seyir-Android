@@ -598,14 +598,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	private void open(int i, MainActivityDelegate a) {
 		switch (i) {
 			case 0 -> openAddon("tv", a);
-			case 1 -> a.showFragment(R.id.folders_fragment);
+			case 1 -> openFolders("radio", a);
 			case 2 -> openAddon("youtube", a);
 			case 3 -> openWeb("https://www.google.com", a);
 			case 4 -> a.showFragment(R.id.favorites_fragment);
 			case 5 -> a.showFragment(R.id.playlists_fragment);
 			case 6 -> a.startVoiceAssistant();
 			case 8 -> AppsPanel.show(a);
-			case 9 -> a.showFragment(R.id.folders_fragment);
+			case 9 -> openFolders("music", a);
 			case 10 -> openWeb("https://music.youtube.com", a);
 			case 11 -> openWeb("https://www.google.com/maps", a);
 			default -> a.showFragment(R.id.settings_fragment);
@@ -644,6 +644,21 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 		}
 		return null;
+	}
+
+	/** Radyo ve Müzik aynı klasör ekranını kullanır ama listeleri ayrıdır. */
+	static void openFolders(String mode, MainActivityDelegate a) {
+		boolean changed = !mode.equals(System.getProperty("seyir.folders.mode"));
+		System.setProperty("seyir.folders.mode", mode);
+		ActivityFragment f = a.showFragment(R.id.folders_fragment);
+		if (changed && (f instanceof FoldersFragment ff)) {
+			try {
+				ff.navBarItemReselected(R.id.folders_fragment);
+				ff.reload();
+			} catch (Exception ignore) {
+				// Ekran yeni oluşuyorsa liste zaten doğru modla yüklenecek
+			}
+		}
 	}
 
 	private void openAddon(String key, MainActivityDelegate a) {
