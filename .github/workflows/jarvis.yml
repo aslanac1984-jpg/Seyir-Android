@@ -1,0 +1,74 @@
+name: Jarvis Derle
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'jarvis/**'
+      - '.github/workflows/jarvis.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+      LLAMA_COMMIT: 9ccc71b78a268bc8173b8d690f41b91ef5f63da5
+    steps:
+      - name: Depoyu al
+        uses: actions/checkout@v4
+        with:
+          path: seyir
+
+      - name: JDK 17 kur
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: llama.cpp kaynak kodunu indir
+        run: |
+          git init llama.cpp
+          cd llama.cpp
+          git remote add origin https://github.com/ggml-org/llama.cpp
+          git fetch --depth 1 origin "$LLAMA_COMMIT"
+          git checkout FETCH_HEAD
+
+      - name: NDK ve CMake kur
+        run: |
+          SDKM=$(ls $ANDROID_SDK_ROOT/cmdline-tools/*/bin/sdkmanager | head -1)
+          NDK=$(grep -o 'ndkVersion = "[^"]*"' llama.cpp/examples/llama.android/lib/build.gradle.kts | cut -d'"' -f2)
+          CM=$(grep -o 'version = "[0-9.]*"' llama.cpp/examples/llama.android/lib/build.gradle.kts | head -1 | cut -d'"' -f2)
+          echo "NDK=$NDK CMake=$CM"
+          yes | $SDKM --licenses >/dev/null || true
+          $SDKM "ndk;$NDK" "cmake;$CM" > /dev/null
+
+      - name: Jarvis uygulamasini yerlestir
+        run: |
+          A=llama.cpp/examples/llama.android
+          rm -rf $A/app
+          cp -r seyir/jarvis/app $A/app
+          cp seyir/jarvis/jarvis.jks $A/jarvis.jks
+          # Kutuphane: Android 10+ ve yalnizca arm64 telefonlar
+          sed -i 's/minSdk = 33/minSdk = 29/' $A/lib/build.gradle.kts
+          sed -i 's/abiFilters += listOf("arm64-v8a", "x86_64")/abiFilters += listOf("arm64-v8a")/' $A/lib/build.gradle.kts
+          grep -n "minSdk\|abiFilters" $A/lib/build.gradle.kts
+
+      - name: Derle
+        working-directory: llama.cpp/examples/llama.android
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease --no-daemon --stacktrace
+
+      - name: APK bul
+        run: |
+          APK=$(find llama.cpp/examples/llama.android/app/build/outputs/apk -name '*.apk' | head -1)
+          echo "Bulunan APK: $APK"
+          cp "$APK" Jarvis.apk
+          ls -l Jarvis.apk
+
+      - name: APK yukle
+        uses: actions/upload-artifact@v4
+        with:
+          name: Jarvis-APK
+          path: Jarvis.apk
