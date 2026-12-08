@@ -1,0 +1,523 @@
+package tr.seyir.jarvis
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.os.Binder
+import android.os.Bundle
+import android.os.IBinder
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import com.arm.aichat.AiChat
+import com.arm.aichat.InferenceEngine
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import java.io.File
+import java.util.Locale
+
+/**
+ * Jarvis'in beyni: yapay zekâ modeli, ses tanıma, seslendirme, komutlar ve "Hey Jarvis".
+ * Ekran kapalıyken, Seyir araç ekranındayken de çalışır.
+ */
+class JarvisService : Service() {
+
+    /** Ekrana (MainActivity) olayları bildirir. */
+    interface Ui {
+        fun onMessage(text: String, user: Boolean) {}
+        fun onPartial(text: String) {}
+        fun onStatus(text: String) {}
+        fun onListening(on: Boolean) {}
+        fun onLevel(rms: Float) {}
+    }
+
+    inner class LocalBinder : Binder() {
+        val service get() = this@JarvisService
+    }
+
+    companion object {
+        const val ACTION_LISTEN = "tr.seyir.jarvis.action.LISTEN"
+        const val ACTION_STOP = "tr.seyir.jarvis.action.STOP"
+        const val ACTION_START = "tr.seyir.jarvis.action.START"
+        private const val CHANNEL = "jarvis"
+        private const val NOTIF_ID = 42
+
+        @Volatile
+        var running = false
+
+        fun start(ctx: Context, action: String = ACTION_START) {
+            val i = Intent(ctx, JarvisService::class.java).setAction(action)
+            ContextCompat.startForegroundService(ctx, i)
+        }
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val binder = LocalBinder()
+    var ui: Ui? = null
+
+    lateinit var prefs: android.content.SharedPreferences
+    private var engine: InferenceEngine? = null
+    private var loadedModel: String? = null
+    var modelReady = false
+        private set
+    var status = "Hazırlanıyor…"
+        private set
+    var busy = false
+        private set
+    private var genJob: Job? = null
+
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    private var recognizer: SpeechRecognizer? = null
+    var listening = false
+        private set
+    /** Sesli sohbet sürüyor mu (cevaptan sonra yeniden dinlenir). */
+    private var conversation = false
+    private var focusReq: AudioFocusRequest? = null
+    private lateinit var audio: AudioManager
+
+    private lateinit var commands: Commands
+    private var wake: WakeWord? = null
+
+    // ---------------------------------------------------------------- yaşam döngüsü
+
+    override fun onCreate() {
+        super.onCreate()
+        running = true
+        prefs = getSharedPreferences("jarvis", Context.MODE_PRIVATE)
+        audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        commands = Commands(this)
+        goForeground()
+        initTts()
+        scope.launch {
+            try {
+                val e = withContext(Dispatchers.Default) { AiChat.getInferenceEngine(applicationContext) }
+                engine = e
+                e.state.first { it is InferenceEngine.State.Initialized || it is InferenceEngine.State.Error }
+                loadSelectedModel()
+            } catch (t: Throwable) {
+                setStatus("Yapay zekâ motoru başlatılamadı: ${t.message}")
+            }
+        }
+        updateWake()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        goForeground()
+        when (intent?.action) {
+            ACTION_LISTEN -> startConversation()
+            ACTION_STOP -> {
+                endConversation()
+                if (!prefs.getBoolean("background", true)) stopSelf()
+            }
+        }
+        return START_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder = binder
+
+    override fun onDestroy() {
+        running = false
+        wake?.release()
+        genJob?.cancel()
+        recognizer?.destroy()
+        tts?.shutdown()
+        abandonFocus()
+        scope.cancel()
+        try {
+            engine?.cleanUp()
+        } catch (_: Throwable) {
+        }
+        super.onDestroy()
+    }
+
+    private fun goForeground() {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL, "Jarvis", NotificationManager.IMPORTANCE_LOW)
+        )
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val listen = PendingIntent.getService(
+            this, 1, Intent(this, JarvisService::class.java).setAction(ACTION_LISTEN),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val stop = PendingIntent.getService(
+            this, 2, Intent(this, JarvisService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val text = if (prefs.getBoolean("wake", false) && wake?.active == true)
+            "\"Hey Jarvis\" deyin ya da Konuş'a dokunun" else "Konuşmak için dokunun"
+        val n: Notification = NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_jarvis)
+            .setContentTitle("Jarvis hazır")
+            .setContentText(text)
+            .setContentIntent(open)
+            .setOngoing(true)
+            .addAction(0, "Konuş", listen)
+            .addAction(0, "Durdur", stop)
+            .build()
+        val mic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+        val type = if (mic) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        else ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        try {
+            ServiceCompat.startForeground(this, NOTIF_ID, n, type)
+        } catch (_: Throwable) {
+            try {
+                ServiceCompat.startForeground(this, NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    fun setStatus(s: String) {
+        status = s
+        ui?.onStatus(s)
+    }
+
+    // ---------------------------------------------------------------- model
+
+    fun modelsDir() = File(getExternalFilesDir(null), "models").apply { mkdirs() }
+
+    fun loadSelectedModel() {
+        val key = prefs.getString("model", null) ?: run { setStatus("Model seçin"); return }
+        val m = Models.byKey(key) ?: return
+        val f = File(modelsDir(), m.fileName)
+        if (!f.exists()) {
+            setStatus("Model indirilmedi"); return
+        }
+        loadModel(f.path, m.title)
+    }
+
+    private fun loadModel(path: String, title: String) {
+        val e = engine ?: return
+        modelReady = false
+        setStatus("Model yükleniyor: $title…")
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    if (e.state.value !is InferenceEngine.State.Initialized) e.cleanUp()
+                    e.loadModel(path)
+                    e.setSystemPrompt(systemPrompt())
+                }
+                loadedModel = path
+                modelReady = true
+                setStatus("Hazır · $title · internetsiz")
+            } catch (t: Throwable) {
+                setStatus("Model yüklenemedi")
+                post("Model açılamadı (${t.message ?: t.javaClass.simpleName}). Ayarlardan daha küçük bir model deneyin.")
+            }
+        }
+    }
+
+    /** Yeni sohbet: modelin kısa süreli hafızasını sıfırlar, notları yeniden okur. */
+    fun resetChat() {
+        genJob?.cancel()
+        busy = false
+        loadSelectedModel()
+    }
+
+    private fun systemPrompt(): String {
+        val sb = StringBuilder()
+        sb.append("Sen Jarvis'sin: kullanıcının Türkçe konuşan kişisel sesli asistanı. ")
+        sb.append("Telefonda internetsiz çalışıyorsun. Her zaman doğru ve akıcı Türkçe ile cevap ver. ")
+        sb.append("Kullanıcı genelde araç kullanırken seni dinliyor: cevapların kısa olsun, en fazla iki cümle. ")
+        sb.append("Liste, başlık, emoji ya da işaret kullanma. Emin olmadığın bir şeyi uydurma, bilmiyorum de. ")
+        sb.append("Güncel haberleri, hava durumunu ve trafiği bilemezsin.")
+        val notes = notes()
+        if (notes.isNotEmpty()) {
+            sb.append(" Kullanıcının hatırlamanı istediği bilgiler: ")
+            sb.append(notes.joinToString("; "))
+            sb.append(".")
+        }
+        return sb.toString()
+    }
+
+    // ---------------------------------------------------------------- sohbet
+
+    /** Ekrana ve sohbet geçmişine Jarvis'in cevabını yazar. */
+    fun post(text: String) {
+        saveMsg(text, false)
+        ui?.onMessage(text, false)
+    }
+
+    /** Kullanıcının söylediği ya da yazdığı bir şeyi işler. */
+    fun ask(text: String, byVoice: Boolean) {
+        if (busy) return
+        if (!byVoice) conversation = false
+        saveMsg(text, true)
+        ui?.onMessage(text, true)
+
+        val r = commands.handle(text)
+        if (r != null) {
+            if (r.reply.isNotEmpty()) {
+                post(r.reply)
+                speak(r.reply, keepListening = r.keepListening)
+            } else if (!r.keepListening) endConversation()
+            if (r.endConversation) conversation = false
+            return
+        }
+
+        val e = engine
+        if (!modelReady || e == null) {
+            val msg = "Yapay zekâ modeli henüz hazır değil. Komutları yine de kullanabilirsiniz."
+            post(msg)
+            speak(msg)
+            return
+        }
+
+        busy = true
+        setStatus("Düşünüyor…")
+        val raw = StringBuilder()
+        genJob = scope.launch {
+            try {
+                e.sendUserPrompt(text, 256).collect { token ->
+                    raw.append(token)
+                    ui?.onPartial(clean(raw.toString()))
+                }
+            } catch (t: Throwable) {
+                if (raw.isEmpty()) raw.append("Bir hata oldu: ${t.message}")
+            }
+            busy = false
+            val answer = clean(raw.toString()).ifEmpty { "Bunu cevaplayamadım." }
+            post(answer)
+            setStatus("Hazır · internetsiz")
+            speak(answer)
+        }
+    }
+
+    /** Düşünme bölümlerini ve özel etiketleri gizler. */
+    fun clean(s: String): String {
+        var t = s.replace(Regex("(?s)<think>.*?</think>"), "")
+        val open = t.indexOf("<think>")
+        if (open >= 0) t = t.substring(0, open)
+        t = t.replace(Regex("<\\|[^|]*\\|>"), "").replace("</think>", "")
+        t = t.replace(Regex("[*#`_]+"), "")
+        return t.trim()
+    }
+
+    // ---------------------------------------------------------------- hafıza
+
+    fun notes(): List<String> {
+        val a = JSONArray(prefs.getString("notes", "[]"))
+        return (0 until a.length()).map { a.getString(it) }
+    }
+
+    fun saveNotes(list: List<String>) {
+        prefs.edit().putString("notes", JSONArray(list).toString()).apply()
+    }
+
+    private fun saveMsg(text: String, user: Boolean) {
+        val h = JSONArray(prefs.getString("history", "[]"))
+        h.put(org.json.JSONObject().put("u", user).put("t", text))
+        while (h.length() > 60) h.remove(0)
+        prefs.edit().putString("history", h.toString()).apply()
+    }
+
+    // ---------------------------------------------------------------- ses: konuşma
+
+    private fun initTts() {
+        tts = TextToSpeech(this) { st ->
+            if (st == TextToSpeech.SUCCESS) {
+                val r = tts?.setLanguage(Locale("tr", "TR")) ?: TextToSpeech.LANG_NOT_SUPPORTED
+                ttsReady = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED
+                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(id: String?) {}
+                    override fun onDone(id: String?) {
+                        scope.launch { afterSpeech(id == "keep") }
+                    }
+
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(id: String?) {
+                        scope.launch { afterSpeech(id == "keep") }
+                    }
+                })
+            }
+        }
+    }
+
+    fun speak(text: String, keepListening: Boolean = true) {
+        if (!prefs.getBoolean("speak", true) || !ttsReady) {
+            afterSpeech(keepListening)
+            return
+        }
+        requestFocus()
+        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, if (keepListening) "keep" else "end")
+    }
+
+    private fun afterSpeech(keepListening: Boolean) {
+        if (conversation && keepListening) startListening()
+        else endConversation()
+    }
+
+    fun stopSpeaking() {
+        tts?.stop()
+    }
+
+    // ---------------------------------------------------------------- ses: dinleme
+
+    /** Mikrofon düğmesi, "Hey Jarvis", bildirim ya da Seyir'den gelen konuşma isteği. */
+    fun startConversation() {
+        tts?.stop()
+        conversation = true
+        wake?.pause()
+        requestFocus()
+        try {
+            ToneGenerator(AudioManager.STREAM_MUSIC, 60).startTone(ToneGenerator.TONE_PROP_BEEP, 120)
+        } catch (_: Throwable) {
+        }
+        scope.launch {
+            kotlinx.coroutines.delay(250)
+            startListening()
+        }
+    }
+
+    fun endConversation() {
+        conversation = false
+        if (listening) recognizer?.cancel()
+        listening = false
+        ui?.onListening(false)
+        abandonFocus()
+        if (modelReady && !busy) setStatus("Hazır · internetsiz")
+        wake?.resume()
+    }
+
+    fun toggleConversation() {
+        if (listening || conversation) {
+            stopSpeaking()
+            endConversation()
+        } else startConversation()
+    }
+
+    private fun startListening() {
+        if (listening || busy) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            post("Mikrofon izni yok. Jarvis'i açıp izin verin.")
+            endConversation()
+            return
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            post("Telefonda ses tanıma bulunamadı. Google uygulamasının yüklü olması gerekiyor.")
+            endConversation()
+            return
+        }
+        val r = recognizer ?: SpeechRecognizer.createSpeechRecognizer(this).also { recognizer = it }
+        r.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(p: Bundle?) {
+                listening = true
+                ui?.onListening(true)
+                setStatus("Dinliyorum…")
+            }
+
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rms: Float) {
+                ui?.onLevel(rms)
+            }
+
+            override fun onBufferReceived(b: ByteArray?) {}
+            override fun onEndOfSpeech() {}
+            override fun onError(error: Int) {
+                listening = false
+                ui?.onListening(false)
+                endConversation()
+            }
+
+            override fun onResults(results: Bundle?) {
+                listening = false
+                ui?.onListening(false)
+                val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                ui?.onPartial("")
+                if (text.isNullOrBlank()) endConversation() else ask(text, true)
+            }
+
+            override fun onPartialResults(p: Bundle?) {
+                val text = p?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                if (!text.isNullOrBlank()) ui?.onPartial(text)
+            }
+
+            override fun onEvent(t: Int, p: Bundle?) {}
+        })
+        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, prefs.getBoolean("offline_stt", false))
+            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+        }
+        try {
+            r.startListening(i)
+        } catch (t: Throwable) {
+            endConversation()
+        }
+    }
+
+    // Diğer sesleri (radyo, müzik) konuşma boyunca kısar
+    private fun requestFocus() {
+        if (focusReq != null) return
+        val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+            )
+            .setOnAudioFocusChangeListener { }
+            .build()
+        audio.requestAudioFocus(req)
+        focusReq = req
+    }
+
+    private fun abandonFocus() {
+        focusReq?.let { audio.abandonAudioFocusRequest(it) }
+        focusReq = null
+    }
+
+    // ---------------------------------------------------------------- Hey Jarvis
+
+    /** Ayara göre "Hey Jarvis" dinleyicisini açar / kapatır. */
+    fun updateWake() {
+        val want = prefs.getBoolean("wake", false)
+        if (!want) {
+            wake?.release(); wake = null
+            goForeground()
+            return
+        }
+        val dir = WakeWord.modelDir(this)
+        if (dir == null) {
+            setStatus("Hey Jarvis için ses paketi indirilmedi")
+            return
+        }
+        if (wake == null) {
+            wake = WakeWord(this, dir) { scope.launch { startConversation() } }
+        }
+        if (!conversation) wake?.resume()
+        goForeground()
+    }
+}

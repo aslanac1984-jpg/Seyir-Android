@@ -56,6 +56,12 @@ jobs:
           # Android 10'da olmayan gunluk fonksiyonu yerine sabit deger
           sed -i 's/return __android_log_is_loggable(prio, LOG_TAG, LOG_MIN_LEVEL);/return prio >= LOG_MIN_LEVEL;/' $A/lib/src/main/cpp/logging.h
           grep -n "return prio" $A/lib/src/main/cpp/logging.h
+          # Qwen 3.5: gizli "dusunme" bolumunu kapat, cevap ayarlarini iyilestir
+          C=$A/lib/src/main/cpp/ai_chat.cpp
+          sed -i 's|formatted_user_prompt = chat_add_and_format(ROLE_USER, user_prompt);|formatted_user_prompt = chat_add_and_format(ROLE_USER, user_prompt) + "<think>\\n\\n</think>\\n\\n";|' $C
+          sed -i 's|sparams.temp = temp;|sparams.temp = temp; sparams.top_k = 20; sparams.top_p = 0.8f; sparams.min_p = 0.0f; sparams.penalty_repeat = 1.1f;|' $C
+          sed -i 's|DEFAULT_SAMPLER_TEMP    = 0.3f|DEFAULT_SAMPLER_TEMP    = 0.6f|' $C
+          grep -n "think>\|top_k = 20\|SAMPLER_TEMP    =" $C
 
       - name: Derle
         working-directory: llama.cpp/examples/llama.android

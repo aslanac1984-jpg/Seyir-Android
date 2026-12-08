@@ -619,11 +619,22 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	 */
 	private void openAssistant(MainActivityDelegate a) {
 		Context ctx = requireContext();
+		PackageManager pm = ctx.getPackageManager();
 		if (a.isCarActivity() && !me.aap.fermata.FermataApplication.get().isMirroringMode()) {
+			// Araç ekranı: Jarvis arka planda hazırsa onu dinlet (ses araçtan gelir), yoksa Seyir asistanı
+			try {
+				Intent li = new Intent("tr.seyir.jarvis.action.LISTEN").setPackage("tr.seyir.jarvis");
+				if (pm.resolveService(li, 0) != null) {
+					ctx.startService(li);
+					Toast.makeText(ctx, "Jarvis dinliyor…", Toast.LENGTH_SHORT).show();
+					return;
+				}
+			} catch (Exception ignore) {
+				Toast.makeText(ctx, "Jarvis'i telefonda bir kez açın", Toast.LENGTH_SHORT).show();
+			}
 			a.startVoiceAssistant();
 			return;
 		}
-		PackageManager pm = ctx.getPackageManager();
 		Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
 		try {
 			for (ResolveInfo ri : pm.queryIntentActivities(q, 0)) {
