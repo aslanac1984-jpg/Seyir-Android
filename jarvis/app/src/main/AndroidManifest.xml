@@ -16,6 +16,8 @@
     <uses-feature android:name="android.hardware.camera.flash" android:required="false" />
 
     <queries>
+        <package android:name="com.google.android.youtube" />
+        <package android:name="com.google.android.apps.youtube.music" />
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>

@@ -105,6 +105,9 @@ class Commands(private val svc: JarvisService) {
             return Result("Tamam, notların hepsini sildim.")
         }
 
+        // ---- YouTube'da ara / çal: "youtube ferdi tayfur", "youtube'da cengiz kurtoğlu aç"
+        youtube(t)?.let { return it }
+
         // ---- Seyir: radyo / müzik / TV
         seyir(t)?.let { return it }
 
@@ -427,6 +430,43 @@ class Commands(private val svc: JarvisService) {
         val ok = startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=" + Uri.encode(q))))
             || startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(q))))
         return overlayHint(ok, "$q için yol tarifi açılıyor.")
+    }
+
+    // ================================================================ YouTube
+
+    private val ytWords = setOf(
+        "cal", "calsana", "caliver", "calar", "calarmisin", "calabilir", "calabilirmisin", "dinle", "dinlet",
+        "dinlemek", "oynat", "izle", "izlet", "izlemek", "koy", "ara", "arat", "bul", "getir", "ac",
+        "muzik", "muzikte", "muzikten", "muzigi", "muzikleri", "sarki", "sarkisi", "sarkisini", "sarkilari",
+        "sarkilarini", "sarkilarindan", "video", "videosu", "videosunu", "videolari", "klip", "klibi", "klibini",
+        "acik", "biraz", "birkac", "bize", "dan", "den", "tan", "ten", "da", "de", "ta", "te"
+    )
+
+    private fun isYoutubeWord(w: String) =
+        w.startsWith("youtub") || w.startsWith("yutub") || w.startsWith("youtup") || w.startsWith("yutup")
+
+    /** "YouTube <arama>" → YouTube'u açıp arar; "YouTube Müzik'te <arama>" → YouTube Music'te çalar. */
+    private fun youtube(t: String): Result? {
+        val s = norm(t.replace('’', '\'').replace(Regex("'\\p{L}+"), ""))
+        val all = s.split(' ').filter { it.isNotEmpty() }
+        val yi = all.indexOfFirst { isYoutubeWord(it) }
+        if (yi < 0) return null
+        val music = all.getOrNull(yi + 1)?.startsWith("muzik") == true
+        val q = all.filterIndexed { i, w -> i != yi && !isYoutubeWord(w) && !isOpenVerb(w) && w !in fillers && w !in ytWords }
+            .joinToString(" ")
+        if (q.isEmpty()) return null // sadece "youtube aç": normal uygulama açma
+        if (music) {
+            val i = Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+                .setPackage("com.google.android.apps.youtube.music")
+                .putExtra(android.app.SearchManager.QUERY, q)
+            if (startActivity(i)) return Result("YouTube Müzik'te $q çalınıyor.", keepListening = false, endConversation = true)
+        }
+        val search = Intent(Intent.ACTION_SEARCH).setPackage("com.google.android.youtube")
+            .putExtra(android.app.SearchManager.QUERY, q)
+        val ok = startActivity(search) || startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(q)))
+        )
+        return overlayHint(ok, "YouTube'da $q açılıyor.")
     }
 
     /** "aç" fiilinin her hâli: aç, açar mısın, acarmisin, açabilir misin, açsana, açıver, açmanı istiyorum… */
