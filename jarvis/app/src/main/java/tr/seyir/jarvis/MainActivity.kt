@@ -25,6 +25,7 @@ import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -53,7 +54,9 @@ class MainActivity : AppCompatActivity(), JarvisService.Ui {
     private lateinit var chatBox: LinearLayout
     private lateinit var scroll: ScrollView
     private lateinit var input: EditText
-    private lateinit var micBtn: TextView
+    private lateinit var micBtn: ImageView
+    private lateinit var sendBtn: ImageView
+    private var listeningNow = false
     private lateinit var orb: View
     private var partialView: TextView? = null
 
@@ -190,7 +193,8 @@ class MainActivity : AppCompatActivity(), JarvisService.Ui {
     override fun onStatus(text: String) = runOnUiThread { status.text = text }
 
     override fun onListening(on: Boolean) = runOnUiThread {
-        micBtn.background = round(if (on) 0xFFE5484D.toInt() else gold, 36)
+        listeningNow = on
+        updateComposer()
         if (!on) {
             orb.scaleX = 1f; orb.scaleY = 1f
         }
@@ -254,41 +258,54 @@ class MainActivity : AppCompatActivity(), JarvisService.Ui {
         scroll.addView(chatBox)
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        val bottom = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        // Yazma kutusu: üstte metin, altta [+]  ...  [mikrofon] [gönder]
+        val composer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = round(0xFF1E1F23.toInt(), 26, 0xFF2C2D33.toInt())
+            setPadding(dp(6), dp(4), dp(6), dp(6))
         }
         input = EditText(this).apply {
-            hint = "Bir şey sor…"
+            hint = "Jarvis'e yaz…"
             setHintTextColor(0xFF8E8F95.toInt()); setTextColor(Color.WHITE); textSize = 17f
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            imeOptions = EditorInfo.IME_ACTION_SEND
-            background = round(0xFF17181C.toInt(), 26, 0xFF2C2D33.toInt())
-            setPadding(dp(18), dp(12), dp(18), dp(12))
-            setOnEditorActionListener { _, id, _ ->
-                if (id == EditorInfo.IME_ACTION_SEND) {
-                    sendTyped(); true
-                } else false
-            }
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
+                    InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            maxLines = 5
+            background = null
+            setPadding(dp(12), dp(10), dp(12), dp(4))
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+                override fun onTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+                override fun afterTextChanged(e: android.text.Editable?) = updateComposer()
+            })
         }
-        bottom.addView(input, LinearLayout.LayoutParams(0, dp(56), 1f))
-        bottom.addView(TextView(this).apply {
-            text = "➤"; textSize = 22f; setTextColor(gold); gravity = Gravity.CENTER
-            background = round(0xFF17181C.toInt(), 28, 0xFF2C2D33.toInt())
-            setOnClickListener { sendTyped() }
-        }, LinearLayout.LayoutParams(dp(56), dp(56)).apply { marginStart = dp(8) })
-        micBtn = TextView(this).apply {
-            text = "🎤"; textSize = 28f; gravity = Gravity.CENTER
-            background = round(gold, 36)
-            setOnClickListener {
-                val s = svc
-                if (s == null) {
-                    askPermissions(); return@setOnClickListener
-                }
-                s.toggleConversation()
-            }
+        composer.addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         }
-        bottom.addView(micBtn, LinearLayout.LayoutParams(dp(72), dp(72)).apply { marginStart = dp(8) })
-        root.addView(bottom)
+        fun iconBtn(res: Int, desc: String, bg: Int, stroke: Int, tint: Int, click: () -> Unit) = ImageView(this).apply {
+            setImageResource(res)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(9), dp(9), dp(9), dp(9))
+            contentDescription = desc
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL; setColor(bg); if (stroke != 0) setStroke(dp(1), stroke)
+            }
+            setColorFilter(tint)
+            setOnClickListener { click() }
+        }
+        row.addView(iconBtn(R.drawable.ic_plus, "Ekle", 0x00000000, 0xFF3A3B42.toInt(), 0xFFD0D1D6.toInt()) { showPlusMenu() },
+            LinearLayout.LayoutParams(dp(40), dp(40)))
+        row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        micBtn = iconBtn(R.drawable.ic_mic, "Konuş", 0x00000000, 0, 0xFFD0D1D6.toInt()) {
+            val s = svc
+            if (s == null) askPermissions() else s.toggleConversation()
+        }
+        row.addView(micBtn, LinearLayout.LayoutParams(dp(40), dp(40)))
+        sendBtn = iconBtn(R.drawable.ic_send, "Gönder", gold, 0, 0xFF0B0B0C.toInt()) { sendTyped() }
+        row.addView(sendBtn, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginStart = dp(6) })
+        composer.addView(row)
+        root.addView(composer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        updateComposer()
         val frame = FrameLayout(this).apply { addView(root) }
         // Durum çubuğu, gezinme tuşları ve klavye için boşluk bırak
         ViewCompat.setOnApplyWindowInsetsListener(frame) { v, insets ->
@@ -299,6 +316,39 @@ class MainActivity : AppCompatActivity(), JarvisService.Ui {
             WindowInsetsCompat.CONSUMED
         }
         return frame
+    }
+
+    /** Yazı varken gönder düğmesi, yokken dolu mikrofon; dinlerken kırmızı. */
+    private fun updateComposer() {
+        if (!::sendBtn.isInitialized) return
+        val hasText = input.text.isNotBlank()
+        sendBtn.visibility = if (hasText) View.VISIBLE else View.GONE
+        val bg = GradientDrawable().apply { shape = GradientDrawable.OVAL }
+        when {
+            listeningNow -> { bg.setColor(0xFFE5484D.toInt()); micBtn.setColorFilter(Color.WHITE) }
+            hasText -> { bg.setColor(0x00000000); micBtn.setColorFilter(0xFFD0D1D6.toInt()) }
+            else -> { bg.setColor(gold); micBtn.setColorFilter(0xFF0B0B0C.toInt()) }
+        }
+        micBtn.background = bg
+    }
+
+    private fun showPlusMenu() {
+        val items = arrayOf("Fotoğraf çek", "Galeriden fotoğraf", "Yeni sohbet", "Hatırladıklarım", "Neler yapabilirim?")
+        AlertDialog.Builder(this)
+            .setItems(items) { _, which ->
+                when (which) {
+                    0, 1 -> AlertDialog.Builder(this)
+                        .setTitle("Fotoğraf")
+                        .setMessage("Jarvis'in fotoğrafları anlayabilmesi için ek bir görme modeli gerekiyor. Bu özellik bir sonraki sürümde gelecek.")
+                        .setPositiveButton("Tamam", null).show()
+                    2 -> {
+                        chatBox.removeAllViews(); prefs.edit().remove("history").apply(); svc?.resetChat()
+                    }
+                    3 -> showNotes()
+                    4 -> showHelp()
+                }
+            }
+            .show()
     }
 
     private fun addBubble(text: String, user: Boolean): TextView {
