@@ -433,10 +433,21 @@ class JarvisService : Service() {
             }
             tts = e
             ttsReady = true
+            try {
+                e.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+                )
+            } catch (_: Throwable) {
+            }
             ttsInfo = if (order[i] == "com.google.android.tts") "Google" else (order[i] ?: "Telefon")
             applyVoice()
             e.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(id: String?) {}
+                override fun onStart(id: String?) {
+                    scope.launch { started = true }
+                }
+
                 override fun onDone(id: String?) {
                     if (id == "test") return
                     scope.launch { afterSpeech(id == "keep") }
@@ -444,8 +455,11 @@ class JarvisService : Service() {
 
                 @Deprecated("Deprecated in Java")
                 override fun onError(id: String?) {
-                    if (id == "test") return
-                    scope.launch { afterSpeech(id == "keep") }
+                    scope.launch { speechFailed(id, "hata") }
+                }
+
+                override fun onError(id: String?, code: Int) {
+                    scope.launch { speechFailed(id, "hata kodu $code") }
                 }
             })
     }
@@ -464,12 +478,13 @@ class JarvisService : Service() {
         } catch (_: Throwable) {
             emptyList()
         }
-        val pick = voices.filter { voiceIsMale(it.name) == male }
-            .sortedWith(compareBy({ it.isNetworkConnectionRequired }, { it.name }))
+        val local = voices.filter { !it.isNetworkConnectionRequired }
+        val pool = if (local.isNotEmpty()) local else voices
+        val pick = if (plainVoice) null else pool.filter { voiceIsMale(it.name) == male }
+            .sortedBy { it.name }
             .firstOrNull()
         try {
-            if (pick != null) {
-                t.voice = pick
+            if ((pick != null) && (t.setVoice(pick) == TextToSpeech.SUCCESS)) {
                 t.setPitch(1.0f)
             } else {
                 t.setLanguage(Locale("tr", "TR"))
@@ -492,19 +507,75 @@ class JarvisService : Service() {
 
     /** Seçilen sesi denemek için kısa bir cümle okur. */
     fun testVoice(): Boolean {
+        plainVoice = false
+        ttsWarned = false
         applyVoice()
         if (!ttsReady) return false
-        tts?.speak("Merhaba, ben Jarvis. Bu sesle konuşacağım.", TextToSpeech.QUEUE_FLUSH, null, "test")
+        speakTry = 0
+        say("Merhaba, ben Jarvis. Bu sesle konuşacağım.", "test")
         return true
     }
+
+    private var started = false
+    private var plainVoice = false
+    private var lastText: String? = null
+    private var lastId: String? = null
+    private var speakTry = 0
+    private var soundWarned = false
+    private var sayToken = 0
 
     fun speak(text: String, keepListening: Boolean = true) {
         if (!prefs.getBoolean("speak", true) || !ttsReady) {
             afterSpeech(keepListening)
             return
         }
+        speakTry = 0
+        say(text, if (keepListening) "keep" else "end")
+    }
+
+    private fun say(text: String, id: String) {
         requestFocus()
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, if (keepListening) "keep" else "end")
+        if (audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0 && !soundWarned) {
+            soundWarned = true
+            post("Telefonun medya sesi kısık. Ses tuşuyla açın; Jarvis medya sesinden konuşur.")
+        }
+        lastText = text
+        lastId = id
+        started = false
+        val p = Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1f) }
+        val r = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, p, id) ?: TextToSpeech.ERROR
+        if (r != TextToSpeech.SUCCESS) {
+            speechFailed(id, "konuşma başlatılamadı")
+            return
+        }
+        val token = ++sayToken
+        scope.launch {
+            kotlinx.coroutines.delay(5000)
+            if (!started && token == sayToken && tts?.isSpeaking != true)
+                speechFailed(id, "ses başlamadı")
+        }
+    }
+
+    /** Ses çıkmadıysa bir kez telefonun varsayılan Türkçe sesiyle yeniden dener, olmazsa nedenini yazar. */
+    private fun speechFailed(id: String?, why: String) {
+        val text = lastText
+        if (speakTry == 0 && text != null && id != null) {
+            speakTry = 1
+            plainVoice = true
+            try {
+                tts?.setLanguage(Locale("tr", "TR"))
+                tts?.setPitch(1f)
+            } catch (_: Throwable) {
+            }
+            say(text, id)
+            return
+        }
+        if (!ttsWarned) {
+            ttsWarned = true
+            post("Sesli cevap verilemedi ($why, motor: $ttsInfo). Ayarlar → Türkçe sesler'den " +
+                    "\"Google Konuşma Hizmetleri\"ni tercih edilen motor yapın ve Türkçe ses verisini indirin.")
+        }
+        if (id != "test") afterSpeech(id == "keep")
     }
 
     private fun afterSpeech(keepListening: Boolean) {
