@@ -533,8 +533,25 @@ class Commands(private val svc: JarvisService) {
             .firstOrNull()
     }
 
-    /** Seyir'in medya servisine bağlanıp işi yapar. */
+    /**
+     * Seyir komutu hemen değil, Jarvis sustuktan ve ses odağını bıraktıktan sonra çalışır.
+     * Araçta Android Auto, Jarvis konuşurken / dinlerken Seyir'i duraklatıyordu; komut o arada
+     * gidince boşa çıkıyordu.
+     */
+    private var pendingSeyir: (() -> Unit)? = null
+
+    fun takePending(): (() -> Unit)? = pendingSeyir.also { pendingSeyir = null }
+
     private fun withSeyir(action: (MediaController) -> Unit): Boolean {
+        if (seyirPackage() == null) return false
+        pendingSeyir = { runSeyir(action) }
+        return true
+    }
+
+    /** Seyir'in medya servisine bağlanıp işi yapar; çalma komutunda çalmazsa bir kez daha "çal" der. */
+    private var wantPlay = false
+
+    private fun runSeyir(action: (MediaController) -> Unit): Boolean {
         val pkg = seyirPackage() ?: return false
         val cn = ComponentName(pkg, "me.aap.fermata.media.service.FermataMediaService")
         var browser: MediaBrowser? = null
@@ -542,10 +559,22 @@ class Commands(private val svc: JarvisService) {
             override fun onConnected() {
                 try {
                     val b = browser ?: return
-                    action(MediaController(ctx, b.sessionToken))
+                    val c = MediaController(ctx, b.sessionToken)
+                    action(c)
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                        try {
+                            val st = c.playbackState?.state
+                            // durdurma dışındaki komutlardan sonra hâlâ çalmıyorsa başlat
+                            if (wantPlay && st != android.media.session.PlaybackState.STATE_PLAYING &&
+                                st != android.media.session.PlaybackState.STATE_BUFFERING &&
+                                st != android.media.session.PlaybackState.STATE_CONNECTING
+                            ) c.transportControls.play()
+                        } catch (_: Throwable) {
+                        }
+                    }, 2500)
                 } catch (_: Throwable) {
                 }
-                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ browser?.disconnect() }, 3000)
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ browser?.disconnect() }, 5000)
             }
         }, null)
         browser.connect()
@@ -567,19 +596,19 @@ class Commands(private val svc: JarvisService) {
 
         if (stop.containsMatchIn(t) || (isMedia && (t.contains("durdur") || t.contains("kapat")))) {
             if (seyirPackage() == null) return Result("Seyir yüklü değil.")
-            withSeyir { it.transportControls.pause() }
+            withSeyir { wantPlay = false; it.transportControls.pause() }
             return Result("Durdurdum.", keepListening = false, endConversation = true)
         }
         if (t == "devam" || t == "devam et" || t == "oynat" || t == "çal") {
-            withSeyir { it.transportControls.play() }
+            withSeyir { wantPlay = true; it.transportControls.play() }
             return Result("", keepListening = false, endConversation = true)
         }
         if (isMedia && next.containsMatchIn(t) || t == "sonraki" || t == "geç") {
-            withSeyir { it.transportControls.skipToNext() }
+            withSeyir { wantPlay = true; it.transportControls.skipToNext() }
             return Result("", keepListening = false, endConversation = true)
         }
         if (isMedia && prev.containsMatchIn(t) || t == "önceki") {
-            withSeyir { it.transportControls.skipToPrevious() }
+            withSeyir { wantPlay = true; it.transportControls.skipToPrevious() }
             return Result("", keepListening = false, endConversation = true)
         }
         if (t.contains("televizyon") || Regex("(^|\\s)tv(\\s|$)").containsMatchIn(t) || t.contains("seyir")) {
@@ -597,10 +626,10 @@ class Commands(private val svc: JarvisService) {
             .replace(Regex("\\s+"), " ").trim()
         if (seyirPackage() == null) return Result("Seyir yüklü değil.")
         return if (q.isEmpty()) {
-            withSeyir { it.transportControls.play() }
+            withSeyir { wantPlay = true; it.transportControls.play() }
             Result("", keepListening = false, endConversation = true)
         } else {
-            withSeyir { it.transportControls.playFromSearch(q, null) }
+            withSeyir { wantPlay = true; it.transportControls.playFromSearch(q, null) }
             Result("$q açılıyor.", keepListening = false, endConversation = true)
         }
     }

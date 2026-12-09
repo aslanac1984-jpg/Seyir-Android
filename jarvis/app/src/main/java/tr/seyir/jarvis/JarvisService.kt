@@ -279,6 +279,7 @@ class JarvisService : Service() {
         ui?.onMessage(text, true)
 
         val r = commands.handle(text)
+        commands.takePending()?.let { afterAction = it }
         if (r != null) {
             if (r.reply.isNotEmpty()) {
                 post(r.reply)
@@ -633,12 +634,22 @@ class JarvisService : Service() {
         }
     }
 
+    /** Jarvis sustuktan sonra yapılacak Seyir komutu. */
+    private var afterAction: (() -> Unit)? = null
+
     fun endConversation() {
         conversation = false
         if (listening) recognizer?.cancel()
         listening = false
         ui?.onListening(false)
         abandonFocus()
+        afterAction?.let { a ->
+            afterAction = null
+            scope.launch {
+                kotlinx.coroutines.delay(if (inCar()) 700L else 200L)
+                a()
+            }
+        }
         if (modelReady && !busy) setStatus("Hazır · internetsiz")
         wake?.resume()
     }
