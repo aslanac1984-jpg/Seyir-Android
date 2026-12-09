@@ -337,7 +337,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		View exit = roundIconButton(ctx, IC_POWER, dp(44));
 		exit.setContentDescription("Çıkış");
 		exit.setOnClickListener(v -> Dock.exit(MainActivityDelegate.get(v.getContext())));
-		l.addView(edit, new LinearLayout.LayoutParams(dp(44), dp(44)));
+		// Düzenle düğmesi ekranda yok: Ayarlar > Seyir > "Ana sayfayı düzenle" (ya da karta uzun bas)
 		var lp2 = new LinearLayout.LayoutParams(dp(44), dp(44));
 		lp2.setMargins(dp(10), 0, 0, 0);
 		l.addView(exit, lp2);
@@ -449,6 +449,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		@Override
 		public void run() {
 			updateNowPlaying();
+			try {
+				if (getContext() != null) SeyirAi.Wake.ensure(MainActivityDelegate.get(getContext()));
+			} catch (Exception ignore) {
+			}
 			if ((container != null) && container.isAttachedToWindow()) container.postDelayed(this, 1000);
 		}
 	};
@@ -526,7 +530,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	/** Hiçbir komut tutmadıysa: duyduğunu göster. */
 	public static void seyirVoiceUnknown(MainActivityDelegate a, java.util.List<String> results) {
 		String t = ((results == null) || results.isEmpty()) ? "" : results.get(0);
-		say(a, "Anlamadım: " + t);
+		if (!SeyirAi.ask(a, t)) say(a, "Anlamadım: " + t);
 	}
 
 	private static void say(MainActivityDelegate a, String msg) {
@@ -1435,6 +1439,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	@Override
 	public void onStart() {
 		super.onStart();
+		try {
+			MainActivityDelegate ma = MainActivityDelegate.get(requireContext());
+			SeyirAi.greetOnce(ma);
+			SeyirAi.Wake.ensure(ma);
+		} catch (Exception ignore) {
+		}
 		startGps();
 		if (container != null) {
 			container.removeCallbacks(npTicker);
@@ -1445,6 +1455,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	@Override
 	public void onStop() {
 		super.onStop();
+		SeyirAi.Wake.stop();
 		if (container != null) container.removeCallbacks(npTicker);
 		if (lm != null) lm.removeUpdates(this);
 	}
@@ -2322,6 +2333,451 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	 * + ile ekle/kaldır ekranı açılır; uygulamaya basılı tutunca listeden kaldırılır.
 	 */
 	/** Ana ekranı düzenle: arka plan, Şimdi çalıyor kartı, kartları göster/gizle ve sırala. */
+	// =====================================================================================
+	// Fermata Ayarlar > "Seyir" bölümü (SettingsFragment buradan ekler)
+	// =====================================================================================
+	public static void addSeyirSettings(MainActivityDelegate a, me.aap.utils.pref.PreferenceSet set) {
+		var store = a.getPrefs();
+		var seyir = set.subSet(o -> {
+			o.ctitle = "Seyir";
+			o.csubtitle = "Sesli asistan, karşılama, Hey Seyir, Gemini, ana sayfa";
+		});
+
+		var ai = seyir.subSet(o -> o.ctitle = "Sesli asistan ve Gemini");
+		ai.addStringPref(o -> {
+			o.store = store;
+			o.pref = SeyirAi.GEMINI_KEY;
+			o.ctitle = "Gemini API anahtarı";
+			o.csubtitle = "aistudio.google.com/apikey adresinden ücretsiz alınır. Boşsa yalnızca komutlar çalışır.";
+			o.trim = true;
+		});
+		ai.addStringPref(o -> {
+			o.store = store;
+			o.pref = SeyirAi.GEMINI_MODEL;
+			o.ctitle = "Gemini modeli";
+			o.csubtitle = "Varsayılan: gemini-2.5-flash";
+			o.trim = true;
+		});
+		ai.addBooleanPref(o -> {
+			o.store = store;
+			o.pref = SeyirAi.SPEAK;
+			o.ctitle = "Cevapları sesli oku";
+		});
+
+		var greet = seyir.subSet(o -> o.ctitle = "Sesli karşılama");
+		greet.addBooleanPref(o -> {
+			o.store = store;
+			o.pref = SeyirAi.GREET_ON;
+			o.ctitle = "Açılışta sesli karşılama";
+		});
+		greet.addStringPref(o -> {
+			o.store = store;
+			o.pref = SeyirAi.GREET_TEXT;
+			o.ctitle = "Karşılama sözü";
+			o.csubtitle = "{selam} = Günaydın / İyi günler / İyi akşamlar, {saat} = saat";
+			o.maxLines = 3;
+		});
+		greet.addStringPref(o -> {
+			o.store = store;
+			o.pref = SeyirAi.WAKE_REPLY;
+			o.ctitle = "\"Hey Seyir\" deyince cevabı";
+		});
+
+		var wake = seyir.subSet(o -> o.ctitle = "Hey Seyir (uyandırma sözü)");
+		wake.addBooleanPref(o -> {
+			o.store = store;
+			o.pref = SeyirAi.WAKE_ON;
+			o.ctitle = "\"Hey Seyir\" ile uyansın";
+			o.csubtitle = "Uygulama açıkken mikrofon sürekli dinler; pil biraz daha çabuk biter.";
+		});
+		wake.addStringPref(o -> {
+			o.store = store;
+			o.pref = SeyirAi.WAKE_WORD;
+			o.ctitle = "Uyandırma sözü";
+			o.csubtitle = "Varsayılan: hey seyir";
+			o.trim = true;
+		});
+
+		var home = seyir.subSet(o -> o.ctitle = "Ana sayfa");
+		home.addStringPref(o -> {
+			o.store = store;
+			o.pref = SeyirAi.EDIT_DUMMY;
+			o.ctitle = "Ana sayfayı düzenle";
+			o.csubtitle = "Kartları seç, sırala, zemini değiştir";
+			o.clickListener = v -> {
+				Dock.home(a);
+				VOICE_H.postDelayed(() -> {
+					if (a.getActiveFragment() instanceof HomeFragment h) HomeEditor.show(a, h);
+				}, 400);
+			};
+		});
+	}
+
+	/** Seyir'in sesli asistanı: Gemini, sesli karşılama, sesli cevap, "Hey Seyir". */
+	static final class SeyirAi {
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.Supplier<String>> GEMINI_KEY =
+				me.aap.utils.pref.PreferenceStore.Pref.s("SEYIR_GEMINI_KEY", "");
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.Supplier<String>> GEMINI_MODEL =
+				me.aap.utils.pref.PreferenceStore.Pref.s("SEYIR_GEMINI_MODEL", "gemini-2.5-flash");
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> SPEAK =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_SPEAK", true);
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> GREET_ON =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_GREET_ON", true);
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.Supplier<String>> GREET_TEXT =
+				me.aap.utils.pref.PreferenceStore.Pref.s("SEYIR_GREET_TEXT", "{selam}! Seyir hazır. İyi yolculuklar.");
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.Supplier<String>> WAKE_REPLY =
+				me.aap.utils.pref.PreferenceStore.Pref.s("SEYIR_WAKE_REPLY", "Efendim?");
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> WAKE_ON =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_WAKE_ON", false);
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.Supplier<String>> WAKE_WORD =
+				me.aap.utils.pref.PreferenceStore.Pref.s("SEYIR_WAKE_WORD", "hey seyir");
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.Supplier<String>> EDIT_DUMMY =
+				me.aap.utils.pref.PreferenceStore.Pref.s("SEYIR_EDIT_DUMMY", "");
+
+		private static android.speech.tts.TextToSpeech tts;
+		private static boolean ttsReady;
+		private static String pending;
+		private static boolean greeted;
+		private static volatile boolean speaking;
+
+		// ---- Sesli okuma ----
+		static void speak(MainActivityDelegate a, String text) {
+			speak(a, text, null);
+		}
+
+		static void speak(MainActivityDelegate a, String text, Runnable done) {
+			if ((text == null) || text.trim().isEmpty()) {
+				if (done != null) done.run();
+				return;
+			}
+			Context ctx = a.getContext().getApplicationContext();
+			if (tts == null) {
+				pending = text;
+				pendingDone = done;
+				tts = new android.speech.tts.TextToSpeech(ctx, st -> {
+					ttsReady = (st == android.speech.tts.TextToSpeech.SUCCESS);
+					if (!ttsReady) return;
+					tts.setLanguage(TR);
+					tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener() {
+						@Override
+						public void onStart(String id) {
+							speaking = true;
+						}
+
+						@Override
+						public void onDone(String id) {
+							speaking = false;
+							Runnable r = doneFor(id);
+							if (r != null) VOICE_H.post(r);
+						}
+
+						@Override
+						public void onError(String id) {
+							onDone(id);
+						}
+					});
+					if (pending != null) {
+						String p = pending;
+						Runnable d = pendingDone;
+						pending = null;
+						pendingDone = null;
+						say(p, d);
+					}
+				});
+				return;
+			}
+			if (!ttsReady) {
+				pending = text;
+				pendingDone = done;
+				return;
+			}
+			say(text, done);
+		}
+
+		private static Runnable pendingDone;
+		private static final java.util.Map<String, Runnable> doneMap = new java.util.HashMap<>();
+		private static int uttId;
+
+		private static synchronized Runnable doneFor(String id) {
+			return doneMap.remove(id);
+		}
+
+		private static synchronized void say(String text, Runnable done) {
+			String id = "seyir" + (++uttId);
+			if (done != null) doneMap.put(id, done);
+			speaking = true;
+			tts.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, id);
+		}
+
+		// ---- Karşılama ----
+		static void greetOnce(MainActivityDelegate a) {
+			if (greeted) return;
+			greeted = true;
+			var p = a.getPrefs();
+			if (!p.getBooleanPref(GREET_ON)) return;
+			VOICE_H.postDelayed(() -> speak(a, fill(p.getStringPref(GREET_TEXT))), 1200);
+		}
+
+		static String fill(String t) {
+			if (t == null) return "";
+			var c = java.util.Calendar.getInstance();
+			int h = c.get(java.util.Calendar.HOUR_OF_DAY);
+			String selam = (h >= 5 && h < 11) ? "Günaydın" : (h >= 11 && h < 17) ? "İyi günler"
+					: (h >= 17 && h < 22) ? "İyi akşamlar" : "İyi geceler";
+			String saat = String.format(TR, "%d:%02d", h, c.get(java.util.Calendar.MINUTE));
+			return t.replace("{selam}", selam).replace("{saat}", saat);
+		}
+
+		// ---- Gemini ----
+		private static final String SYSTEM = "Sen 'Seyir' adlı araç içi sesli asistansın. Sürücüyle Türkçe, " +
+				"kısa ve net konuş (en fazla 2-3 cümle), madde işareti ya da emoji kullanma. " +
+				"Kullanıcı uygulamada bir iş yapmanı isterse (TV kanalı, radyo, YouTube'da bir şey açmak, " +
+				"yol tarifi, ses aç/kıs, durdur, sonraki, ekranı böl, ana sayfa, haritalar) cevabın yalnızca " +
+				"tek satır olsun: 'KOMUT: <kısa Türkçe komut>' (örnek: 'KOMUT: trt 1 aç', " +
+				"'KOMUT: youtubeda tarkan şımarık aç', 'KOMUT: izmire yol tarifi', 'KOMUT: sesi aç').";
+
+		/** Anahtar varsa Gemini'ye sorar; yoksa false. */
+		static boolean ask(MainActivityDelegate a, String q) {
+			String key = a.getPrefs().getStringPref(GEMINI_KEY);
+			if ((key == null) || key.trim().isEmpty() || (q == null) || q.trim().isEmpty()) return false;
+			String model = a.getPrefs().getStringPref(GEMINI_MODEL);
+			if ((model == null) || model.trim().isEmpty()) model = "gemini-2.5-flash";
+			String m = model.trim();
+			HomeFragment.say(a, "Düşünüyorum…");
+			new Thread(() -> {
+				String ans;
+				try {
+					ans = gemini(key.trim(), m, q);
+				} catch (Exception ex) {
+					ans = "Gemini'ye ulaşılamadı: " + ex.getMessage();
+				}
+				String fa = ans;
+				VOICE_H.post(() -> answer(a, fa));
+			}, "seyir-gemini").start();
+			return true;
+		}
+
+		private static void answer(MainActivityDelegate a, String ans) {
+			if (ans == null) return;
+			String t = ans.trim();
+			int k = t.toUpperCase(TR).indexOf("KOMUT:");
+			if (k >= 0) {
+				String cmd = t.substring(k + 6).trim();
+				int nl = cmd.indexOf('\n');
+				if (nl > 0) cmd = cmd.substring(0, nl);
+				if (seyirVoice(a, java.util.Collections.singletonList(cmd))) return;
+				t = cmd;
+			}
+			Toast.makeText(a.getContext().getApplicationContext(), t, Toast.LENGTH_LONG).show();
+			if (a.getPrefs().getBooleanPref(SPEAK)) speak(a, t);
+		}
+
+		private static String gemini(String key, String model, String q) throws Exception {
+			java.net.URL u = new java.net.URL("https://generativelanguage.googleapis.com/v1beta/models/" +
+					model + ":generateContent?key=" + java.net.URLEncoder.encode(key, "UTF-8"));
+			java.net.HttpURLConnection c = (java.net.HttpURLConnection) u.openConnection();
+			c.setRequestMethod("POST");
+			c.setConnectTimeout(15000);
+			c.setReadTimeout(30000);
+			c.setDoOutput(true);
+			c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+			org.json.JSONObject body = new org.json.JSONObject();
+			body.put("systemInstruction", new org.json.JSONObject().put("parts",
+					new org.json.JSONArray().put(new org.json.JSONObject().put("text", SYSTEM))));
+			body.put("contents", new org.json.JSONArray().put(new org.json.JSONObject()
+					.put("role", "user")
+					.put("parts", new org.json.JSONArray().put(new org.json.JSONObject().put("text", q)))));
+			try (java.io.OutputStream os = c.getOutputStream()) {
+				os.write(body.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+			}
+			int code = c.getResponseCode();
+			java.io.InputStream is = (code >= 200 && code < 300) ? c.getInputStream() : c.getErrorStream();
+			StringBuilder sb = new StringBuilder();
+			try (java.io.BufferedReader r = new java.io.BufferedReader(
+					new java.io.InputStreamReader(is, java.nio.charset.StandardCharsets.UTF_8))) {
+				for (String l = r.readLine(); l != null; l = r.readLine()) sb.append(l).append('\n');
+			}
+			org.json.JSONObject res = new org.json.JSONObject(sb.toString());
+			if (code < 200 || code >= 300) {
+				String msg = res.optJSONObject("error") != null ? res.getJSONObject("error").optString("message") : ("" + code);
+				return "Gemini hatası: " + msg;
+			}
+			var cands = res.optJSONArray("candidates");
+			if ((cands == null) || (cands.length() == 0)) return "Cevap gelmedi.";
+			var parts = cands.getJSONObject(0).getJSONObject("content").getJSONArray("parts");
+			StringBuilder out = new StringBuilder();
+			for (int i = 0; i < parts.length(); i++) out.append(parts.getJSONObject(i).optString("text"));
+			return out.toString().replace("*", "").trim();
+		}
+
+		// ---- "Hey Seyir": uygulama açıkken sürekli dinleme ----
+		static final class Wake {
+			private static android.speech.SpeechRecognizer rec;
+			private static MainActivityDelegate act;
+			private static boolean running;
+			private static boolean paused;
+			private static long nextStart;
+
+			static void ensure(MainActivityDelegate a) {
+				boolean on = a.getPrefs().getBooleanPref(WAKE_ON);
+				if (!on) {
+					if (running) stop();
+					return;
+				}
+				act = a;
+				if (running) return;
+				Context ctx = a.getContext();
+				if (androidx.core.content.ContextCompat.checkSelfPermission(ctx,
+						android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+					return;
+				}
+				if (!android.speech.SpeechRecognizer.isRecognitionAvailable(ctx)) return;
+				running = true;
+				paused = false;
+				listen(0);
+			}
+
+			static void stop() {
+				running = false;
+				VOICE_H.removeCallbacksAndMessages(WAKE_TOKEN);
+				if (rec != null) {
+					try {
+						rec.cancel();
+						rec.destroy();
+					} catch (Exception ignore) {
+					}
+					rec = null;
+				}
+			}
+
+			private static final Object WAKE_TOKEN = new Object();
+
+			private static void listen(long delay) {
+				VOICE_H.removeCallbacksAndMessages(WAKE_TOKEN);
+				VOICE_H.postAtTime(Wake::startNow, WAKE_TOKEN, SystemClock.uptimeMillis() + delay);
+			}
+
+			private static void startNow() {
+				if (!running || paused || (act == null)) return;
+				if (speaking) {
+					listen(800);
+					return;
+				}
+				try {
+					if (rec == null) {
+						rec = android.speech.SpeechRecognizer.createSpeechRecognizer(act.getContext());
+						rec.setRecognitionListener(new Listener());
+					}
+					Intent i = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+					i.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+							android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+					i.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "tr-TR");
+					i.putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS, 3);
+					i.putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+					rec.startListening(i);
+				} catch (Exception ex) {
+					listen(3000);
+				}
+			}
+
+			/** "hey seyir" ve benzer duyulanlar ("hey seyit", "heyy sayir"...) */
+			private static int wakeEnd(String n) {
+				String w = norm(act.getPrefs().getStringPref(WAKE_WORD));
+				if (w.isEmpty()) w = "hey seyir";
+				int i = n.indexOf(w);
+				if (i >= 0) return i + w.length();
+				String last = w.substring(w.lastIndexOf(' ') + 1);
+				for (String v : new String[]{last, "seyir", "seyit", "seyr", "sayir", "seyyir", "sefir"}) {
+					int j = n.indexOf(v);
+					if (j >= 0 && (j == 0 || n.startsWith("hey") || n.startsWith("hay") || n.startsWith("ey")
+							|| n.startsWith("hi"))) return j + v.length();
+				}
+				return -1;
+			}
+
+			private static void heard(java.util.List<String> res) {
+				if (res == null) return;
+				for (String r : res) {
+					String n = norm(r);
+					int e = wakeEnd(n);
+					if (e < 0) continue;
+					// Uyandırma sözünden sonra söylenen kısım (aynı cümlede komut olabilir)
+					String rest = n.substring(Math.min(e, n.length())).trim();
+					paused = true;
+					if (rest.length() > 1) {
+						java.util.List<String> l = java.util.Collections.singletonList(rest);
+						if (!seyirVoice(act, l)) seyirVoiceUnknown(act, l);
+						resumeLater(2500);
+					} else {
+						String reply = act.getPrefs().getStringPref(WAKE_REPLY);
+						speak(act, fill(reply), () -> {
+							try {
+								act.startVoiceAssistant();
+							} catch (Exception ignore) {
+							}
+							resumeLater(9000);
+						});
+					}
+					return;
+				}
+			}
+
+			private static void resumeLater(long ms) {
+				VOICE_H.postDelayed(() -> {
+					paused = false;
+					listen(0);
+				}, ms);
+			}
+
+			private static final class Listener implements android.speech.RecognitionListener {
+				@Override public void onReadyForSpeech(android.os.Bundle b) {}
+				@Override public void onBeginningOfSpeech() {}
+				@Override public void onRmsChanged(float v) {}
+				@Override public void onBufferReceived(byte[] b) {}
+				@Override public void onEndOfSpeech() {}
+				@Override public void onEvent(int t, android.os.Bundle b) {}
+
+				@Override
+				public void onError(int err) {
+					if (!running || paused) return;
+					long d = (err == android.speech.SpeechRecognizer.ERROR_RECOGNIZER_BUSY) ? 1500
+							: (err == android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) ? 60000 : 300;
+					if (err == android.speech.SpeechRecognizer.ERROR_CLIENT && rec != null) {
+						try {
+							rec.destroy();
+						} catch (Exception ignore) {
+						}
+						rec = null;
+					}
+					listen(d);
+				}
+
+				@Override
+				public void onPartialResults(android.os.Bundle b) {
+					if (!running || paused) return;
+					var l = b.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION);
+					if (l == null) return;
+					// Sadece "hey seyir" denip susulursa beklemeden cevap ver
+					for (String r : l) {
+						String n = norm(r);
+						int e = wakeEnd(n);
+						if (e >= 0 && n.substring(Math.min(e, n.length())).trim().isEmpty() && n.length() <= e + 1) {
+							// tam sonucu bekle; komut aynı cümlede gelebilir
+							return;
+						}
+					}
+				}
+
+				@Override
+				public void onResults(android.os.Bundle b) {
+					if (!running) return;
+					heard(b.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION));
+					if (!paused) listen(200);
+				}
+			}
+		}
+	}
+
 	static final class HomeEditor {
 		private static final String TAG = "seyir_home_edit";
 		private static java.lang.ref.WeakReference<HomeFragment> home;

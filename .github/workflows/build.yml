@@ -76,6 +76,12 @@ jobs:
             sed -i 's|^\(\s*\)h.handle(q);|\1if (!HomeFragment.seyirVoice(this, q) \&\& !h.handle(q)) HomeFragment.seyirVoiceUnknown(this, q);|' "$F"
           fi
           grep -n "seyirVoice" "$F"
+          # Fermata Ayarlar listesinin en basina "Seyir" bolumu
+          SF=Fermata/fermata/src/main/java/me/aap/fermata/ui/fragment/SettingsFragment.java
+          if ! grep -q "addSeyirSettings" "$SF"; then
+            sed -i '0,/^\(\s*\)sub1 = set.subSet(o -> o.title = R.string.interface_prefs);/s//\1HomeFragment.addSeyirSettings(a, set);\n\1sub1 = set.subSet(o -> o.title = R.string.interface_prefs);/' "$SF"
+          fi
+          grep -n "addSeyirSettings" "$SF"
 
       - name: Kokpit gorunumunu uygula
         run: |
