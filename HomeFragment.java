@@ -595,10 +595,35 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 	}
 
+	/** Bölünmüş ekran ve küçük ekran düzeni: sayfaya kendi stilini ekler (bir kez). */
+	static final String YT_LAYOUT_JS = "(function(){var s=document.getElementById('seyir-layout');" +
+			"if(!s){s=document.createElement('style');s.id='seyir-layout';" +
+			"(document.head||document.documentElement).appendChild(s);}" +
+			"s.textContent='" +
+			"html.seyir-split #player-container-id,html.seyir-split .player-container{position:fixed!important;left:0!impor" +
+			"tant;top:0!important;width:62vw!important;height:100vh!important;max-height:100vh!important;z-index:9!importan" +
+			"t;background:#000!important;padding:0!important;margin:0!important}html.seyir-split .html5-video-player,html.s" +
+			"eyir-split .html5-video-container,html.seyir-split #player,html.seyir-split .player-size{width:100%!important;" +
+			"height:100%!important;max-height:100vh!important;padding:0!important}html.seyir-split video{width:100%!importa" +
+			"nt;height:100%!important;left:0!important;top:0!important;object-fit:contain!important}html.seyir-split body,h" +
+			"tml.seyir-split ytm-app{margin-left:62vw!important;width:38vw!important;max-width:38vw!important}html.seyir-sp" +
+			"lit ytm-mobile-topbar-renderer,html.seyir-split #header-bar,html.seyir-split ytm-pivot-bar-renderer{left:62vw!" +
+			"important;width:38vw!important}html.seyir-split .player-placeholder,html.seyir-split #player-placeholder{displ" +
+			"ay:none!important}html.seyir-mini #player-container-id,html.seyir-mini .player-container{position:fixed!import" +
+			"ant;left:0!important;top:0!important;width:100vw!important;height:100vh!important;max-height:100vh!important;z" +
+			"-index:2147483646!important;background:#000!important;padding:0!important;margin:0!important}html.seyir-mini ." +
+			"html5-video-player,html.seyir-mini .html5-video-container,html.seyir-mini #player,html.seyir-mini .player-size" +
+			"{width:100%!important;height:100%!important;max-height:100vh!important;padding:0!important}html.seyir-mini vid" +
+			"eo{width:100%!important;height:100%!important;left:0!important;top:0!important;object-fit:contain!important}ht" +
+			"ml.seyir-mini ytm-mobile-topbar-renderer,html.seyir-mini #header-bar,html.seyir-mini ytm-pivot-bar-renderer,ht" +
+			"ml.seyir-mini .player-controls-content,html.seyir-mini ytm-playlist-panel-entry-point,html.seyir-mini .playlis" +
+			"t-entry-point{display:none!important}html.seyir-mini,html.seyir-mini body{overflow:hidden!important}" +
+			"';})();";
+
 	/** Küçük ekranda YouTube sayfasının yalnızca videosu görünsün (üst çubuk, liste gizli). */
 	private static void setYoutubeMini(View v, boolean on) {
 		if (!(v instanceof android.webkit.WebView wv)) return;
-		wv.evaluateJavascript("document.documentElement.classList.toggle('seyir-mini', " + on + ");" +
+		wv.evaluateJavascript(YT_LAYOUT_JS + "document.documentElement.classList.toggle('seyir-mini', " + on + ");" +
 				(on ? "document.documentElement.classList.remove('seyir-split');" : "") +
 				"window.scrollTo(0,0);window.dispatchEvent(new Event('resize'));", null);
 	}
@@ -1190,7 +1215,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				v.post(() -> v.getRootView().requestLayout());
 			});
 			((ImageView) grid).setImageDrawable(gridIcon);
-			for (View b : new View[]{grid, add, mic}) {
+			// Ekranı böl: YouTube'da video solda / liste sağda; TV ve radyoda görüntü + liste
+			View split = circle(ctx, d, IC_SPLIT, 44, GOLD, 0xFF1F2025, 0xFF34353B, 1, v -> {
+				if (isYoutube(a.getActiveFragment())) toggleYoutubeSplit(a);
+				else toggleSplit(a);
+			});
+			split.setContentDescription("Ekranı böl");
+			for (View b : new View[]{grid, add, split, mic}) {
 				var lp = new LinearLayout.LayoutParams((int) (44 * d), (int) (44 * d));
 				lp.setMargins((int) (4 * d), 0, 0, 0);
 				pill.addView(b, lp);
@@ -1443,15 +1474,6 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				// Tam ekran TV'de Fermata'nın ince paneli yerine bizim büyük panelimiz
 				setVis(pbar, vbShow);
 				boolean ytCur = isYoutubePlaying(a);
-				// YouTube kendi oynatıcısıyla sayfada oynasın: Fermata'nın tam ekran oynatıcısına
-				// ("ExtRoot", TV gibi görünüm) geçerse hemen geri çık
-				if (isYoutube(f) && video && !ytExitPosted) {
-					ytExitPosted = true;
-					fl.postDelayed(() -> {
-						ytExitPosted = false;
-						exitWebFullScreen(a);
-					}, 300);
-				}
 				if (cpv != null) {
 					// YouTube çalarken Fermata'nın alt oynatıcı çubuğu hiçbir ekranda görünmesin
 					float ty = (vbShow || ytCur) ? cpv.getHeight() * 3f + 400 : 0f;
@@ -1472,6 +1494,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				// Video tam ekranken alt çubuk gizli: YouTube / web'de köşedeki ana sayfa düğmesi kalsın
 				setVis(webHome, isWeb(f) && !show && !vbShow);
 				setVis(ytSplit, isYoutube(f) && !show && !vbShow);
+				setVis(split, isYoutube(f) || (video && !home0 && !isWeb(f)));
 				if (isYoutube(f)) applyYoutubeSplit(a, false);
 
 				if (!show) return;
@@ -1528,7 +1551,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (!(v instanceof android.webkit.WebView wv)) return;
 			// Küçük ekrandayken bölme yok: orada video tüm alanı kaplasın
 			boolean on = ytSplitOn(a) && isYoutube(a.getActiveFragment());
-			wv.evaluateJavascript("document.documentElement.classList.toggle('seyir-split', " + on + ");" +
+			wv.evaluateJavascript(YT_LAYOUT_JS + "document.documentElement.classList.toggle('seyir-split', " + on + ");" +
 					"window.dispatchEvent(new Event('resize'));", null);
 		}
 		private static boolean ytExitPosted;
