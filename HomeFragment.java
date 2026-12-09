@@ -422,7 +422,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		card.setOnClickListener(v -> {
 			var a = MainActivityDelegate.get(v.getContext());
 			var cb = a.getMediaSessionCallback();
-			if ((cb != null) && (cb.getCurrentItem() != null)) a.goToCurrent();
+			if ((cb == null) || (cb.getCurrentItem() == null)) return;
+			// YouTube çalıyorsa medya kitaplığına ("ExtRoot", TV gibi oynatıcı) değil YouTube'a dön
+			if (isYoutubePlaying(a)) {
+				restoreYoutube();
+				a.showFragment(R.id.youtube_fragment);
+			} else {
+				a.goToCurrent();
+			}
 		});
 		return card;
 	}
@@ -501,7 +508,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		try {
 			var cb = a.getMediaSessionCallback();
 			var eng = cb.getEngine();
-			return (eng != null) && eng.getClass().getSimpleName().contains("Youtube") && cb.isPlaying();
+			// Çalarken de duraklatılmışken de: küçük ekranda kalsın, oradan devam ettirilebilsin
+			return (eng != null) && eng.getClass().getSimpleName().contains("Youtube")
+					&& (cb.getCurrentItem() != null);
 		} catch (Exception ex) {
 			return false;
 		}
@@ -1371,10 +1380,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				boolean web = isWeb(f);
 				boolean vbShow = full && !web && !home0
 						&& ((cpv == null) || (cpv.getVisibility() == View.VISIBLE));
-				if (web) hideYoutubeInfo(a);
 				fitPlayerBar(pbar, fl, d);
 				setVis(videoBar, vbShow);
 				hideVideoInfo(a, vbShow, vsub);
+				if (web) hideYoutubeInfo(a);
 				// Tam ekran TV'de Fermata'nın ince paneli yerine bizim büyük panelimiz
 				setVis(pbar, vbShow);
 				if (cpv != null) {
