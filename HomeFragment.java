@@ -1782,11 +1782,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				// Ana sayfada Fermata'nın eski alt oynatıcı çubuğu hiç görünmesin:
 				// yerini ana sayfadaki "şimdi çalıyor" kartı tutuyor
 				if (cp != null) {
-					ViewGroup.LayoutParams hlp = cp.getLayoutParams();
+					ViewGroup.LayoutParams cph = cp.getLayoutParams();
 					int wantH = home0 ? 1 : ViewGroup.LayoutParams.WRAP_CONTENT;
-					if ((hlp != null) && (hlp.height != wantH)) {
-						hlp.height = wantH;
-						cp.setLayoutParams(hlp);
+					if ((cph != null) && (cph.height != wantH)) {
+						cph.height = wantH;
+						cp.setLayoutParams(cph);
 					}
 					float wantA = home0 ? 0f : 1f;
 					if (cp.getAlpha() != wantA) cp.setAlpha(wantA);
