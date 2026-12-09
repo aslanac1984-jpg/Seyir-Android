@@ -1707,7 +1707,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				boolean noPicture = (eng == null) || (eng.getVideoWidth() <= 0) || (eng.getVideoHeight() <= 0);
 				// TV kanallarında (görüntü geç gelse de) radyo animasyonu hiç çıkmasın
 				boolean tv = (p != null) && p.getClass().getName().contains(".addon.tv.");
-				radio = !tv && noPicture && (((p != null) && !p.isVideo()) || (now - videoStart > 2500));
+				// Radyo / müzik öğesiyse görüntü boyutuna bakma: önceki TV kanalının boyutu
+				// kalabiliyor, o zaman radyoda eski TV karesi görünüyordu
+				boolean audio = (p != null) && !p.isVideo();
+				radio = !tv && (audio || (noPicture && (now - videoStart > 2500)));
+				// Radyoda video yüzeyini gizle: son TV karesi animasyonun üstünde kalmasın
+				try {
+					View sv = vv.getVideoSurface();
+					int want = radio ? View.INVISIBLE : View.VISIBLE;
+					if ((sv != null) && (sv.getVisibility() != want)) sv.setVisibility(want);
+				} catch (Exception ignore) {
+				}
 				if (p != null) name = p.getName();
 				autoSplit(a, fl, p, radio, noPicture);
 				if (radio && (ov == null)) {
@@ -1717,6 +1727,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				}
 			} else {
 				videoWasOn = false;
+				try {
+					View sv = vv.getVideoSurface();
+					if ((sv != null) && (sv.getVisibility() != View.VISIBLE)) sv.setVisibility(View.VISIBLE);
+				} catch (Exception ignore) {
+				}
 			}
 
 			if (ov instanceof RadioVisual rv) {
@@ -1743,7 +1758,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					BodyLayout bb = a.getBody();
 					if ((bb != null) && bb.isVideoMode()) bb.setMode(BodyLayout.Mode.BOTH);
 				});
-			} else if (!noPicture && b.isBothMode() && p.equals(autoSplitItem)) {
+			} else if (!radio && !noPicture && b.isBothMode() && p.equals(autoSplitItem)) {
 				autoSplitItem = null;
 				fl.post(() -> {
 					BodyLayout bb = a.getBody();
