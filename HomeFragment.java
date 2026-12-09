@@ -1216,12 +1216,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			});
 			((ImageView) grid).setImageDrawable(gridIcon);
 			// Ekranı böl: YouTube'da video solda / liste sağda; TV ve radyoda görüntü + liste
-			View split = circle(ctx, d, IC_SPLIT, 44, GOLD, 0xFF1F2025, 0xFF34353B, 1, v -> {
+			View splitBtn = circle(ctx, d, IC_SPLIT, 44, GOLD, 0xFF1F2025, 0xFF34353B, 1, v -> {
 				if (isYoutube(a.getActiveFragment())) toggleYoutubeSplit(a);
 				else toggleSplit(a);
 			});
-			split.setContentDescription("Ekranı böl");
-			for (View b : new View[]{grid, add, split, mic}) {
+			splitBtn.setContentDescription("Ekranı böl");
+			for (View b : new View[]{grid, add, splitBtn, mic}) {
 				var lp = new LinearLayout.LayoutParams((int) (44 * d), (int) (44 * d));
 				lp.setMargins((int) (4 * d), 0, 0, 0);
 				pill.addView(b, lp);
@@ -1494,7 +1494,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				// Video tam ekranken alt çubuk gizli: YouTube / web'de köşedeki ana sayfa düğmesi kalsın
 				setVis(webHome, isWeb(f) && !show && !vbShow);
 				setVis(ytSplit, isYoutube(f) && !show && !vbShow);
-				setVis(split, isYoutube(f) || (video && !home0 && !isWeb(f)));
+				setVis(splitBtn, isYoutube(f) || (video && !home0 && !isWeb(f)));
 				if (isYoutube(f)) applyYoutubeSplit(a, false);
 
 				if (!show) return;
