@@ -1563,7 +1563,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				} catch (Exception ignore) {
 				}
 				boolean noPicture = (eng == null) || (eng.getVideoWidth() <= 0) || (eng.getVideoHeight() <= 0);
-				radio = noPicture && (((p != null) && !p.isVideo()) || (now - videoStart > 2500));
+				// TV kanallarında (görüntü geç gelse de) radyo animasyonu hiç çıkmasın
+				boolean tv = (p != null) && p.getClass().getName().contains(".addon.tv.");
+				radio = !tv && noPicture && (((p != null) && !p.isVideo()) || (now - videoStart > 2500));
 				if (p != null) name = p.getName();
 				autoSplit(a, fl, p, radio, noPicture);
 				if (radio && (ov == null)) {
