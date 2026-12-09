@@ -8,11 +8,19 @@ import android.content.Intent;
 import android.graphics.Bitmap;
 import android.net.Uri;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
+
+import java.io.ByteArrayInputStream;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.WeakHashMap;
 
 import androidx.annotation.NonNull;
 import androidx.webkit.WebResourceErrorCompat;
 import androidx.webkit.WebViewClientCompat;
+import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 
 import me.aap.fermata.addon.web.yt.YoutubeFragment;
@@ -37,6 +45,7 @@ public class FermataWebClient extends WebViewClientCompat {
 			recoverFrom(view, url);
 			return;
 		}
+		installAdBlock(view);
 		if (loading != null) {
 			loading.accept(true);
 		} else {
@@ -61,6 +70,7 @@ public class FermataWebClient extends WebViewClientCompat {
 		}
 
 		super.onPageFinished(view, url);
+		view.evaluateJavascript(AD_JS, null);
 		((FermataWebView) view).hideKeyboard();
 		v.pageLoaded(url);
 		f.onSuccess(a -> a.fireBroadcastEvent(FRAGMENT_CONTENT_CHANGED));
@@ -166,5 +176,139 @@ public class FermataWebClient extends WebViewClientCompat {
 		}
 
 		super.onReceivedError(view, request, error);
+	}
+
+	// ---------------------------------------------------------------------------------------
+	// Seyir: reklam engelleyici
+	//  1) Bilinen reklam / izleme sunucularına giden istekler boş yanıtla kesilir.
+	//  2) YouTube ve YouTube Müzik'te reklam bilgisi sayfaya ulaşmadan silinir, yine de çıkan
+	//     reklam atlanır ("Reklamı atla" düğmesine basılır, reklam videosu sona sarılır),
+	//     reklam kutuları ve Premium tanıtımları gizlenir.
+	//  3) "Yaptığınız değişiklikler kaydedilmemiş olabilir" uyarısı kapatılır; YouTube Müzik
+	//     açıkken Web / Haritalar'a geçince sayfa takılı kalmaz.
+	// ---------------------------------------------------------------------------------------
+
+	private static final String[] AD_HOSTS = {
+			"doubleclick.net", "googlesyndication.com", "googleadservices.com",
+			"adservice.google.com", "imasdk.googleapis.com", "googletagservices.com",
+			"amazon-adsystem.com", "adnxs.com", "taboola.com", "outbrain.com", "criteo.com",
+			"criteo.net", "adsrvr.org", "pubmatic.com", "rubiconproject.com", "openx.net",
+			"casalemedia.com", "smartadserver.com", "scorecardresearch.com", "moatads.com",
+			"adform.net", "yandexadexchange.net", "an.yandex.ru", "popads.net", "propellerads.com",
+			"admatic.com.tr", "adhood.com", "mgid.com", "teads.tv", "33across.com", "sharethrough.com",
+			"zedo.com", "adcolony.com", "unityads.unity3d.com", "applovin.com", "inmobi.com"
+	};
+
+	private static final String[] AD_YT_PATHS = {
+			"/pagead/", "/api/stats/ads", "/get_midroll_", "/ptracking", "/youtubei/v1/log_event",
+			"/generate_204?ad", "/api/stats/qoe?adformat"
+	};
+
+	private static final Set<WebView> adInstalled =
+			Collections.newSetFromMap(new WeakHashMap<>());
+
+	static final String AD_JS = """
+			(function(){
+			if (window.__seyirAB) return; window.__seyirAB = 1;
+			try {
+			  var ael = EventTarget.prototype.addEventListener;
+			  EventTarget.prototype.addEventListener = function(t, l, o) {
+			    if (t === 'beforeunload') return;
+			    return ael.call(this, t, l, o);
+			  };
+			  Object.defineProperty(window, 'onbeforeunload', {configurable: true, get: function(){return null;}, set: function(){}});
+			} catch (e) {}
+			if (!/(^|\\.)youtube\\.com$/.test(location.hostname)) return;
+			var KEYS = ['adPlacements', 'playerAds', 'adSlots', 'adBreakHeartbeatParams'];
+			function strip(o) {
+			  try {
+			    if (o && typeof o === 'object') {
+			      for (var i = 0; i < KEYS.length; i++) if (KEYS[i] in o) delete o[KEYS[i]];
+			      if (o.playerResponse) strip(o.playerResponse);
+			    }
+			  } catch (e) {}
+			  return o;
+			}
+			try { var jp = JSON.parse; JSON.parse = function() { return strip(jp.apply(this, arguments)); }; } catch (e) {}
+			try { var rj = Response.prototype.json; Response.prototype.json = function() { return rj.call(this).then(strip); }; } catch (e) {}
+			try {
+			  var ipr = strip(window.ytInitialPlayerResponse);
+			  Object.defineProperty(window, 'ytInitialPlayerResponse', {configurable: true,
+			    get: function(){return ipr;}, set: function(x){ipr = strip(x);}});
+			} catch (e) {}
+			var CSS = 'ytd-ad-slot-renderer,ad-slot-renderer,ytm-promoted-sparkles-web-renderer,' +
+			  'ytd-promoted-sparkles-web-renderer,ytm-companion-ad-renderer,ytm-promoted-video-renderer,' +
+			  'ytd-banner-promo-renderer,#masthead-ad,.ytp-ad-overlay-container,.ytp-ad-image-overlay,' +
+			  'ytmusic-mealbar-promo-renderer,ytm-mealbar-promo-renderer,ytd-mealbar-promo-renderer,' +
+			  'ytm-statement-banner-renderer,ytd-display-ad-renderer,ytm-in-feed-ad-layout-renderer,' +
+			  'ytd-in-feed-ad-layout-renderer,ytm-ad-slot-renderer,ytmusic-statement-banner-renderer' +
+			  '{display:none!important}';
+			var muted = null;
+			function tick() {
+			  if (!document.getElementById('seyir-ab') && (document.head || document.documentElement)) {
+			    var s = document.createElement('style'); s.id = 'seyir-ab'; s.textContent = CSS;
+			    (document.head || document.documentElement).appendChild(s);
+			  }
+			  var btns = document.querySelectorAll('.ytp-ad-skip-button,.ytp-ad-skip-button-modern,' +
+			    '.ytp-skip-ad-button,.ytm-ad-skip-button,button[id^="skip-button"]');
+			  for (var i = 0; i < btns.length; i++) { try { btns[i].click(); } catch (e) {} }
+			  var ad = document.querySelector('.ad-showing,.ad-interrupting');
+			  if (ad) {
+			    var v = ad.querySelector('video') || document.querySelector('video');
+			    if (v) {
+			      if (muted === null) { muted = v; v.muted = true; }
+			      if (isFinite(v.duration) && v.duration > 0 && v.currentTime < v.duration - 0.2) v.currentTime = v.duration;
+			    }
+			  } else if (muted) {
+			    try { muted.muted = false; } catch (e) {}
+			    muted = null;
+			  }
+			}
+			setInterval(tick, 400);
+			})();
+			""";
+
+	static void installAdBlock(WebView view) {
+		try {
+			if (!adInstalled.add(view)) return;
+			if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+				Set<String> all = new HashSet<>();
+				all.add("*");
+				WebViewCompat.addDocumentStartJavaScript(view, AD_JS, all);
+			}
+		} catch (Throwable ex) {
+			Log.d(ex);
+		}
+		view.evaluateJavascript(AD_JS, null);
+	}
+
+	private static boolean isAdRequest(Uri u) {
+		String host = u.getHost();
+		if (host == null) return false;
+		host = host.toLowerCase();
+		for (String h : AD_HOSTS) {
+			if (host.equals(h) || host.endsWith("." + h)) return true;
+		}
+		if (host.endsWith("youtube.com")) {
+			String rest = u.getEncodedPath();
+			String q = u.getEncodedQuery();
+			if (q != null) rest = rest + "?" + q;
+			if (rest != null) for (String p : AD_YT_PATHS) if (rest.contains(p)) return true;
+		}
+		return false;
+	}
+
+	@Override
+	public WebResourceResponse shouldInterceptRequest(@NonNull WebView view,
+																										@NonNull WebResourceRequest request) {
+		try {
+			if (!request.isForMainFrame() && isAdRequest(request.getUrl())) {
+				return new WebResourceResponse("text/plain", "utf-8",
+						new ByteArrayInputStream(new byte[0]));
+			}
+		} catch (Throwable ex) {
+			Log.d(ex);
+		}
+		return super.shouldInterceptRequest(view, request);
 	}
 }
