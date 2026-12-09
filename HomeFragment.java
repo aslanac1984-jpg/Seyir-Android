@@ -141,6 +141,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	private FrameLayout videoSlot;
 	private VideoView miniVideo;
 	private boolean slotKeepsSpace;
+	private View headerView;
 	private ImageView npPlay;
 	private LineIcon npPlayIcon;
 
@@ -170,6 +171,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		builtLand = land ? 1 : 0;
 		migrateDesignB(ctx);
 		miniVideo = null;
+		headerView = null;
 		container.removeAllViews();
 		container.setBackground(homeBackground(prefBg(ctx)));
 		container.addView(land ? buildLandscape(ctx) : buildPortrait(ctx),
@@ -220,7 +222,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				ViewGroup.LayoutParams.WRAP_CONTENT));
 		var hlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 		hlp.setMargins(0, dp(12), 0, 0);
-		left.addView(header(ctx, 84), hlp);
+		headerView = header(ctx, 84);
+		left.addView(headerView, hlp);
 		videoSlot = new FrameLayout(ctx);
 		slotKeepsSpace = true;
 		videoSlot.setVisibility(View.INVISIBLE);
@@ -510,10 +513,21 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					ViewGroup.LayoutParams.MATCH_PARENT));
 			miniVideo = v;
 			videoSlot.setVisibility(View.VISIBLE);
+			if (slotKeepsSpace && (headerView != null)) headerView.setVisibility(View.GONE);
+			// Görüntü bu küçük ekrana gelsin: oynatıcının kendi ekranından önce seçilsin
+			v.onSurfaceCreated(() -> {
+				try {
+					var cb = a.getMediaSessionCallback();
+					cb.removeVideoView(v);
+					cb.addVideoView(v, -1);
+				} catch (Exception ignore) {
+				}
+			});
 		} else if (!show && (miniVideo != null)) {
 			videoSlot.removeAllViews();
 			miniVideo = null;
 			videoSlot.setVisibility(slotKeepsSpace ? View.INVISIBLE : View.GONE);
+			if (headerView != null) headerView.setVisibility(View.VISIBLE);
 		}
 	}
 
@@ -1084,6 +1098,64 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			whlp.setMargins((int) (10 * d), (int) (10 * d), 0, 0);
 			fl.addView(webHome, whlp);
 
+			// Oynatıcı alt paneli (Tasarım B): [Liste]  [Önceki] [ Oynat/Durdur ] [Sonraki]  [Menü]
+			LinearLayout pbar = new LinearLayout(ctx);
+			pbar.setOrientation(LinearLayout.HORIZONTAL);
+			pbar.setGravity(Gravity.CENTER_VERTICAL);
+			int pbp = (int) (10 * d);
+			pbar.setPadding(pbp, pbp, pbp, pbp);
+			GradientDrawable pbbg = new GradientDrawable();
+			pbbg.setCornerRadius(40 * d);
+			pbbg.setColor(0xF01A1B1F);
+			pbbg.setStroke((int) d, CARD_STROKE);
+			pbar.setBackground(pbbg);
+			pbar.setElevation(18 * d);
+			pbar.setVisibility(View.GONE);
+			View pList = circle(ctx, d, IC_LIST, 56, 0xFFE6E6E8, 0xFF26272C, 0xFF26272C, 1,
+					v -> clickCp(a, R.id.show_hide_bars));
+			View pPrev = circle(ctx, d, IC_PREV, 56, 0xFFE6E6E8, 0x00000000, 0x00000000, 0, v -> {
+				var cb = a.getMediaSessionCallback();
+				if (cb != null) cb.onSkipToPrevious();
+			});
+			LineIcon playIc = new LineIcon(IC_PAUSE, 0xFF111214, (int) (2.4f * d));
+			ImageView pPlay = new ImageView(ctx);
+			pPlay.setImageDrawable(playIc);
+			pPlay.setPadding((int) (26 * d), (int) (16 * d), (int) (26 * d), (int) (16 * d));
+			GradientDrawable ppbg = new GradientDrawable();
+			ppbg.setCornerRadius(32 * d);
+			ppbg.setColor(AMBER);
+			pPlay.setBackground(ppbg);
+			pPlay.setContentDescription("Oynat / Durdur");
+			pPlay.setOnClickListener(v -> {
+				var cb = a.getMediaSessionCallback();
+				if (cb == null) return;
+				if (cb.isPlaying()) cb.onPause();
+				else cb.onPlay();
+			});
+			View pNext = circle(ctx, d, IC_NEXT, 56, 0xFFE6E6E8, 0x00000000, 0x00000000, 0, v -> {
+				var cb = a.getMediaSessionCallback();
+				if (cb != null) cb.onSkipToNext();
+			});
+			View pMenu = circle(ctx, d, IC_SETTINGS, 56, 0xFFE6E6E8, 0xFF26272C, 0xFF26272C, 1,
+					v -> clickCp(a, R.id.control_menu_button));
+			pList.setContentDescription("Kanal listesi");
+			pMenu.setContentDescription("Seçenekler");
+			int bs = (int) (56 * d);
+			pbar.addView(pList, new LinearLayout.LayoutParams(bs, bs));
+			pbar.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
+			pbar.addView(pPrev, new LinearLayout.LayoutParams(bs, bs));
+			var pplp = new LinearLayout.LayoutParams((int) (104 * d), (int) (64 * d));
+			pplp.setMargins((int) (18 * d), 0, (int) (18 * d), 0);
+			pbar.addView(pPlay, pplp);
+			pbar.addView(pNext, new LinearLayout.LayoutParams(bs, bs));
+			pbar.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
+			pbar.addView(pMenu, new LinearLayout.LayoutParams(bs, bs));
+			int pbw = Math.min((int) (620 * d), ctx.getResources().getDisplayMetrics().widthPixels - (int) (24 * d));
+			var pblp = new FrameLayout.LayoutParams(pbw, ViewGroup.LayoutParams.WRAP_CONTENT,
+					Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+			pblp.setMargins(0, 0, 0, (int) (14 * d));
+			fl.addView(pbar, pblp);
+
 			ViewTreeObserver.OnGlobalLayoutListener l = () -> {
 				ActivityFragment f = a.getActiveFragment();
 				boolean home0 = f instanceof HomeFragment;
@@ -1163,6 +1235,16 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				boolean vbShow = full && ((cpv == null) || (cpv.getVisibility() == View.VISIBLE));
 				setVis(videoBar, vbShow);
 				hideVideoInfo(a, vbShow, vsub);
+				// Tam ekran TV'de Fermata'nın ince paneli yerine bizim büyük panelimiz
+				setVis(pbar, vbShow);
+				if (cpv != null) {
+					float ty = vbShow ? cpv.getHeight() * 3f + 400 : 0f;
+					if (cpv.getTranslationY() != ty) cpv.setTranslationY(ty);
+				}
+				if (vbShow) {
+					var cbp = a.getMediaSessionCallback();
+					playIc.setType(((cbp != null) && cbp.isPlaying()) ? IC_PAUSE : IC_PLAY2);
+				}
 				if (vbShow) {
 					PlayableItem cur = a.getCurrentPlayable();
 					String vt = ((cur == null) || (cur.getName() == null)) ? "" : cur.getName();
@@ -1188,6 +1270,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			};
 			fl.getViewTreeObserver().addOnGlobalLayoutListener(l);
 			fl.requestLayout();
+		}
+
+		/** Fermata panelindeki bir düğmeye (liste, menü) bizim panelden basar. */
+		private static void clickCp(MainActivityDelegate a, int id) {
+			View cp = a.getControlPanel();
+			View b = (cp == null) ? null : cp.findViewById(id);
+			if (b != null) b.performClick();
 		}
 
 		/**
