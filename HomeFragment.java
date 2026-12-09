@@ -1779,8 +1779,20 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				int reserve = show ? barH : 0;
 				View cp = a.getControlPanel();
 				if (cp != null) styleControlPanel(cp, d);
+				// Ana sayfada Fermata'nın eski alt oynatıcı çubuğu hiç görünmesin:
+				// yerini ana sayfadaki "şimdi çalıyor" kartı tutuyor
+				if (cp != null) {
+					ViewGroup.LayoutParams hlp = cp.getLayoutParams();
+					int wantH = home0 ? 1 : ViewGroup.LayoutParams.WRAP_CONTENT;
+					if ((hlp != null) && (hlp.height != wantH)) {
+						hlp.height = wantH;
+						cp.setLayoutParams(hlp);
+					}
+					float wantA = home0 ? 0f : 1f;
+					if (cp.getAlpha() != wantA) cp.setAlpha(wantA);
+				}
 				int side = (int) (10 * d);
-				int cpBottom = show ? reserve : side;
+				int cpBottom = show ? reserve : (home0 ? 0 : side);
 				if (cp != null && cp.getLayoutParams() instanceof
 						androidx.constraintlayout.widget.ConstraintLayout.LayoutParams clp
 						&& (clp.bottomMargin != cpBottom || clp.leftMargin != side)) {

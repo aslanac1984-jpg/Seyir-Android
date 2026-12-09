@@ -119,6 +119,10 @@ jobs:
           </resources>
           EOF
           grep -n cornerRadius $R/values/theme.xml | head -3
+          # Ayarlar: satirlar daha buyuk ve aralikli, dokunmasi rahat olsun
+          PA=Fermata/depends/utils/src/main/java/me/aap/utils/pref/PreferenceViewAdapter.java
+          sed -i 's|int margin = (int) UiUtils.toPx(ctx, 1);|int margin = (int) UiUtils.toPx(ctx, 5);|; s|v.setPadding(padding, padding, padding, padding);|v.setPadding((int) UiUtils.toPx(ctx, 18), (int) UiUtils.toPx(ctx, 17), (int) UiUtils.toPx(ctx, 14), (int) UiUtils.toPx(ctx, 17));|' "$PA"
+          grep -n "toPx(ctx, 5)\|toPx(ctx, 18)" "$PA"
 
       - name: Derle
         working-directory: Fermata
