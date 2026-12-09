@@ -101,7 +101,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			IC_SETTINGS = 14, IC_GRID = 15, IC_ROWS = 16, IC_APPS = 17,
 			IC_MUSIC = 18, IC_YTMUSIC = 19, IC_MAP = 20,
 			IC_PREV = 21, IC_NEXT = 22, IC_PAUSE = 23, IC_PLAY2 = 24, IC_EDIT = 25, IC_UP = 26,
-			IC_DOWN = 27, IC_CHECK = 28;
+			IC_DOWN = 27, IC_CHECK = 28, IC_SPLIT = 29;
 	// Kart simgeleri (NAMES ile aynı sırada)
 	private static final int[] CARD_ICONS =
 			{IC_TV, IC_RADIO, IC_PLAY, IC_WEB, IC_STAR, IC_LIST, IC_MIC, IC_SETTINGS, IC_APPS, IC_MUSIC, IC_YTMUSIC, IC_MAP};
@@ -587,11 +587,20 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			videoSlot.addView(touch, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 					ViewGroup.LayoutParams.MATCH_PARENT));
 			ytWeb = wv;
+			setYoutubeMini(wv, true);
 			videoSlot.setVisibility(View.VISIBLE);
 			if (slotKeepsSpace && (headerView != null)) headerView.setVisibility(View.GONE);
 		} else if (!show && (ytWeb != null)) {
 			restoreYoutube();
 		}
+	}
+
+	/** Küçük ekranda YouTube sayfasının yalnızca videosu görünsün (üst çubuk, liste gizli). */
+	private static void setYoutubeMini(View v, boolean on) {
+		if (!(v instanceof android.webkit.WebView wv)) return;
+		wv.evaluateJavascript("document.documentElement.classList.toggle('seyir-mini', " + on + ");" +
+				(on ? "document.documentElement.classList.remove('seyir-split');" : "") +
+				"window.scrollTo(0,0);window.dispatchEvent(new Event('resize'));", null);
 	}
 
 	/** YouTube sayfasını kendi ekranına geri koyar (YouTube açılmadan önce mutlaka). */
@@ -604,6 +613,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			videoSlot.setVisibility(slotKeepsSpace ? View.INVISIBLE : View.GONE);
 		}
 		if (headerView != null) headerView.setVisibility(View.VISIBLE);
+		setYoutubeMini(wv, false);
 		if (wv.getParent() instanceof ViewGroup g) g.removeView(wv);
 		if (ytParent != null) {
 			ytParent.addView(wv, Math.min(Math.max(0, ytIndex), ytParent.getChildCount()), ytLp);
@@ -1250,6 +1260,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			vsub.setShadowLayer(6 * d, 0, 0, 0xCC000000);
 			vtexts.addView(vsub);
 			videoBar.addView(vtexts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+			// Böl: görüntü solda, kanal / radyo listesi sağda (bir daha basınca tam ekran)
+			View vsplit = circle(ctx, d, IC_SPLIT, 50, 0xFFE6E6E8, 0xE61A1B1F, CARD_STROKE, 1, v -> toggleSplit(a));
+			vsplit.setContentDescription("Ekranı böl");
+			var vslp = new LinearLayout.LayoutParams((int) (50 * d), (int) (50 * d));
+			vslp.setMargins(0, 0, (int) (10 * d), 0);
+			videoBar.addView(vsplit, vslp);
 			View vmic = circle(ctx, d, IC_MIC, 50, 0xFF111214, AMBER, AMBER, 1, v -> a.startVoiceAssistant());
 			videoBar.addView(vmic);
 			View vhome = circle(ctx, d, IC_HOME, 50, 0xFFE6E6E8, 0xE61A1B1F, CARD_STROKE, 1, v -> home(a));
@@ -1267,6 +1283,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			var whlp = new FrameLayout.LayoutParams((int) (46 * d), (int) (46 * d), Gravity.TOP | Gravity.START);
 			whlp.setMargins((int) (10 * d), (int) (10 * d), 0, 0);
 			fl.addView(webHome, whlp);
+			View ytSplit = circle(ctx, d, IC_SPLIT, 46, 0xFFFFFFFF, 0xCC17181C, 0xFF3A3B42, 1,
+					v -> toggleYoutubeSplit(a));
+			ytSplit.setContentDescription("YouTube ekranını böl");
+			ytSplit.setElevation(18 * d);
+			ytSplit.setVisibility(View.GONE);
+			var yslp = new FrameLayout.LayoutParams((int) (46 * d), (int) (46 * d), Gravity.TOP | Gravity.START);
+			yslp.setMargins((int) (10 * d), (int) (64 * d), 0, 0);
+			fl.addView(ytSplit, yslp);
 
 			// Oynatıcı alt paneli (Tasarım B): [Liste]  [Önceki] [ Oynat/Durdur ] [Sonraki]  [Menü]
 			LinearLayout pbar = new LinearLayout(ctx) {
@@ -1447,6 +1471,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 				// Video tam ekranken alt çubuk gizli: YouTube / web'de köşedeki ana sayfa düğmesi kalsın
 				setVis(webHome, isWeb(f) && !show && !vbShow);
+				setVis(ytSplit, isYoutube(f) && !show && !vbShow);
+				if (isYoutube(f)) applyYoutubeSplit(a, false);
 
 				if (!show) return;
 				CharSequence t = f.getTitle();
@@ -1465,6 +1491,46 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		private static final String PBAR_TAG = "seyir_pbar";
+		private static long ytSplitApplied;
+
+		/** TV / radyo: görüntü + liste yan yana ↔ tam ekran. */
+		static void toggleSplit(MainActivityDelegate a) {
+			try {
+				BodyLayout b = a.getBody();
+				if (b == null) return;
+				if (b.isBothMode()) {
+					b.setMode(BodyLayout.Mode.VIDEO);
+				} else {
+					b.setMode(BodyLayout.Mode.BOTH);
+				}
+			} catch (Exception ignore) {
+			}
+		}
+
+		private static boolean ytSplitOn(MainActivityDelegate a) {
+			return a.getContext().getSharedPreferences("seyir_home", Context.MODE_PRIVATE)
+					.getBoolean("yt_split", false);
+		}
+
+		/** YouTube: video solda, sıradaki videolar / sayfa sağda. Seçim hatırlanır. */
+		static void toggleYoutubeSplit(MainActivityDelegate a) {
+			boolean on = !ytSplitOn(a);
+			a.getContext().getSharedPreferences("seyir_home", Context.MODE_PRIVATE).edit()
+					.putBoolean("yt_split", on).apply();
+			applyYoutubeSplit(a, true);
+		}
+
+		static void applyYoutubeSplit(MainActivityDelegate a, boolean now) {
+			long t = SystemClock.uptimeMillis();
+			if (!now && (t - ytSplitApplied < 1500)) return;
+			ytSplitApplied = t;
+			View v = findYoutubeWeb(a);
+			if (!(v instanceof android.webkit.WebView wv)) return;
+			// Küçük ekrandayken bölme yok: orada video tüm alanı kaplasın
+			boolean on = ytSplitOn(a) && isYoutube(a.getActiveFragment());
+			wv.evaluateJavascript("document.documentElement.classList.toggle('seyir-split', " + on + ");" +
+					"window.dispatchEvent(new Event('resize'));", null);
+		}
 		private static boolean ytExitPosted;
 
 		/**
@@ -2635,6 +2701,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					path.addRoundRect(new RectF(13.5f, 4, 20, 10.5f), 1.5f, 1.5f, Path.Direction.CW);
 					path.addRoundRect(new RectF(4, 13.5f, 10.5f, 20), 1.5f, 1.5f, Path.Direction.CW);
 					path.addRoundRect(new RectF(13.5f, 13.5f, 20, 20), 1.5f, 1.5f, Path.Direction.CW);
+				}
+				case IC_SPLIT -> {
+					path.addRoundRect(new RectF(3, 5, 21, 19), 2.5f, 2.5f, Path.Direction.CW);
+					path.moveTo(13, 5); path.lineTo(13, 19);
 				}
 				case IC_ROWS -> {
 					path.addRoundRect(new RectF(4, 4.5f, 20, 9.5f), 1.5f, 1.5f, Path.Direction.CW);

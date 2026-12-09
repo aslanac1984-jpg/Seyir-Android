@@ -250,7 +250,40 @@ public class FermataWebClient extends WebViewClientCompat {
 			  'ytmusic-mealbar-promo-renderer,ytm-mealbar-promo-renderer,ytd-mealbar-promo-renderer,' +
 			  'ytm-statement-banner-renderer,ytd-display-ad-renderer,ytm-in-feed-ad-layout-renderer,' +
 			  'ytd-in-feed-ad-layout-renderer,ytm-ad-slot-renderer,ytmusic-statement-banner-renderer' +
-			  '{display:none!important}';
+			  '{display:none!important}' +
+			  // Seyir bolunmus ekran: video solda (%62), sayfa / siradaki videolar sagda
+			  'html.seyir-split #player-container-id,html.seyir-split .player-container,' +
+			  'html.seyir-split ytm-single-column-watch-next-results-renderer ~ #player-container-id' +
+			  '{position:fixed!important;left:0!important;top:0!important;width:62vw!important;' +
+			  'height:100vh!important;max-height:100vh!important;z-index:9!important;background:#000!important;' +
+			  'padding:0!important;margin:0!important}' +
+			  'html.seyir-split #player-container-id *,html.seyir-split .player-container .html5-video-player,' +
+			  'html.seyir-split .player-container .html5-video-container' +
+			  '{max-height:100vh!important}' +
+			  'html.seyir-split .html5-video-player,html.seyir-split .html5-video-container,' +
+			  'html.seyir-split #player,html.seyir-split .player-size' +
+			  '{width:100%!important;height:100%!important;padding:0!important}' +
+			  'html.seyir-split video{width:100%!important;height:100%!important;left:0!important;' +
+			  'top:0!important;object-fit:contain!important}' +
+			  'html.seyir-split body,html.seyir-split ytm-app{margin-left:62vw!important;' +
+			  'width:38vw!important;max-width:38vw!important}' +
+			  'html.seyir-split ytm-mobile-topbar-renderer,html.seyir-split #header-bar,' +
+			  'html.seyir-split ytm-pivot-bar-renderer{left:62vw!important;width:38vw!important}' +
+			  'html.seyir-split .player-placeholder,html.seyir-split #player-placeholder{display:none!important} +
+			  // Seyir ana sayfa kucuk ekrani: yalnizca video, tum alani kaplasin
+			  'html.seyir-mini #player-container-id,html.seyir-mini .player-container' +
+			  '{position:fixed!important;left:0!important;top:0!important;width:100vw!important;' +
+			  'height:100vh!important;max-height:100vh!important;z-index:2147483646!important;' +
+			  'background:#000!important;padding:0!important;margin:0!important}' +
+			  'html.seyir-mini .html5-video-player,html.seyir-mini .html5-video-container,' +
+			  'html.seyir-mini #player,html.seyir-mini .player-size' +
+			  '{width:100%!important;height:100%!important;max-height:100vh!important;padding:0!important}' +
+			  'html.seyir-mini video{width:100%!important;height:100%!important;left:0!important;' +
+			  'top:0!important;object-fit:contain!important}' +
+			  'html.seyir-mini ytm-mobile-topbar-renderer,html.seyir-mini #header-bar,' +
+			  'html.seyir-mini ytm-pivot-bar-renderer,html.seyir-mini .player-controls-content' +
+			  '{display:none!important}' +
+			  'html.seyir-mini,html.seyir-mini body{overflow:hidden!important}';
 			var muted = null;
 			function tick() {
 			  if (!document.getElementById('seyir-ab') && (document.head || document.documentElement)) {
