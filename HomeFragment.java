@@ -475,6 +475,28 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	private int ytIndex;
 	private ViewGroup.LayoutParams ytLp;
 
+	/**
+	 * YouTube tam ekrandayken görüntü WebView'de değil ayrı bir tam ekran katmanında oluyor ve
+	 * Fermata "video kipine" geçiyor. Ana sayfaya giderken önce bundan çıkılmalı; yoksa eski
+	 * oynatıcı bir an görünüyor ve küçük ekran boş (siyah) kalıyor.
+	 */
+	static boolean exitWebFullScreen(MainActivityDelegate a) {
+		try {
+			Context ctx = a.getContext();
+			int id = ctx.getResources().getIdentifier("ytWebView", "id", ctx.getPackageName());
+			View wv = (id == 0) ? null : a.findViewById(id);
+			if (wv == null) return false;
+			Object chrome = wv.getClass().getMethod("getWebChromeClient").invoke(wv);
+			if (chrome == null) return false;
+			Object fs = chrome.getClass().getMethod("isFullScreen").invoke(chrome);
+			if (!Boolean.TRUE.equals(fs)) return false;
+			chrome.getClass().getMethod("exitFullScreen").invoke(chrome);
+			return true;
+		} catch (Throwable ex) {
+			return false;
+		}
+	}
+
 	private static boolean isYoutubePlaying(MainActivityDelegate a) {
 		try {
 			var cb = a.getMediaSessionCallback();
@@ -492,6 +514,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			int id = ctx.getResources().getIdentifier("ytWebView", "id", ctx.getPackageName());
 			View wv = (id == 0) ? null : a.findViewById(id);
 			if ((wv == null) || !(wv.getParent() instanceof ViewGroup parent)) return;
+			exitWebFullScreen(a);
+			wv.setVisibility(View.VISIBLE);
 			if (miniVideo != null) updateMiniVideo(a, false);
 			ytParent = parent;
 			ytIndex = parent.indexOfChild(wv);
@@ -1261,6 +1285,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			pbar.addView(pNext, new LinearLayout.LayoutParams(bs, bs));
 			pbar.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
 			pbar.addView(pMenu, new LinearLayout.LayoutParams(bs, bs));
+			pbar.setTag(PBAR_TAG);
 			int pbw = Math.min((int) (620 * d), ctx.getResources().getDisplayMetrics().widthPixels - (int) (24 * d));
 			var pblp = new FrameLayout.LayoutParams(pbw, ViewGroup.LayoutParams.WRAP_CONTENT,
 					Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
@@ -1343,7 +1368,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 				updateRadioVisual(a, fl, video);
 				View cpv = a.getControlPanel();
-				boolean vbShow = full && ((cpv == null) || (cpv.getVisibility() == View.VISIBLE));
+				boolean web = isWeb(f);
+				boolean vbShow = full && !web && !home0
+						&& ((cpv == null) || (cpv.getVisibility() == View.VISIBLE));
+				if (web) hideYoutubeInfo(a);
+				fitPlayerBar(pbar, fl, d);
 				setVis(videoBar, vbShow);
 				hideVideoInfo(a, vbShow, vsub);
 				// Tam ekran TV'de Fermata'nın ince paneli yerine bizim büyük panelimiz
@@ -1381,6 +1410,57 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			};
 			fl.getViewTreeObserver().addOnGlobalLayoutListener(l);
 			fl.requestLayout();
+		}
+
+		private static final String PBAR_TAG = "seyir_pbar";
+
+		/**
+		 * Oynatıcı paneli genişliği uygulama açılırken bir kez hesaplanıyordu: telefon dik
+		 * açıldıysa yatayda da dar kalıyor, sağdaki ayar düğmesi kenara sıkışıyordu.
+		 * Her yerleşimde ekran genişliğine göre yeniden ayarla; dar ekranda düğmeleri küçült.
+		 */
+		private static void fitPlayerBar(LinearLayout pbar, FrameLayout fl, float d) {
+			int w = fl.getWidth();
+			if (w <= 0) return;
+			int pbw = Math.min((int) (620 * d), w - (int) (24 * d));
+			var lp = (FrameLayout.LayoutParams) pbar.getLayoutParams();
+			boolean compact = pbw < (int) (420 * d);
+			int bs = (int) ((compact ? 50 : 56) * d);
+			int playW = (int) ((compact ? 84 : 104) * d);
+			int playH = (int) ((compact ? 58 : 64) * d);
+			int playM = (int) ((compact ? 8 : 18) * d);
+			boolean changed = lp.width != pbw;
+			for (int i = 0, n = pbar.getChildCount(); i < n; i++) {
+				View c = pbar.getChildAt(i);
+				var clp = (LinearLayout.LayoutParams) c.getLayoutParams();
+				if (clp.weight > 0) continue;
+				boolean play = c instanceof ImageView && clp.leftMargin > 0;
+				int cw = play ? playW : bs, ch = play ? playH : bs, cm = play ? playM : 0;
+				if (clp.width != cw || clp.height != ch || clp.leftMargin != cm) {
+					clp.width = cw;
+					clp.height = ch;
+					clp.leftMargin = cm;
+					clp.rightMargin = cm;
+					c.setLayoutParams(clp);
+				}
+			}
+			if (changed) {
+				lp.width = pbw;
+				pbar.setLayoutParams(lp);
+			}
+		}
+
+		/** YouTube tam ekranında Fermata'nın üste yazdığı başlık / küçük resim / "ExtRoot" yazısı gizli. */
+		private static void hideYoutubeInfo(MainActivityDelegate a) {
+			try {
+				Context ctx = a.getContext();
+				int id = ctx.getResources().getIdentifier("ytVideoView", "id", ctx.getPackageName());
+				View v = (id == 0) ? null : a.findViewById(id);
+				if (!(v instanceof VideoView vv)) return;
+				View info = vv.getVideoInfoView();
+				if ((info != null) && (info.getAlpha() != 0f)) info.setAlpha(0f);
+			} catch (Throwable ignore) {
+			}
 		}
 
 		/**
@@ -1631,6 +1711,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		static void home(MainActivityDelegate a) {
 			a.hideActiveMenu();
+			exitWebFullScreen(a);
 			a.showFragment(R.id.home_fragment);
 		}
 
