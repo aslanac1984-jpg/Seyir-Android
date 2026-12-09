@@ -317,7 +317,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		mg.setShape(GradientDrawable.OVAL);
 		mg.setColor(AMBER);
 		mic.setBackground(mg);
-		mic.setContentDescription("Jarvis");
+		mic.setContentDescription("Sesli asistan");
 		mic.setClickable(true);
 		mic.setOnClickListener(v -> openAssistant(MainActivityDelegate.get(v.getContext())));
 		l.addView(mic, new LinearLayout.LayoutParams(dp(44), dp(44)));
@@ -501,6 +501,339 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		} catch (Throwable ex) {
 			return false;
 		}
+	}
+
+	// =====================================================================================
+	// Seyir sesli asistanı: Türkçe komutlar. Fermata'nın kendi komut tanıyıcısından önce çalışır.
+	// =====================================================================================
+
+	private static final java.util.Locale TR = new java.util.Locale("tr", "TR");
+	private static final android.os.Handler VOICE_H = new android.os.Handler(android.os.Looper.getMainLooper());
+
+	/** Sesten gelen metni yorumlar; anlaşılırsa yapar ve true döner. */
+	public static boolean seyirVoice(MainActivityDelegate a, java.util.List<String> results) {
+		if ((results == null) || results.isEmpty()) return false;
+		try {
+			for (String r : results) {
+				if (seyirVoice(a, r)) return true;
+			}
+		} catch (Throwable ex) {
+			me.aap.utils.log.Log.e(ex, "Seyir voice");
+		}
+		return false;
+	}
+
+	/** Hiçbir komut tutmadıysa: duyduğunu göster. */
+	public static void seyirVoiceUnknown(MainActivityDelegate a, java.util.List<String> results) {
+		String t = ((results == null) || results.isEmpty()) ? "" : results.get(0);
+		say(a, "Anlamadım: " + t);
+	}
+
+	private static void say(MainActivityDelegate a, String msg) {
+		try {
+			Toast.makeText(a.getContext().getApplicationContext(), msg, Toast.LENGTH_SHORT).show();
+		} catch (Exception ignore) {
+		}
+	}
+
+	/** Küçük harf, Türkçe harfler sadeleşmiş, noktalama yok, sayı kelimeleri rakam. */
+	private static String norm(String s) {
+		s = s.toLowerCase(TR).replace('ı', 'i').replace('ş', 's').replace('ğ', 'g').replace('ü', 'u')
+				.replace('ö', 'o').replace('ç', 'c').replace('â', 'a').replace('î', 'i');
+		s = s.replaceAll("[^a-z0-9 ]", " ").replaceAll("\\s+", " ").trim();
+		String[] w = s.split(" ");
+		String[][] nums = {{"bir", "1"}, {"iki", "2"}, {"uc", "3"}, {"dort", "4"}, {"bes", "5"},
+				{"alti", "6"}, {"yedi", "7"}, {"sekiz", "8"}, {"dokuz", "9"}, {"on", "10"}};
+		StringBuilder b = new StringBuilder();
+		for (int i = 0; i < w.length; i++) {
+			String x = w[i];
+			// "trt bir", "kanal 2" gibi: önceki kelime varsa sayıya çevir
+			if (i > 0) for (String[] n : nums) if (x.equals(n[0])) x = n[1];
+			if (b.length() > 0) b.append(' ');
+			b.append(x);
+		}
+		return b.toString();
+	}
+
+	private static boolean has(String s, String... words) {
+		String t = " " + s + " ";
+		for (String w : words) if (t.contains(" " + w + " ")) return true;
+		return false;
+	}
+
+	private static boolean starts(String s, String... words) {
+		for (String w : words) if (s.equals(w) || s.startsWith(w + " ")) return true;
+		return false;
+	}
+
+	/** Cümleden komut kelimelerini atıp aranacak adı bırakır. */
+	private static String strip(String s, String... words) {
+		String t = " " + s + " ";
+		for (String w : words) t = t.replace(" " + w + " ", " ");
+		return t.replaceAll("\\s+", " ").trim();
+	}
+
+	private static final String[] VERBS = {"ac", "acar misin", "acsana", "cal", "calar misin", "calsana",
+			"oynat", "baslat", "izle", "izlet", "dinle", "dinlet", "goster", "getir", "koy", "lutfen",
+			"bana", "bi", "bir", "biraz", "hadi", "ara", "bul", "kanalini", "kanali", "kanal", "da", "de",
+			"ta", "te", "yi", "yu", "i", "u"};
+
+	private static boolean seyirVoice(MainActivityDelegate a, String raw) {
+		String s = norm(raw);
+		if (s.isEmpty()) return false;
+
+		// --- Ana sayfa / ekran düzeni ---
+		if (has(s, "ana sayfa", "anasayfa", "ana ekran", "ana menu", "eve don", "geri don", "menuye don")) {
+			Dock.home(a);
+			say(a, "Ana sayfa");
+			return true;
+		}
+		if (has(s, "bol", "ekrani bol", "bolunmus", "yan yana", "ikiye bol", "ekrani ayir")) {
+			if (isYoutube(a.getActiveFragment())) Dock.toggleYoutubeSplit(a);
+			else Dock.toggleSplit(a);
+			say(a, "Ekran bölündü");
+			return true;
+		}
+		if (has(s, "tam ekran", "buyut", "ekrani kapla")) {
+			BodyLayout b = a.getBody();
+			if ((b != null) && b.isBothMode()) b.setMode(BodyLayout.Mode.VIDEO);
+			say(a, "Tam ekran");
+			return true;
+		}
+
+		// --- Oynatma ---
+		var cb = a.getMediaSessionCallback();
+		if (starts(s, "durdur", "duraklat", "dur", "beklet", "sustur") || s.equals("pause")) {
+			if (cb != null) cb.onPause();
+			return true;
+		}
+		if (s.equals("devam") || s.equals("devam et") || s.equals("oynat") || s.equals("baslat")
+				|| s.equals("cal") || s.equals("play")) {
+			if (cb != null) cb.onPlay();
+			return true;
+		}
+		if (has(s, "sonraki", "siradaki", "ileri", "sonraki kanal", "kanali degistir", "atla", "gec")) {
+			if (cb != null) cb.onSkipToNext();
+			return true;
+		}
+		if (has(s, "onceki", "onceki kanal", "geri al", "bir onceki")) {
+			if (cb != null) cb.onSkipToPrevious();
+			return true;
+		}
+
+		// --- Ses ---
+		if (has(s, "ses", "sesi", "sesini")) {
+			android.media.AudioManager am = (android.media.AudioManager)
+					a.getContext().getSystemService(Context.AUDIO_SERVICE);
+			if (am != null) {
+				int dir = 0;
+				if (has(s, "ac", "artir", "yukselt", "yukari", "fazla", "arttir")) dir = android.media.AudioManager.ADJUST_RAISE;
+				else if (has(s, "kis", "azalt", "dusur", "asagi", "az", "kapat")) dir = android.media.AudioManager.ADJUST_LOWER;
+				if (has(s, "kapat", "sessiz") && !has(s, "ac")) {
+					am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC,
+							android.media.AudioManager.ADJUST_MUTE, android.media.AudioManager.FLAG_SHOW_UI);
+					return true;
+				}
+				if (dir != 0) {
+					am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC,
+							android.media.AudioManager.ADJUST_UNMUTE, 0);
+					for (int i = 0; i < 3; i++)
+						am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, dir,
+								(i == 2) ? android.media.AudioManager.FLAG_SHOW_UI : 0);
+					return true;
+				}
+			}
+		}
+
+		// --- Yol tarifi ---
+		if (has(s, "yol tarifi", "navigasyon", "gotur", "nasil giderim", "rota") || s.endsWith(" git")
+				|| s.endsWith(" gidelim")) {
+			String q = strip(s, "yol tarifi", "yol", "tarifi", "navigasyon", "gotur", "beni", "nasil",
+					"giderim", "rota", "olustur", "git", "gidelim", "ver", "ac", "e", "a", "ye", "ya", "na", "ne");
+			String dest = destFrom(raw, q);
+			if (dest.isEmpty()) {
+				openWebStatic(a, "https://www.google.com/maps");
+			} else {
+				openWebStatic(a, "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination="
+						+ android.net.Uri.encode(dest));
+			}
+			say(a, dest.isEmpty() ? "Haritalar" : "Yol tarifi: " + dest);
+			return true;
+		}
+
+		// --- YouTube Müzik / YouTube araması ---
+		if (has(s, "youtube muzik", "youtube muzikte", "youtube muzikten", "yt muzik")) {
+			String q = strip(s, "youtube", "muzik", "muzikte", "muzikten", "yt");
+			q = strip(q, VERBS);
+			if (q.isEmpty()) openWebStatic(a, "https://music.youtube.com");
+			else openWebStatic(a, "https://music.youtube.com/search?q=" + android.net.Uri.encode(q));
+			say(a, q.isEmpty() ? "YouTube Müzik" : "YouTube Müzik: " + q);
+			return true;
+		}
+		if (has(s, "youtube", "youtubeda", "youtubedan", "yutup", "yutubda")) {
+			String q = strip(s, "youtube", "youtubeda", "youtubedan", "yutup", "yutubda", "video", "videosu",
+					"videosunu", "sarkisi", "sarkisini");
+			q = strip(q, VERBS);
+			if (q.isEmpty()) {
+				a.showFragment(R.id.youtube_fragment);
+			} else {
+				youtubePlay(a, q);
+			}
+			say(a, q.isEmpty() ? "YouTube" : "YouTube: " + q);
+			return true;
+		}
+
+		// --- Bölümler ---
+		if (s.matches("(tv|televizyon)( ac| acar misin| goster)?")) {
+			openAddonStatic(a, "tv");
+			return true;
+		}
+		if (s.matches("(radyo|radyolar)( ac| acar misin| goster| dinle)?")) {
+			a.showFragment(R.id.folders_fragment);
+			return true;
+		}
+		if (s.matches("(harita|haritalar|haritayi)( ac| goster)?")) {
+			openWebStatic(a, "https://www.google.com/maps");
+			return true;
+		}
+		if (s.matches("(internet|web|tarayici|google)( ac| goster)?")) {
+			openWebStatic(a, "https://www.google.com");
+			return true;
+		}
+		if (s.matches("(favoriler|favorilerim|favori)( ac| goster| cal)?")) {
+			a.showFragment(R.id.favorites_fragment);
+			return true;
+		}
+		if (s.matches("(ayarlar|ayar)( ac| goster)?")) {
+			a.showFragment(R.id.settings_fragment);
+			return true;
+		}
+
+		// --- Google'da ara ---
+		if (has(s, "google da ara", "googleda ara", "internette ara", "webde ara", "arastir")) {
+			String q = strip(s, "google", "googleda", "da", "internette", "webde", "ara", "arastir");
+			openWebStatic(a, "https://www.google.com/search?q=" + android.net.Uri.encode(q));
+			return true;
+		}
+
+		// --- Radyo istasyonu: "... radyo(su)nu aç", "radyo ... aç" ---
+		if (has(s, "radyo", "radyosu", "radyosunu", "radyoyu", "fm")) {
+			String q = strip(s, "radyo", "radyosu", "radyosunu", "radyoyu");
+			q = strip(q, VERBS);
+			if (has(s, "fm") && !q.contains("fm")) q = (q + " fm").trim();
+			if (!q.isEmpty()) {
+				playIn(a, R.id.folders_fragment, q);
+				say(a, "Radyo: " + q);
+				return true;
+			}
+		}
+
+		// --- TV kanalı: "trt 1 aç", "atv'yi aç", "show tv izle" ---
+		if (has(s, "ac", "izle", "izlet", "acar misin", "kanalini", "kanali", "cal", "goster")) {
+			String q = strip(s, VERBS);
+			q = strip(q, "tv", "televizyon", "televizyonda");
+			if (has(s, "tv") && !q.contains("tv") && (q.length() <= 4)) q = (q + " tv").trim();
+			if (!q.isEmpty() && (q.length() <= 30)) {
+				playIn(a, tvFragmentId(), q);
+				say(a, "Açılıyor: " + q);
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** "Ankara'ya götür" gibi: aranan yer, mümkünse kullanıcının söylediği yazımla. */
+	private static String destFrom(String raw, String normQ) {
+		if (normQ.isEmpty()) return "";
+		// Söylenen cümlenin ilk kelimelerinden aynı sayıda kelime al (Türkçe harfler korunsun)
+		String[] rw = raw.trim().replaceAll("[\\p{Punct}]", " ").split("\\s+");
+		String[] nw = normQ.split(" ");
+		for (int i = 0; i + nw.length <= rw.length; i++) {
+			StringBuilder b = new StringBuilder();
+			boolean ok = true;
+			for (int j = 0; j < nw.length; j++) {
+				String r = norm(rw[i + j]);
+				if (!r.startsWith(nw[j]) && !nw[j].startsWith(r)) {
+					ok = false;
+					break;
+				}
+				if (b.length() > 0) b.append(' ');
+				b.append(rw[i + j]);
+			}
+			if (ok) return b.toString();
+		}
+		return normQ;
+	}
+
+	private static int tvFragmentId() {
+		for (FermataAddon ad : AddonManager.get().getAddons()) {
+			if (ad instanceof FermataFragmentAddon f &&
+					ad.getClass().getSimpleName().toLowerCase(TR).contains("tv")) return f.getFragmentId();
+		}
+		return R.id.folders_fragment;
+	}
+
+	private static void openAddonStatic(MainActivityDelegate a, String key) {
+		for (FermataAddon ad : AddonManager.get().getAddons()) {
+			if (ad instanceof FermataFragmentAddon f &&
+					ad.getClass().getSimpleName().toLowerCase(TR).contains(key)) {
+				a.showFragment(f.getFragmentId());
+				return;
+			}
+		}
+	}
+
+	static void openWebStatic(MainActivityDelegate a, String url) {
+		for (FermataAddon ad : AddonManager.get().getAddons()) {
+			if (ad instanceof FermataFragmentAddon f &&
+					ad.getClass().getSimpleName().equals("WebBrowserAddon")) {
+				a.showFragment(f.getFragmentId(), url);
+				return;
+			}
+		}
+	}
+
+	/** Bölümü açar, içinde arar ve ilk bulduğunu çalar (TV kanalı, radyo, şarkı). */
+	private static void playIn(MainActivityDelegate a, int fid, String q) {
+		a.showFragment(fid);
+		playIn(a, fid, q, 0);
+	}
+
+	private static void playIn(MainActivityDelegate a, int fid, String q, int attempt) {
+		if (attempt > 60) return;
+		var f = a.getActiveMainActivityFragment();
+		if ((f == null) || (f.getFragmentId() != fid)) {
+			VOICE_H.postDelayed(() -> playIn(a, fid, q, attempt + 1), 50);
+			return;
+		}
+		f.voiceCommand(new me.aap.fermata.ui.activity.VoiceCommand(q,
+				me.aap.fermata.ui.activity.VoiceCommand.ACTION_PLAY));
+	}
+
+	/** YouTube'da arar ve ilk videoyu açar. */
+	private static void youtubePlay(MainActivityDelegate a, String q) {
+		a.showFragment(R.id.youtube_fragment);
+		VOICE_H.postDelayed(() -> {
+			View v = findYoutubeWeb(a);
+			if (v instanceof android.webkit.WebView wv) {
+				wv.loadUrl("https://m.youtube.com/results?search_query=" + android.net.Uri.encode(q));
+				clickFirstVideo(a, 0);
+			}
+		}, 300);
+	}
+
+	private static void clickFirstVideo(MainActivityDelegate a, int attempt) {
+		if (attempt > 12) return;
+		VOICE_H.postDelayed(() -> {
+			View v = findYoutubeWeb(a);
+			if (!(v instanceof android.webkit.WebView wv)) return;
+			wv.evaluateJavascript("(function(){if(location.pathname.indexOf('/results')<0)return 'x';" +
+					"var l=document.querySelectorAll('a[href*=\"/watch?v=\"]');" +
+					"for(var i=0;i<l.length;i++){var r=l[i].getBoundingClientRect();" +
+					"if(r.width>40&&r.height>20){l[i].click();return 'ok';}}return '';})()", r -> {
+				if ((r == null) || !(r.contains("ok") || r.contains("x"))) clickFirstVideo(a, attempt + 1);
+			});
+		}, 900);
 	}
 
 	/** YouTube sayfasını (WebView) bulur: önce kimliğiyle, bulamazsa tüm ekranı tarayarak. */
@@ -938,6 +1271,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	 * Yoksa (veya araç ekranında, ayna modu kapalıyken) Seyir'in kendi sesli asistanı açılır.
 	 */
 	private void openAssistant(MainActivityDelegate a) {
+		// Jarvis yerine Seyir'in kendi sesli asistanı (telefonda da araç ekranında da)
+		a.startVoiceAssistant();
+	}
+
+	@SuppressWarnings("unused")
+	private void openJarvisOld(MainActivityDelegate a) {
 		Context ctx = requireContext();
 		PackageManager pm = ctx.getPackageManager();
 		if (a.isCarActivity() && !me.aap.fermata.FermataApplication.get().isMirroringMode()) {

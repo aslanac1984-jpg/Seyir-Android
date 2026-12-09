@@ -71,6 +71,11 @@ jobs:
             sed -i 's|^\(\s*\)protected boolean exitOnBackPressed() {|\1public void onBackPressed() {\n\1\tif (!HomeFragment.seyirBack(this)) super.onBackPressed();\n\1}\n\n\1@Override\n\1protected boolean exitOnBackPressed() {|' "$F"
           fi
           grep -n "seyirBack" "$F"
+          # Sesli komutlar once Seyir'in Turkce asistanina gitsin
+          if ! grep -q "seyirVoice" "$F"; then
+            sed -i 's|^\(\s*\)h.handle(q);|\1if (!HomeFragment.seyirVoice(this, q) \&\& !h.handle(q)) HomeFragment.seyirVoiceUnknown(this, q);|' "$F"
+          fi
+          grep -n "seyirVoice" "$F"
 
       - name: Kokpit gorunumunu uygula
         run: |
