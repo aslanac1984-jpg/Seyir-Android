@@ -170,6 +170,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				: (getResources().getDisplayMetrics().widthPixels > getResources().getDisplayMetrics().heightPixels);
 		builtLand = land ? 1 : 0;
 		migrateDesignB(ctx);
+		restoreYoutube();
 		miniVideo = null;
 		headerView = null;
 		container.removeAllViews();
@@ -462,7 +463,105 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		if (!t.contentEquals(npTitle.getText())) npTitle.setText(t);
 		if (!sub.contentEquals(npSub.getText())) npSub.setText(sub);
 		if (npPlayIcon != null) npPlayIcon.setType(playing ? IC_PAUSE : IC_PLAY2);
-		updateMiniVideo(a, (p != null) && p.isVideo());
+		boolean yt = isYoutubePlaying(a);
+		boolean visible = !isHidden();
+		updateMiniYoutube(a, yt && visible);
+		updateMiniVideo(a, visible && !yt && (p != null) && p.isVideo());
+	}
+
+	// ---- YouTube'u da küçük ekranda göster: YouTube sayfası (WebView) geçici olarak buraya taşınır
+	private View ytWeb;
+	private ViewGroup ytParent;
+	private int ytIndex;
+	private ViewGroup.LayoutParams ytLp;
+
+	private static boolean isYoutubePlaying(MainActivityDelegate a) {
+		try {
+			var cb = a.getMediaSessionCallback();
+			var eng = cb.getEngine();
+			return (eng != null) && eng.getClass().getSimpleName().contains("Youtube") && cb.isPlaying();
+		} catch (Exception ex) {
+			return false;
+		}
+	}
+
+	private void updateMiniYoutube(MainActivityDelegate a, boolean show) {
+		if (videoSlot == null) return;
+		if (show && (ytWeb == null)) {
+			Context ctx = videoSlot.getContext();
+			int id = ctx.getResources().getIdentifier("ytWebView", "id", ctx.getPackageName());
+			View wv = (id == 0) ? null : a.findViewById(id);
+			if ((wv == null) || !(wv.getParent() instanceof ViewGroup parent)) return;
+			if (miniVideo != null) updateMiniVideo(a, false);
+			ytParent = parent;
+			ytIndex = parent.indexOfChild(wv);
+			ytLp = wv.getLayoutParams();
+			parent.removeView(wv);
+			videoSlot.removeAllViews();
+			videoSlot.addView(wv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.MATCH_PARENT));
+			FrameLayout touch = new FrameLayout(ctx);
+			touch.setClickable(true);
+			touch.setContentDescription("YouTube'a dön");
+			touch.setOnClickListener(x -> {
+				int fid = R.id.youtube_fragment;
+				restoreYoutube();
+				a.showFragment(fid);
+			});
+			ImageView full = new ImageView(ctx);
+			full.setImageDrawable(new LineIcon(IC_UP, 0xFFE6E6E8, dp(2)));
+			int fp = dp(9);
+			full.setPadding(fp, fp, fp, fp);
+			GradientDrawable fbg = new GradientDrawable();
+			fbg.setShape(GradientDrawable.OVAL);
+			fbg.setColor(0xB3111214);
+			full.setBackground(fbg);
+			var flp = new FrameLayout.LayoutParams(dp(38), dp(38), Gravity.TOP | Gravity.END);
+			flp.setMargins(0, dp(8), dp(8), 0);
+			touch.addView(full, flp);
+			videoSlot.addView(touch, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.MATCH_PARENT));
+			ytWeb = wv;
+			videoSlot.setVisibility(View.VISIBLE);
+			if (slotKeepsSpace && (headerView != null)) headerView.setVisibility(View.GONE);
+		} else if (!show && (ytWeb != null)) {
+			restoreYoutube();
+		}
+	}
+
+	/** YouTube sayfasını kendi ekranına geri koyar (YouTube açılmadan önce mutlaka). */
+	private void restoreYoutube() {
+		View wv = ytWeb;
+		if (wv == null) return;
+		ytWeb = null;
+		if (videoSlot != null) {
+			videoSlot.removeAllViews();
+			videoSlot.setVisibility(slotKeepsSpace ? View.INVISIBLE : View.GONE);
+		}
+		if (headerView != null) headerView.setVisibility(View.VISIBLE);
+		if (wv.getParent() instanceof ViewGroup g) g.removeView(wv);
+		if (ytParent != null) {
+			ytParent.addView(wv, Math.min(Math.max(0, ytIndex), ytParent.getChildCount()), ytLp);
+		}
+		ytParent = null;
+	}
+
+	@Override
+	public void onHiddenChanged(boolean hidden) {
+		super.onHiddenChanged(hidden);
+		if (hidden) {
+			restoreYoutube();
+			if (miniVideo != null) {
+				MainActivityDelegate a = MainActivityDelegate.get(requireContext());
+				updateMiniVideo(a, false);
+			}
+		}
+	}
+
+	@Override
+	public void onDestroyView() {
+		restoreYoutube();
+		super.onDestroyView();
 	}
 
 	/** TV çalıyorsa görüntüyü ana sayfadaki alanda gösterir; dokununca oynatıcıya geçer. */
@@ -1032,7 +1131,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
 			// TV / radyo oynatırken üstte (Tasarım B): [Geri]  Kanal adı · CANLI / program   [Mikrofon] [Ana sayfa]
-			LinearLayout videoBar = new LinearLayout(ctx);
+			LinearLayout videoBar = new LinearLayout(ctx) {
+				@Override
+				public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+					if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) keepCp(a);
+					return super.dispatchTouchEvent(e);
+				}
+			};
 			videoBar.setOrientation(LinearLayout.HORIZONTAL);
 			videoBar.setGravity(Gravity.CENTER_VERTICAL);
 			videoBar.setPadding((int) (14 * d), (int) (12 * d), (int) (14 * d), (int) (28 * d));
@@ -1099,7 +1204,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			fl.addView(webHome, whlp);
 
 			// Oynatıcı alt paneli (Tasarım B): [Liste]  [Önceki] [ Oynat/Durdur ] [Sonraki]  [Menü]
-			LinearLayout pbar = new LinearLayout(ctx);
+			LinearLayout pbar = new LinearLayout(ctx) {
+				@Override
+				public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+					if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) keepCp(a);
+					return super.dispatchTouchEvent(e);
+				}
+			};
 			pbar.setOrientation(LinearLayout.HORIZONTAL);
 			pbar.setGravity(Gravity.CENTER_VERTICAL);
 			int pbp = (int) (10 * d);
@@ -1270,6 +1381,23 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			};
 			fl.getViewTreeObserver().addOnGlobalLayoutListener(l);
 			fl.requestLayout();
+		}
+
+		/**
+		 * Panel birkaç saniye dokunulmayınca gizleniyor. Bizim panele dokunulduğunu Fermata
+		 * bilmediği için tam basarken gizlenebiliyordu: dokunur dokunmaz süreyi yeniden başlat.
+		 */
+		private static void keepCp(MainActivityDelegate a) {
+			View cp = a.getControlPanel();
+			if (!(cp instanceof ViewGroup g)) return;
+			android.view.MotionEvent ev = android.view.MotionEvent.obtain(0, 0,
+					android.view.MotionEvent.ACTION_CANCEL, 0, 0, 0);
+			try {
+				g.onInterceptTouchEvent(ev);
+			} catch (Exception ignore) {
+			} finally {
+				ev.recycle();
+			}
 		}
 
 		/** Fermata panelindeki bir düğmeye (liste, menü) bizim panelden basar. */
