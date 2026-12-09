@@ -478,6 +478,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 	// ---- YouTube'u da küçük ekranda göster: YouTube sayfası (WebView) geçici olarak buraya taşınır
 	private View ytWeb;
+	private static boolean ytMissWarned;
 	private ViewGroup ytParent;
 	private int ytIndex;
 	private ViewGroup.LayoutParams ytLp;
@@ -489,9 +490,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	 */
 	static boolean exitWebFullScreen(MainActivityDelegate a) {
 		try {
-			Context ctx = a.getContext();
-			int id = ctx.getResources().getIdentifier("ytWebView", "id", ctx.getPackageName());
-			View wv = (id == 0) ? null : a.findViewById(id);
+			View wv = findYoutubeWeb(a);
 			if (wv == null) return false;
 			Object chrome = wv.getClass().getMethod("getWebChromeClient").invoke(wv);
 			if (chrome == null) return false;
@@ -502,6 +501,33 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		} catch (Throwable ex) {
 			return false;
 		}
+	}
+
+	/** YouTube sayfasını (WebView) bulur: önce kimliğiyle, bulamazsa tüm ekranı tarayarak. */
+	static View findYoutubeWeb(MainActivityDelegate a) {
+		try {
+			Context ctx = a.getContext();
+			int id = ctx.getResources().getIdentifier("ytWebView", "id", ctx.getPackageName());
+			View wv = (id == 0) ? null : a.findViewById(id);
+			if (wv != null) return wv;
+			View root = a.getBody();
+			while ((root != null) && (root.getParent() instanceof View p)) root = p;
+			return findByClass(root, "YoutubeWebView");
+		} catch (Throwable ex) {
+			return null;
+		}
+	}
+
+	private static View findByClass(View v, String name) {
+		if (v == null) return null;
+		if (v.getClass().getSimpleName().equals(name)) return v;
+		if (v instanceof ViewGroup g) {
+			for (int i = 0, n = g.getChildCount(); i < n; i++) {
+				View r = findByClass(g.getChildAt(i), name);
+				if (r != null) return r;
+			}
+		}
+		return null;
 	}
 
 	private static boolean isYoutubePlaying(MainActivityDelegate a) {
@@ -520,9 +546,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		if (videoSlot == null) return;
 		if (show && (ytWeb == null)) {
 			Context ctx = videoSlot.getContext();
-			int id = ctx.getResources().getIdentifier("ytWebView", "id", ctx.getPackageName());
-			View wv = (id == 0) ? null : a.findViewById(id);
-			if ((wv == null) || !(wv.getParent() instanceof ViewGroup parent)) return;
+			View wv = findYoutubeWeb(a);
+			if ((wv == null) || !(wv.getParent() instanceof ViewGroup parent)) {
+				if (!ytMissWarned) {
+					ytMissWarned = true;
+					Toast.makeText(ctx.getApplicationContext(), "Küçük ekran: YouTube sayfası bulunamadı",
+							Toast.LENGTH_SHORT).show();
+				}
+				return;
+			}
 			exitWebFullScreen(a);
 			wv.setVisibility(View.VISIBLE);
 			if (miniVideo != null) updateMiniVideo(a, false);
@@ -1386,8 +1418,19 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if (web) hideYoutubeInfo(a);
 				// Tam ekran TV'de Fermata'nın ince paneli yerine bizim büyük panelimiz
 				setVis(pbar, vbShow);
+				boolean ytCur = isYoutubePlaying(a);
+				// YouTube kendi oynatıcısıyla sayfada oynasın: Fermata'nın tam ekran oynatıcısına
+				// ("ExtRoot", TV gibi görünüm) geçerse hemen geri çık
+				if (isYoutube(f) && video && !ytExitPosted) {
+					ytExitPosted = true;
+					fl.postDelayed(() -> {
+						ytExitPosted = false;
+						exitWebFullScreen(a);
+					}, 300);
+				}
 				if (cpv != null) {
-					float ty = vbShow ? cpv.getHeight() * 3f + 400 : 0f;
+					// YouTube çalarken Fermata'nın alt oynatıcı çubuğu hiçbir ekranda görünmesin
+					float ty = (vbShow || ytCur) ? cpv.getHeight() * 3f + 400 : 0f;
 					if (cpv.getTranslationY() != ty) cpv.setTranslationY(ty);
 				}
 				if (vbShow) {
@@ -1422,6 +1465,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		private static final String PBAR_TAG = "seyir_pbar";
+		private static boolean ytExitPosted;
 
 		/**
 		 * Oynatıcı paneli genişliği uygulama açılırken bir kez hesaplanıyordu: telefon dik
