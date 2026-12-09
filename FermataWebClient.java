@@ -211,14 +211,22 @@ public class FermataWebClient extends WebViewClientCompat {
 			(function(){
 			if (window.__seyirAB) return; window.__seyirAB = 1;
 			try {
+			  var yt = /(^|\\.)youtube\\.com$/.test(location.hostname);
 			  var ael = EventTarget.prototype.addEventListener;
 			  EventTarget.prototype.addEventListener = function(t, l, o) {
 			    if (t === 'beforeunload') return;
+			    if (yt && (t === 'visibilitychange' || t === 'webkitvisibilitychange' || t === 'pagehide')) return;
 			    return ael.call(this, t, l, o);
 			  };
 			  Object.defineProperty(window, 'onbeforeunload', {configurable: true, get: function(){return null;}, set: function(){}});
 			} catch (e) {}
 			if (!/(^|\\.)youtube\\.com$/.test(location.hostname)) return;
+			// Ana sayfaya gecince YouTube "sayfa gizlendi" deyip durdurmasin (kucuk ekranda calsin)
+			try {
+			  Object.defineProperty(document, 'hidden', {configurable: true, get: function(){return false;}});
+			  Object.defineProperty(document, 'visibilityState', {configurable: true, get: function(){return 'visible';}});
+			  Object.defineProperty(document, 'webkitHidden', {configurable: true, get: function(){return false;}});
+			} catch (e) {}
 			var KEYS = ['adPlacements', 'playerAds', 'adSlots', 'adBreakHeartbeatParams'];
 			function strip(o) {
 			  try {
