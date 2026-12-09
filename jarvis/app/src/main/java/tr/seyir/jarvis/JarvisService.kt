@@ -317,11 +317,30 @@ class JarvisService : Service() {
         busy = true
         setStatus("Düşünüyor…")
         val raw = StringBuilder()
+        // Cevap yazılırken her cümle biter bitmez okunur (yazının bitmesini beklemeden)
+        val stream = prefs.getBoolean("speak", true) && ttsReady
+        var spoken = 0
+        var parts = 0
+        fun speakReady(c: String) {
+            if (!stream || spoken >= c.length) return
+            val rest = c.substring(spoken)
+            val m = Regex("[.!?…:;](\\s|$)|\n").findAll(rest).lastOrNull() ?: return
+            val end = m.range.last + 1
+            if (m.groupValues[1].isEmpty() && m.value != "\n") return // nokta en sonda: cümle bitti mi henüz belli değil
+            val chunk = rest.substring(0, end).trim()
+            spoken += end
+            if (chunk.isNotEmpty()) {
+                sayPart(chunk, first = parts == 0)
+                parts++
+            }
+        }
         genJob = scope.launch {
             try {
                 e.sendUserPrompt(text, 256).collect { token ->
                     raw.append(token)
-                    ui?.onPartial(clean(raw.toString()))
+                    val c = clean(raw.toString())
+                    ui?.onPartial(c)
+                    speakReady(c)
                 }
             } catch (t: Throwable) {
                 if (raw.isEmpty()) raw.append("Bir hata oldu: ${t.message}")
@@ -330,8 +349,30 @@ class JarvisService : Service() {
             val answer = clean(raw.toString()).ifEmpty { "Bunu cevaplayamadım." }
             post(answer)
             setStatus("Hazır · internetsiz")
-            speak(answer)
+            if (!stream || parts == 0) {
+                speak(answer)
+                return@launch
+            }
+            // kalan son parça (ya da yalnızca bitiş işareti) — bitince dinlemeye / kapanışa geçilir
+            val rest = if (spoken < answer.length) answer.substring(spoken).trim() else ""
+            val id = "keep"
+            if (rest.isNotEmpty()) tts?.speak(rest, TextToSpeech.QUEUE_ADD, speakParams(), id)
+            else tts?.playSilentUtterance(1, TextToSpeech.QUEUE_ADD, id)
         }
+    }
+
+    private fun speakParams() = Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1f) }
+
+    /** Cevabın bir cümlesini sıraya ekler; ilk cümle sesi açar ve önceki konuşmayı keser. */
+    private fun sayPart(text: String, first: Boolean) {
+        if (first) {
+            requestFocus()
+            try {
+                tts?.setAudioAttributes(speechAttrs())
+            } catch (_: Throwable) {
+            }
+        }
+        tts?.speak(text, if (first) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, speakParams(), "part")
     }
 
     /**
@@ -471,7 +512,7 @@ class JarvisService : Service() {
                 }
 
                 override fun onDone(id: String?) {
-                    if (id == "test" || id == "beep") return
+                    if (id == "test" || id == "beep" || id == "part") return
                     scope.launch { afterSpeech(id == "keep") }
                 }
 
@@ -584,7 +625,7 @@ class JarvisService : Service() {
 
     /** Ses çıkmadıysa bir kez telefonun varsayılan Türkçe sesiyle yeniden dener, olmazsa nedenini yazar. */
     private fun speechFailed(id: String?, why: String) {
-        if (id == "beep") return
+        if (id == "beep" || id == "part") return
         val text = lastText
         if (speakTry == 0 && text != null && id != null) {
             speakTry = 1
