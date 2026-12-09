@@ -137,6 +137,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	private FrameLayout container;
 	private int builtLand = -1;
 	private TextView npTitle, npSub;
+	/** Ana sayfada TV görüntüsünün gösterildiği alan (TV çalarken sadece ses gelmesin). */
+	private FrameLayout videoSlot;
+	private VideoView miniVideo;
+	private boolean slotKeepsSpace;
 	private ImageView npPlay;
 	private LineIcon npPlayIcon;
 
@@ -165,6 +169,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				: (getResources().getDisplayMetrics().widthPixels > getResources().getDisplayMetrics().heightPixels);
 		builtLand = land ? 1 : 0;
 		migrateDesignB(ctx);
+		miniVideo = null;
 		container.removeAllViews();
 		container.setBackground(homeBackground(prefBg(ctx)));
 		container.addView(land ? buildLandscape(ctx) : buildPortrait(ctx),
@@ -216,7 +221,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		var hlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 		hlp.setMargins(0, dp(12), 0, 0);
 		left.addView(header(ctx, 84), hlp);
-		left.addView(new View(ctx), h(1));
+		videoSlot = new FrameLayout(ctx);
+		slotKeepsSpace = true;
+		videoSlot.setVisibility(View.INVISIBLE);
+		var vlp = h(1);
+		vlp.setMargins(0, dp(12), 0, dp(12));
+		left.addView(videoSlot, vlp);
 		if (prefNowPlaying(ctx)) {
 			left.addView(nowPlayingCard(ctx, true), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 					ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -237,6 +247,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		var hlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 		hlp.setMargins(dp(2), dp(14), 0, 0);
 		root.addView(header(ctx, 70), hlp);
+		videoSlot = new FrameLayout(ctx);
+		slotKeepsSpace = false;
+		videoSlot.setVisibility(View.GONE);
+		var vlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(200));
+		vlp.setMargins(0, dp(14), 0, 0);
+		root.addView(videoSlot, vlp);
 		if (prefNowPlaying(ctx)) {
 			var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 			lp.setMargins(0, dp(14), 0, dp(8));
@@ -443,6 +459,62 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		if (!t.contentEquals(npTitle.getText())) npTitle.setText(t);
 		if (!sub.contentEquals(npSub.getText())) npSub.setText(sub);
 		if (npPlayIcon != null) npPlayIcon.setType(playing ? IC_PAUSE : IC_PLAY2);
+		updateMiniVideo(a, (p != null) && p.isVideo());
+	}
+
+	/** TV çalıyorsa görüntüyü ana sayfadaki alanda gösterir; dokununca oynatıcıya geçer. */
+	private void updateMiniVideo(MainActivityDelegate a, boolean show) {
+		if (videoSlot == null) return;
+		if (show && (miniVideo == null)) {
+			Context ctx = videoSlot.getContext();
+			VideoView v = new VideoView(ctx);
+			try {
+				v.getVideoInfoView().setVisibility(View.GONE);
+			} catch (Exception ignore) {
+			}
+			v.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+				@Override
+				public void onViewAttachedToWindow(@NonNull View view) {
+				}
+
+				@Override
+				public void onViewDetachedFromWindow(@NonNull View view) {
+					// VideoView kendini dinleyici olarak ekliyor; ana sayfa her kurulduğunda birikmesin
+					try {
+						a.removeBroadcastListener(v);
+						a.getLib().getPrefs().removeBroadcastListener(v);
+					} catch (Exception ignore) {
+					}
+				}
+			});
+			videoSlot.removeAllViews();
+			videoSlot.addView(v, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.MATCH_PARENT));
+			// Üstte saydam dokunma katmanı + köşede "tam ekran" işareti
+			FrameLayout touch = new FrameLayout(ctx);
+			touch.setClickable(true);
+			touch.setContentDescription("Tam ekran izle");
+			touch.setOnClickListener(x -> a.goToCurrent());
+			ImageView full = new ImageView(ctx);
+			full.setImageDrawable(new LineIcon(IC_UP, 0xFFE6E6E8, dp(2)));
+			int fp = dp(9);
+			full.setPadding(fp, fp, fp, fp);
+			GradientDrawable fbg = new GradientDrawable();
+			fbg.setShape(GradientDrawable.OVAL);
+			fbg.setColor(0xB3111214);
+			full.setBackground(fbg);
+			var flp = new FrameLayout.LayoutParams(dp(38), dp(38), Gravity.TOP | Gravity.END);
+			flp.setMargins(0, dp(8), dp(8), 0);
+			touch.addView(full, flp);
+			videoSlot.addView(touch, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.MATCH_PARENT));
+			miniVideo = v;
+			videoSlot.setVisibility(View.VISIBLE);
+		} else if (!show && (miniVideo != null)) {
+			videoSlot.removeAllViews();
+			miniVideo = null;
+			videoSlot.setVisibility(slotKeepsSpace ? View.INVISIBLE : View.GONE);
+		}
 	}
 
 	/** Seçili kartlardan cam kutulu ızgara. */
@@ -945,43 +1017,60 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			fl.addView(bar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 					ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
-			// Video / radyo oynatırken üstte çubuk: [Geri] Kanal adı [Ana Sayfa]
+			// TV / radyo oynatırken üstte (Tasarım B): [Geri]  Kanal adı · CANLI / program   [Mikrofon] [Ana sayfa]
 			LinearLayout videoBar = new LinearLayout(ctx);
 			videoBar.setOrientation(LinearLayout.HORIZONTAL);
 			videoBar.setGravity(Gravity.CENTER_VERTICAL);
-			videoBar.setPadding(pad, pad, pad, pad);
+			videoBar.setPadding((int) (14 * d), (int) (12 * d), (int) (14 * d), (int) (28 * d));
 			videoBar.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-					new int[]{0xCC0B0B0C, 0x000B0B0C}));
+					new int[]{0xE6111214, 0x99111214, 0x00111214}));
 			videoBar.setElevation(16 * d);
 			videoBar.setVisibility(View.GONE);
-
-			LinearLayout vpill = new LinearLayout(ctx);
-			vpill.setOrientation(LinearLayout.HORIZONTAL);
-			vpill.setGravity(Gravity.CENTER_VERTICAL);
-			vpill.setPadding(pp, pp, pp, pp);
-			GradientDrawable vpbg = new GradientDrawable();
-			vpbg.setCornerRadius(pillH / 2f);
-			vpbg.setColor(0xE617181C);
-			vpbg.setStroke((int) d, 0xFF2C2D33);
-			vpill.setBackground(vpbg);
-			vpill.addView(circle(ctx, d, IC_BACK, 48, GOLD, 0xFF2A2418, GOLD, 2, v -> { if (!seyirBack(a)) a.onBackPressed(); }));
+			videoBar.addView(circle(ctx, d, IC_BACK, 50, AMBER, 0xE61A1B1F, CARD_STROKE, 1,
+					v -> { if (!seyirBack(a)) a.onBackPressed(); }));
+			LinearLayout vtexts = new LinearLayout(ctx);
+			vtexts.setOrientation(LinearLayout.VERTICAL);
+			vtexts.setPadding((int) (14 * d), 0, (int) (10 * d), 0);
+			LinearLayout vrow = new LinearLayout(ctx);
+			vrow.setOrientation(LinearLayout.HORIZONTAL);
+			vrow.setGravity(Gravity.CENTER_VERTICAL);
 			TextView vtitle = new TextView(ctx);
-			vtitle.setTextSize(20);
+			vtitle.setTextSize(21);
 			vtitle.setTypeface(Typeface.DEFAULT_BOLD);
-			vtitle.setTextColor(0xFFFFFFFF);
+			vtitle.setTextColor(0xFFF2F2F3);
 			vtitle.setSingleLine(true);
 			vtitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
-			vtitle.setPadding((int) (14 * d), 0, (int) (6 * d), 0);
-			vpill.addView(vtitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-			View vmic = circle(ctx, d, IC_MIC, 44, 0xFFFFFFFF, 0xFF1F2025, 0xFF34353B, 1,
-					v -> a.startVoiceAssistant());
-			var vmlp = new LinearLayout.LayoutParams((int) (44 * d), (int) (44 * d));
-			vmlp.setMargins((int) (4 * d), 0, 0, 0);
-			vpill.addView(vmic, vmlp);
-			videoBar.addView(vpill, new LinearLayout.LayoutParams(0, pillH, 1f));
-			View vhome = circle(ctx, d, IC_HOME, 60, 0xFFFFFFFF, 0xE617181C, 0xFF2C2D33, 1, v -> home(a));
-			var vhlp = new LinearLayout.LayoutParams(pillH, pillH);
-			vhlp.setMargins((int) (8 * d), 0, 0, 0);
+			vtitle.setShadowLayer(6 * d, 0, 0, 0xCC000000);
+			vrow.addView(vtitle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+					ViewGroup.LayoutParams.WRAP_CONTENT, 0f));
+			TextView live = new TextView(ctx);
+			live.setText("●  CANLI");
+			live.setTextSize(11);
+			live.setTypeface(Typeface.DEFAULT_BOLD);
+			live.setTextColor(0xFFFFFFFF);
+			live.setPadding((int) (8 * d), (int) (3 * d), (int) (9 * d), (int) (3 * d));
+			GradientDrawable lbg = new GradientDrawable();
+			lbg.setCornerRadius(8 * d);
+			lbg.setColor(0xFFC0392B);
+			live.setBackground(lbg);
+			var livelp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+					ViewGroup.LayoutParams.WRAP_CONTENT);
+			livelp.setMargins((int) (10 * d), 0, 0, 0);
+			vrow.addView(live, livelp);
+			vtexts.addView(vrow);
+			TextView vsub = new TextView(ctx);
+			vsub.setTextSize(14);
+			vsub.setTextColor(0xFFC9CACE);
+			vsub.setSingleLine(true);
+			vsub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+			vsub.setShadowLayer(6 * d, 0, 0, 0xCC000000);
+			vtexts.addView(vsub);
+			videoBar.addView(vtexts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+			View vmic = circle(ctx, d, IC_MIC, 50, 0xFF111214, AMBER, AMBER, 1, v -> a.startVoiceAssistant());
+			videoBar.addView(vmic);
+			View vhome = circle(ctx, d, IC_HOME, 50, 0xFFE6E6E8, 0xE61A1B1F, CARD_STROKE, 1, v -> home(a));
+			var vhlp = new LinearLayout.LayoutParams((int) (50 * d), (int) (50 * d));
+			vhlp.setMargins((int) (10 * d), 0, 0, 0);
 			videoBar.addView(vhome, vhlp);
 			fl.addView(videoBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 					ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
@@ -1073,10 +1162,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				View cpv = a.getControlPanel();
 				boolean vbShow = full && ((cpv == null) || (cpv.getVisibility() == View.VISIBLE));
 				setVis(videoBar, vbShow);
+				hideVideoInfo(a, vbShow, vsub);
 				if (vbShow) {
 					PlayableItem cur = a.getCurrentPlayable();
 					String vt = ((cur == null) || (cur.getName() == null)) ? "" : cur.getName();
+					vt = vt.replaceFirst("^\\d+\\.\\s*", ""); // "1. TRT 1" → "TRT 1"
 					if (!vt.contentEquals(vtitle.getText())) vtitle.setText(vt);
+					setVis(live, (cur != null) && cur.isStream());
 				}
 
 				// Video tam ekranken alt çubuk gizli: YouTube / web'de köşedeki ana sayfa düğmesi kalsın
@@ -1096,6 +1188,47 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			};
 			fl.getViewTreeObserver().addOnGlobalLayoutListener(l);
 			fl.requestLayout();
+		}
+
+		/**
+		 * Fermata'nın videonun üstüne yazdığı soluk başlık / program yazısı bizim çubuğumuzla üst üste
+		 * biniyordu: çubuk görünürken onu gizle, program bilgisini çubuğun alt satırına al.
+		 */
+		private static void hideVideoInfo(MainActivityDelegate a, boolean barShown, TextView sub) {
+			VideoView vv;
+			try {
+				vv = a.getBody().getVideoView();
+			} catch (Exception ex) {
+				return;
+			}
+			if (vv == null) return;
+			View info = vv.getVideoInfoView();
+			if (info == null) return;
+			if (barShown) {
+				java.util.List<String> texts = new java.util.ArrayList<>();
+				collectTexts(info, texts);
+				String prog = "";
+				for (int i = 1; i < texts.size(); i++) {
+					if (!texts.get(i).isEmpty()) {
+						prog = texts.get(i);
+						break;
+					}
+				}
+				if (!prog.contentEquals(sub.getText())) sub.setText(prog);
+				setVis(sub, !prog.isEmpty());
+				if (info.getAlpha() != 0f) info.setAlpha(0f);
+			} else if (info.getAlpha() != 1f) {
+				info.setAlpha(1f);
+			}
+		}
+
+		private static void collectTexts(View v, java.util.List<String> out) {
+			if (v instanceof TextView tv) {
+				CharSequence t = tv.getText();
+				out.add((t == null) ? "" : t.toString().trim());
+			} else if (v instanceof ViewGroup g) {
+				for (int i = 0; i < g.getChildCount(); i++) collectTexts(g.getChildAt(i), out);
+			}
 		}
 
 		private static boolean videoWasOn;
@@ -1183,9 +1316,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if ("seyir_cp".equals(cp.getTag())) return;
 			cp.setTag("seyir_cp");
 			GradientDrawable bg = new GradientDrawable();
-			bg.setCornerRadius(20 * d);
-			bg.setColor(0xE6141518);
-			bg.setStroke((int) d, 0x59D9B25E);
+			bg.setCornerRadius(28 * d);
+			bg.setColor(0xF21A1B1F);
+			bg.setStroke((int) d, CARD_STROKE);
 			cp.setBackground(bg);
 			cp.setElevation(12 * d);
 			// Dikey boşluk eklemiyoruz: panelin yüksekliği sabit, düğmeler kesilmesin
@@ -1195,7 +1328,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		private static void tintTree(View v, float d) {
 			if (v instanceof android.widget.SeekBar sb) {
-				var gold = android.content.res.ColorStateList.valueOf(GOLD);
+				var gold = android.content.res.ColorStateList.valueOf(AMBER);
 				sb.setProgressTintList(gold);
 				sb.setThumbTintList(gold);
 				sb.setProgressBackgroundTintList(
@@ -1205,8 +1338,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					// Oynat/Duraklat: altın daire, ortasında küçük koyu simge
 					int dia = (int) (54 * d);
 					int iconSize = (int) (24 * d);
-					iv.setBackground(new CenterPill(GOLD, dia, dia));
-					iv.setImageTintList(android.content.res.ColorStateList.valueOf(0xFF111111));
+					iv.setBackground(new CenterPill(AMBER, (int) (72 * d), dia));
+					iv.setImageTintList(android.content.res.ColorStateList.valueOf(0xFF111214));
 					iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
 					iv.addOnLayoutChangeListener((v1, l, t, r, b, ol, ot, or, ob) -> {
 						int pv = Math.max(0, (v1.getHeight() - iconSize) / 2);
@@ -1216,10 +1349,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					});
 					iv.requestLayout();
 				} else {
-					iv.setImageTintList(android.content.res.ColorStateList.valueOf(0xFFF2F2F2));
+					iv.setImageTintList(android.content.res.ColorStateList.valueOf(0xFFE6E6E8));
 				}
 			} else if (v instanceof TextView tv) {
-				tv.setTextColor(0xFFCFCFCF);
+				tv.setTextColor(0xFFC9CACE);
 			}
 			if (v instanceof ViewGroup g) {
 				for (int i = 0; i < g.getChildCount(); i++) tintTree(g.getChildAt(i), d);
