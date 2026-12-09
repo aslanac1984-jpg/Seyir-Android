@@ -470,7 +470,7 @@ class JarvisService : Service() {
                 }
 
                 override fun onDone(id: String?) {
-                    if (id == "test") return
+                    if (id == "test" || id == "beep") return
                     scope.launch { afterSpeech(id == "keep") }
                 }
 
@@ -556,7 +556,11 @@ class JarvisService : Service() {
 
     private fun say(text: String, id: String) {
         requestFocus()
-        if (audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0 && !soundWarned) {
+        try {
+            tts?.setAudioAttributes(speechAttrs())
+        } catch (_: Throwable) {
+        }
+        if (!inCar() && audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0 && !soundWarned) {
             soundWarned = true
             post("Telefonun medya sesi kısık. Ses tuşuyla açın; Jarvis medya sesinden konuşur.")
         }
@@ -579,6 +583,7 @@ class JarvisService : Service() {
 
     /** Ses çıkmadıysa bir kez telefonun varsayılan Türkçe sesiyle yeniden dener, olmazsa nedenini yazar. */
     private fun speechFailed(id: String?, why: String) {
+        if (id == "beep") return
         val text = lastText
         if (speakTry == 0 && text != null && id != null) {
             speakTry = 1
@@ -617,11 +622,13 @@ class JarvisService : Service() {
         wake?.pause()
         requestFocus()
         try {
-            ToneGenerator(AudioManager.STREAM_MUSIC, 60).startTone(ToneGenerator.TONE_PROP_BEEP, 120)
+            if (!inCar()) ToneGenerator(AudioManager.STREAM_MUSIC, 60).startTone(ToneGenerator.TONE_PROP_BEEP, 120)
+            else say("Efendim", "beep")
         } catch (_: Throwable) {
         }
+        val wait = if (inCar()) 1200L else 250L
         scope.launch {
-            kotlinx.coroutines.delay(250)
+            kotlinx.coroutines.delay(wait)
             startListening()
         }
     }
@@ -708,14 +715,27 @@ class JarvisService : Service() {
     }
 
     // Diğer sesleri (radyo, müzik) konuşma boyunca kısar
+    /** Telefon Android Auto'ya bağlı mı (araç modu)? */
+    fun inCar(): Boolean = try {
+        (getSystemService(Context.UI_MODE_SERVICE) as android.app.UiModeManager).currentModeType ==
+                android.content.res.Configuration.UI_MODE_TYPE_CAR
+    } catch (_: Throwable) {
+        false
+    }
+
+    /**
+     * Ses kanalı: telefonda medya sesi; araçta navigasyon sesi kanalı. Android Auto, çalan
+     * müziği kısıp navigasyon kanalını araç hoparlöründen her zaman verir; medya kanalındaki
+     * ikinci bir uygulamanın sesini ise araca aktarmıyordu.
+     */
+    private fun speechAttrs(): AudioAttributes = AudioAttributes.Builder()
+        .setUsage(if (inCar()) AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE else AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+
     private fun requestFocus() {
-        if (focusReq != null) return
+        abandonFocus()
         val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
-            )
+            .setAudioAttributes(speechAttrs())
             .setOnAudioFocusChangeListener { }
             .build()
         audio.requestAudioFocus(req)

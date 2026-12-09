@@ -639,7 +639,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			try {
 				Intent li = new Intent("tr.seyir.jarvis.action.LISTEN").setPackage("tr.seyir.jarvis");
 				if (pm.resolveService(li, 0) != null) {
-					ctx.startService(li);
+					// Jarvis arka planda kapanmış olsa da uyansın (startService arka plandaki servisi başlatamıyordu)
+					if (android.os.Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(li);
+					else ctx.startService(li);
 					Toast.makeText(ctx, "Jarvis dinliyor…", Toast.LENGTH_SHORT).show();
 					return;
 				}
