@@ -70,7 +70,17 @@ import me.aap.utils.ui.view.ToolBarView;
  */
 public class HomeFragment extends MainActivityFragment implements LocationListener {
 	private static final int GOLD = 0xFFD9B25E;
-	private static final int TEXT_DIM = 0xFF8E8F95;
+	private static final int TEXT_DIM = 0xFF9A9BA1;
+	// Tasarım B · Karbon (koyu, araçta göz yormayan)
+	private static final int AMBER = 0xFFE0A34A;
+	private static final int CARD = 0xFF1A1B1F;
+	private static final int CARD_STROKE = 0xFF2B2C31;
+	private static final int TEXT = 0xFFE6E6E8;
+	// Kart simge rengi ve simge dairesi zemini (NAMES ile aynı sırada)
+	private static final int[] TILE_FG = {0xFF6FA8DC, 0xFFA98BE0, 0xFFE07A72, 0xFF6CC49A, 0xFFE0A34A, 0xFF8FA3E8,
+			0xFF5FC3D9, 0xFFA3A5AD, 0xFFD98BC8, 0xFFE58BC0, 0xFFE07A72, 0xFF6CC49A};
+	private static final int[] TILE_BG = {0xFF1C2A38, 0xFF2A2238, 0xFF3A2222, 0xFF1E3229, 0xFF382D1C, 0xFF1F2538,
+			0xFF1A2F35, 0xFF26272C, 0xFF33202F, 0xFF352030, 0xFF3A2222, 0xFF1E3229};
 	private static final String[] NAMES =
 			{"TV", "Radyo", "YouTube", "Web", "Favoriler", "Listeler", "Asistan", "Ayarlar", "Uygulamalar",
 					"Müzik", "YouTube Müzik", "Haritalar"};
@@ -118,11 +128,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 	// ---- Ana ekran (Tasarım B: Gün Batımı, cam kartlar) ----
 	private static final String HOME_PREFS = "seyir_home";
-	private static final int[] DEFAULT_ORDER = {0, 1, 2, 9, 10, 11, 3, 4, 5, 8, 6, 7};
-	static final String[] BG_NAMES = {"Gün Batımı", "Gece", "Koyu"};
+	private static final int[] DEFAULT_ORDER = {0, 1, 2, 10, 11, 3, 4, 7, 5, 6, 8, 9};
+	static final String[] BG_NAMES = {"Gün Batımı", "Gece", "Koyu", "Karbon"};
 	private static final int[][] BG_COLORS = {
 			{0xFF1B0B3A, 0xFF5B1B5E, 0xFFB0306F}, {0xFF071026, 0xFF0E2350, 0xFF2B1055},
-			{0xFF0B0B0C, 0xFF121318, 0xFF1A1B21}};
+			{0xFF0B0B0C, 0xFF121318, 0xFF1A1B21}, {0xFF111214, 0xFF111214, 0xFF111214}};
 
 	private FrameLayout container;
 	private int builtLand = -1;
@@ -154,6 +164,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		boolean land = (w > 0 && h > 0) ? (w > h)
 				: (getResources().getDisplayMetrics().widthPixels > getResources().getDisplayMetrics().heightPixels);
 		builtLand = land ? 1 : 0;
+		migrateDesignB(ctx);
 		container.removeAllViews();
 		container.setBackground(homeBackground(prefBg(ctx)));
 		container.addView(land ? buildLandscape(ctx) : buildPortrait(ctx),
@@ -161,7 +172,22 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		updateNowPlaying();
 	}
 
+	/**
+	 * Tasarım B'ye bir kez geçiş: Karbon zemin; Müzik, Listeler, Uygulamalar ve Asistan kartları
+	 * gizli (Asistan artık sol üstteki mikrofon); kart sırası B'deki gibi. Sonra kalemle değiştirilebilir.
+	 */
+	private static void migrateDesignB(Context ctx) {
+		SharedPreferences p = homePrefs(ctx);
+		if (p.getBoolean("design_b", false)) return;
+		java.util.List<Integer> order = new java.util.ArrayList<>();
+		for (int i : DEFAULT_ORDER) order.add(i);
+		java.util.Set<Integer> hidden = new java.util.HashSet<>(java.util.Arrays.asList(5, 6, 8, 9));
+		saveOrder(ctx, order, hidden);
+		p.edit().putInt("bg", 3).putBoolean("design_b", true).apply();
+	}
+
 	private Drawable homeBackground(int bg) {
+		if (bg == 3) return new android.graphics.drawable.ColorDrawable(BG_COLORS[3][0]);
 		int[] c = BG_COLORS[Math.max(0, Math.min(bg, BG_COLORS.length - 1))];
 		GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.TL_BR, c);
 		GradientDrawable glow = new GradientDrawable();
@@ -175,29 +201,30 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	private GradientDrawable glass(int radiusDp) {
 		GradientDrawable g = new GradientDrawable();
 		g.setCornerRadius(dp(radiusDp));
-		g.setColor(0x17FFFFFF);
-		g.setStroke(dp(1), 0x2EFFFFFF);
+		g.setColor(CARD);
+		g.setStroke(dp(1), CARD_STROKE);
 		return g;
 	}
 
 	private View buildLandscape(Context ctx) {
 		LinearLayout root = row(ctx);
-		root.setPadding(dp(18), dp(16), dp(18), dp(16));
+		root.setPadding(dp(18), dp(14), dp(18), dp(14));
 
 		LinearLayout left = col(ctx);
-		left.addView(header(ctx, 16, 88), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+		left.addView(topBar(ctx), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 				ViewGroup.LayoutParams.WRAP_CONTENT));
+		var hlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+		hlp.setMargins(0, dp(12), 0, 0);
+		left.addView(header(ctx, 84), hlp);
 		left.addView(new View(ctx), h(1));
 		if (prefNowPlaying(ctx)) {
 			left.addView(nowPlayingCard(ctx, true), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-					dp(150)));
+					ViewGroup.LayoutParams.WRAP_CONTENT));
 		}
 		root.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.38f));
 
 		LinearLayout right = col(ctx);
-		right.setPadding(dp(16), 0, 0, 0);
-		right.addView(topButtons(ctx), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-				ViewGroup.LayoutParams.WRAP_CONTENT));
+		right.setPadding(dp(14), 0, 0, 0);
 		right.addView(grid(ctx, 4), h(1));
 		root.addView(right, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.62f));
 		return root;
@@ -206,158 +233,152 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	private View buildPortrait(Context ctx) {
 		LinearLayout root = col(ctx);
 		root.setPadding(dp(14), dp(12), dp(14), dp(12));
-		LinearLayout top = row(ctx);
-		top.setGravity(Gravity.TOP);
-		top.addView(header(ctx, 13, 64), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-		top.addView(topButtons(ctx));
-		root.addView(top);
+		root.addView(topBar(ctx));
+		var hlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+		hlp.setMargins(dp(2), dp(14), 0, 0);
+		root.addView(header(ctx, 70), hlp);
 		if (prefNowPlaying(ctx)) {
-			var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(116));
-			lp.setMargins(0, dp(12), 0, dp(4));
+			var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+			lp.setMargins(0, dp(14), 0, dp(8));
 			root.addView(nowPlayingCard(ctx, false), lp);
 		}
 		root.addView(grid(ctx, 3), h(1));
 		return root;
 	}
 
-	/** Tarih, saat, hız ve GPS. */
-	private View header(Context ctx, int dateSp, int clockSp) {
-		LinearLayout l = col(ctx);
-		TextClock date = new TextClock(ctx);
-		date.setFormat24Hour("EEEE, d MMMM");
-		date.setFormat12Hour("EEEE, d MMMM");
-		date.setTextSize(dateSp);
-		date.setTextColor(0xB3FFFFFF);
+	/** Büyük saat, yanında hız ve GPS. */
+	private View header(Context ctx, int clockSp) {
+		LinearLayout l = row(ctx);
+		l.setGravity(Gravity.BOTTOM);
 		TextClock clock = new TextClock(ctx);
 		clock.setFormat24Hour("HH:mm");
 		clock.setFormat12Hour("HH:mm");
 		clock.setTextSize(clockSp);
-		clock.setTypeface(Typeface.create("sans-serif-thin", Typeface.NORMAL));
-		clock.setTextColor(0xFFFFFFFF);
+		clock.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+		clock.setLetterSpacing(-0.03f);
+		clock.setTextColor(0xFFF2F2F3);
 		clock.setIncludeFontPadding(false);
+		l.addView(clock);
 
-		LinearLayout pill = row(ctx);
-		pill.setGravity(Gravity.CENTER_VERTICAL);
-		pill.setPadding(dp(14), dp(6), dp(14), dp(6));
-		pill.setBackground(glass(22));
+		LinearLayout sp = col(ctx);
+		sp.setPadding(dp(14), 0, 0, dp(8));
+		LinearLayout srow = row(ctx);
+		srow.setGravity(Gravity.BOTTOM);
 		speed = new TextView(ctx);
 		speed.setText("0");
-		speed.setTextSize(clockSp > 70 ? 22 : 18);
+		speed.setTextSize(24);
 		speed.setTypeface(Typeface.DEFAULT_BOLD);
-		speed.setTextColor(0xFFFFFFFF);
+		speed.setTextColor(AMBER);
+		speed.setIncludeFontPadding(false);
 		TextView unit = new TextView(ctx);
 		unit.setText(" km/s");
-		unit.setTextSize(13);
-		unit.setTextColor(GOLD);
+		unit.setTextSize(15);
+		unit.setTextColor(TEXT_DIM);
+		srow.addView(speed);
+		srow.addView(unit);
 		gps = new TextView(ctx);
 		gps.setTextSize(11);
-		gps.setPadding(dp(10), 0, 0, 0);
 		setGps("GPS", TEXT_DIM);
-		pill.addView(speed);
-		pill.addView(unit);
-		pill.addView(gps);
-
-		l.addView(date);
-		l.addView(clock);
-		var plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-				ViewGroup.LayoutParams.WRAP_CONTENT);
-		plp.setMargins(0, dp(8), 0, 0);
-		l.addView(pill, plp);
+		sp.addView(srow);
+		sp.addView(gps);
+		l.addView(sp);
 		return l;
 	}
 
-	/** Düzenle (kalem) ve Çıkış düğmeleri. */
-	private View topButtons(Context ctx) {
+	/** Üst sıra: sol köşede Jarvis mikrofonu, tarih, düzenle ve çıkış. */
+	private View topBar(Context ctx) {
 		LinearLayout l = row(ctx);
-		l.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-		// Jarvis: altın mikrofon düğmesi, dokununca hemen dinlemeye başlar
+		l.setGravity(Gravity.CENTER_VERTICAL);
 		ImageView mic = new ImageView(ctx);
-		mic.setImageDrawable(new LineIcon(IC_MIC, 0xFF0B0B0C, dp(2)));
-		int mp = dp(12);
+		mic.setImageDrawable(new LineIcon(IC_MIC, 0xFF111214, dp(2)));
+		int mp = dp(11);
 		mic.setPadding(mp, mp, mp, mp);
 		GradientDrawable mg = new GradientDrawable();
 		mg.setShape(GradientDrawable.OVAL);
-		mg.setColor(GOLD);
+		mg.setColor(AMBER);
 		mic.setBackground(mg);
 		mic.setContentDescription("Jarvis");
+		mic.setClickable(true);
 		mic.setOnClickListener(v -> openAssistant(MainActivityDelegate.get(v.getContext())));
-		var mlp = new LinearLayout.LayoutParams(dp(48), dp(48));
-		mlp.setMargins(0, 0, dp(10), 0);
-		l.addView(mic, mlp);
-		View edit = roundIconButton(ctx, IC_EDIT, dp(40));
+		l.addView(mic, new LinearLayout.LayoutParams(dp(44), dp(44)));
+
+		TextClock date = new TextClock(ctx);
+		date.setFormat24Hour("EEEE, d MMMM");
+		date.setFormat12Hour("EEEE, d MMMM");
+		date.setTextSize(14);
+		date.setTextColor(TEXT_DIM);
+		date.setPadding(dp(12), 0, dp(8), 0);
+		date.setSingleLine(true);
+		l.addView(date, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+		View edit = roundIconButton(ctx, IC_EDIT, dp(44));
+		edit.setContentDescription("Düzenle");
 		edit.setOnClickListener(v -> HomeEditor.show(MainActivityDelegate.get(v.getContext()), this));
-		View exit = roundIconButton(ctx, IC_POWER, dp(40));
+		View exit = roundIconButton(ctx, IC_POWER, dp(44));
+		exit.setContentDescription("Çıkış");
 		exit.setOnClickListener(v -> Dock.exit(MainActivityDelegate.get(v.getContext())));
-		var lp = new LinearLayout.LayoutParams(dp(40), dp(40));
-		l.addView(edit, lp);
-		var lp2 = new LinearLayout.LayoutParams(dp(40), dp(40));
+		l.addView(edit, new LinearLayout.LayoutParams(dp(44), dp(44)));
+		var lp2 = new LinearLayout.LayoutParams(dp(44), dp(44));
 		lp2.setMargins(dp(10), 0, 0, 0);
 		l.addView(exit, lp2);
-		l.setPadding(0, 0, 0, dp(10));
 		return l;
 	}
 
-	/** Şimdi çalıyor kartı: kapak, ad, durum ve önceki / oynat-duraklat / sonraki. */
+	/** Şimdi çalıyor kartı: üstte simge + ad + durum, altta önceki / oynat-duraklat / sonraki. */
 	private View nowPlayingCard(Context ctx, boolean land) {
-		LinearLayout card = row(ctx);
-		card.setGravity(Gravity.CENTER_VERTICAL);
-		card.setPadding(dp(12), dp(12), dp(14), dp(12));
-		card.setBackground(glass(24));
+		LinearLayout card = col(ctx);
+		card.setPadding(dp(16), dp(14), dp(16), dp(10));
+		card.setBackground(glass(22));
 
+		LinearLayout top = row(ctx);
+		top.setGravity(Gravity.CENTER_VERTICAL);
 		ImageView art = new ImageView(ctx);
-		art.setImageDrawable(new LineIcon(IC_RADIO, 0xFFFFFFFF, dp(2)));
-		int ap = dp(land ? 26 : 22);
+		art.setImageDrawable(new LineIcon(IC_RADIO, AMBER, dp(2)));
+		int ap = dp(13);
 		art.setPadding(ap, ap, ap, ap);
-		GradientDrawable ag = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-				new int[]{0xFFFFE259, 0xFFFF4E8A});
-		ag.setCornerRadius(dp(20));
+		GradientDrawable ag = new GradientDrawable();
+		ag.setCornerRadius(dp(14));
+		ag.setColor(0xFF26272C);
 		art.setBackground(ag);
-		int as = dp(land ? 120 : 90);
-		card.addView(art, new LinearLayout.LayoutParams(as, as));
+		top.addView(art, new LinearLayout.LayoutParams(dp(52), dp(52)));
 
 		LinearLayout texts = col(ctx);
-		texts.setPadding(dp(14), 0, 0, 0);
-		TextView label = new TextView(ctx);
-		label.setText("ŞİMDİ ÇALIYOR");
-		label.setTextSize(10);
-		label.setLetterSpacing(0.08f);
-		label.setTypeface(Typeface.DEFAULT_BOLD);
-		label.setTextColor(GOLD);
+		texts.setPadding(dp(12), 0, 0, 0);
 		npTitle = new TextView(ctx);
-		npTitle.setTextSize(land ? 20 : 17);
+		npTitle.setTextSize(land ? 18 : 16);
 		npTitle.setTypeface(Typeface.DEFAULT_BOLD);
-		npTitle.setTextColor(0xFFFFFFFF);
+		npTitle.setTextColor(0xFFF2F2F3);
 		npTitle.setSingleLine(true);
 		npTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
 		npSub = new TextView(ctx);
-		npSub.setTextSize(12);
-		npSub.setTextColor(0xB3FFFFFF);
+		npSub.setTextSize(13);
+		npSub.setTextColor(TEXT_DIM);
 		npSub.setSingleLine(true);
-		texts.addView(label);
 		texts.addView(npTitle);
 		texts.addView(npSub);
+		top.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		card.addView(top);
 
 		LinearLayout ctrls = row(ctx);
-		ctrls.setGravity(Gravity.CENTER_VERTICAL);
-		ImageView prev = plainIcon(ctx, IC_PREV, 0xFFFFFFFF, 40);
-		npPlayIcon = new LineIcon(IC_PLAY2, 0xFF111111, dp(2));
+		ctrls.setGravity(Gravity.CENTER);
+		ImageView prev = plainIcon(ctx, IC_PREV, 0xFFC9CACE, 44);
+		npPlayIcon = new LineIcon(IC_PLAY2, 0xFF111214, dp(2));
 		npPlay = new ImageView(ctx);
 		npPlay.setImageDrawable(npPlayIcon);
-		npPlay.setPadding(dp(12), dp(12), dp(12), dp(12));
+		npPlay.setPadding(dp(18), dp(11), dp(18), dp(11));
 		GradientDrawable pg = new GradientDrawable();
-		pg.setShape(GradientDrawable.OVAL);
-		pg.setColor(GOLD);
+		pg.setCornerRadius(dp(22));
+		pg.setColor(AMBER);
 		npPlay.setBackground(pg);
-		ImageView next = plainIcon(ctx, IC_NEXT, 0xFFFFFFFF, 40);
-		ctrls.addView(prev, new LinearLayout.LayoutParams(dp(40), dp(40)));
-		var pl = new LinearLayout.LayoutParams(dp(46), dp(46));
-		pl.setMargins(dp(10), 0, dp(10), 0);
+		ImageView next = plainIcon(ctx, IC_NEXT, 0xFFC9CACE, 44);
+		ctrls.addView(prev, new LinearLayout.LayoutParams(dp(44), dp(44)));
+		var pl = new LinearLayout.LayoutParams(dp(60), dp(44));
+		pl.setMargins(dp(26), 0, dp(26), 0);
 		ctrls.addView(npPlay, pl);
-		ctrls.addView(next, new LinearLayout.LayoutParams(dp(40), dp(40)));
-		var clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-		clp.setMargins(0, dp(8), 0, 0);
-		texts.addView(ctrls, clp);
-		card.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		ctrls.addView(next, new LinearLayout.LayoutParams(dp(44), dp(44)));
+		var clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+		clp.setMargins(0, dp(10), 0, 0);
+		card.addView(ctrls, clp);
 
 		prev.setOnClickListener(v -> {
 			var cb = MainActivityDelegate.get(v.getContext()).getMediaSessionCallback();
@@ -417,7 +438,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		PlayableItem p = (cb == null) ? null : cb.getCurrentItem();
 		boolean playing = (cb != null) && cb.isPlaying();
 		String t = (p == null) ? "Çalan bir şey yok" : String.valueOf(p.getName());
-		String sub = (p == null) ? "Bir kanal, radyo ya da şarkı seçin"
+		String sub = (p == null) ? "Kanal ya da radyo seçin"
 				: (playing ? (p.isStream() ? "Canlı yayın" : "Çalıyor") : "Duraklatıldı");
 		if (!t.contentEquals(npTitle.getText())) npTitle.setText(t);
 		if (!sub.contentEquals(npSub.getText())) npSub.setText(sub);
@@ -459,18 +480,18 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		t.setBackground(glass(22));
 
 		ImageView icon = new ImageView(ctx);
-		icon.setImageDrawable(new LineIcon(CARD_ICONS[i], 0xFFFFFFFF, dp(2)));
-		int ip = dp(12);
+		icon.setImageDrawable(new LineIcon(CARD_ICONS[i], TILE_FG[i], dp(2)));
+		int ip = dp(13);
 		icon.setPadding(ip, ip, ip, ip);
-		GradientDrawable circ = new GradientDrawable(GradientDrawable.Orientation.TL_BR, COLORS[i]);
+		GradientDrawable circ = new GradientDrawable();
 		circ.setShape(GradientDrawable.OVAL);
+		circ.setColor(TILE_BG[i]);
 		icon.setBackground(circ);
-		icon.setElevation(dp(4));
-		t.addView(icon, new LinearLayout.LayoutParams(dp(52), dp(52)));
+		t.addView(icon, new LinearLayout.LayoutParams(dp(54), dp(54)));
 
 		TextView name = new TextView(ctx);
-		name.setText(NAMES[i]);
-		name.setTextColor(0xFFFFFFFF);
+		name.setText(i == 10 ? "YT Müzik" : NAMES[i]);
+		name.setTextColor(TEXT);
 		name.setTypeface(Typeface.DEFAULT_BOLD);
 		name.setGravity(Gravity.CENTER);
 		name.setMaxLines(1);
@@ -597,13 +618,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 	private View roundIconButton(Context ctx, int icon, int size) {
 		ImageView b = new ImageView(ctx);
-		b.setImageDrawable(new LineIcon(icon, GOLD, dp(2)));
-		int p = size / 4;
+		b.setImageDrawable(new LineIcon(icon, TEXT_DIM, dp(2)));
+		int p = size * 27 / 100;
 		b.setPadding(p, p, p, p);
 		GradientDrawable bg = new GradientDrawable();
 		bg.setShape(GradientDrawable.OVAL);
-		bg.setColor(0xFF1A1B20);
-		bg.setStroke(dp(1), 0x33D9B25E);
+		bg.setColor(CARD);
+		bg.setStroke(dp(1), CARD_STROKE);
 		b.setBackground(bg);
 		b.setClickable(true);
 		b.setFocusable(true);
@@ -745,6 +766,19 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	 * Telefonun geri tuşu. MainActivityDelegate.onBackPressed() buradan geçer.
 	 * true dönerse işlem tamam; false dönerse Fermata'nın kendi geri işlemi çalışır.
 	 */
+	/** YouTube ve YouTube Müzik / Haritalar gibi web ekranları. */
+	static boolean isYoutube(ActivityFragment f) {
+		if (f == null) return false;
+		String n = f.getClass().getSimpleName();
+		return n.contains("Youtube") || n.contains("YouTube");
+	}
+
+	static boolean isWeb(ActivityFragment f) {
+		if (f == null) return false;
+		String n = f.getClass().getSimpleName();
+		return isYoutube(f) || n.contains("WebBrowser") || n.contains("Web");
+	}
+
 	public static boolean seyirBack(MainActivityDelegate a) {
 		if (a.getActiveMenu() != null) return false;
 		if (HomeEditor.hide(a)) return true;
@@ -753,6 +787,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		if (f == null) return false;
 		if (f instanceof HomeFragment) {
 			Dock.exit(a);
+			return true;
+		}
+		if (isYoutube(f)) {
+			// YouTube'da geri tuşu sayfa sayfa geri gitmesin: doğrudan Seyir ana sayfasına dön
+			Dock.home(a);
 			return true;
 		}
 		if (a.isVideoMode()) {
@@ -947,6 +986,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			fl.addView(videoBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 					ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
 
+			// YouTube / web ekranında video tam ekranken bile her zaman görünen küçük "Ana sayfa" düğmesi
+			View webHome = circle(ctx, d, IC_HOME, 46, 0xFFFFFFFF, 0xCC17181C, 0xFF3A3B42, 1, v -> home(a));
+			webHome.setContentDescription("Ana sayfa");
+			webHome.setElevation(18 * d);
+			webHome.setVisibility(View.GONE);
+			var whlp = new FrameLayout.LayoutParams((int) (46 * d), (int) (46 * d), Gravity.TOP | Gravity.START);
+			whlp.setMargins((int) (10 * d), (int) (10 * d), 0, 0);
+			fl.addView(webHome, whlp);
+
 			ViewTreeObserver.OnGlobalLayoutListener l = () -> {
 				ActivityFragment f = a.getActiveFragment();
 				boolean home0 = f instanceof HomeFragment;
@@ -1030,6 +1078,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					String vt = ((cur == null) || (cur.getName() == null)) ? "" : cur.getName();
 					if (!vt.contentEquals(vtitle.getText())) vtitle.setText(vt);
 				}
+
+				// Video tam ekranken alt çubuk gizli: YouTube / web'de köşedeki ana sayfa düğmesi kalsın
+				setVis(webHome, isWeb(f) && !show && !vbShow);
 
 				if (!show) return;
 				CharSequence t = f.getTitle();
@@ -1220,6 +1271,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			ToolBarView tb = a.getToolBar();
 			if (tb != null && tb.onBackPressed()) return;
 			ActivityFragment f = a.getActiveFragment();
+			if (isYoutube(f)) {
+				home(a);
+				return;
+			}
 			if (f != null && f.onBackPressed()) return;
 			home(a);
 		}
