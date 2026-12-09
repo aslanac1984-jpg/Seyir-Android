@@ -411,8 +411,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			v.postDelayed(this::updateNowPlaying, 400);
 		});
 		npPlay.setOnClickListener(v -> {
-			var cb = MainActivityDelegate.get(v.getContext()).getMediaSessionCallback();
+			var a0 = MainActivityDelegate.get(v.getContext());
+			var cb = a0.getMediaSessionCallback();
 			if (cb == null) return;
+			// YouTube: oynatma isteğini doğrudan sayfadaki videoya da ilet; yalnız Fermata'ya
+			// söyleyince küçük ekrandaki video kıpırdamıyordu
+			if (isYoutubePlaying(a0)) ytPlayPause(a0, !cb.isPlaying());
 			if (cb.isPlaying()) cb.onPause();
 			else if (cb.getCurrentItem() != null) cb.onPlay();
 			else Toast.makeText(v.getContext(), "Önce bir kanal, radyo ya da şarkı seçin",
@@ -469,15 +473,75 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		PlayableItem p = (cb == null) ? null : cb.getCurrentItem();
 		boolean playing = (cb != null) && cb.isPlaying();
 		String t = (p == null) ? "Çalan bir şey yok" : String.valueOf(p.getName());
+		boolean yt = isYoutubePlaying(a);
+		if (yt && t.startsWith("http")) {
+			// YouTube öğesinin adı adres oluyor: sayfanın başlığını göster
+			View w = findYoutubeWeb(a);
+			String wt = (w instanceof android.webkit.WebView wv) ? wv.getTitle() : null;
+			if (wt != null) wt = wt.replaceFirst("\\s*-\\s*YouTube\\s*$", "").trim();
+			t = ((wt == null) || wt.isEmpty() || wt.startsWith("http")) ? "YouTube" : wt;
+		}
 		String sub = (p == null) ? "Kanal ya da radyo seçin"
 				: (playing ? (p.isStream() ? "Canlı yayın" : "Çalıyor") : "Duraklatıldı");
 		if (!t.contentEquals(npTitle.getText())) npTitle.setText(t);
 		if (!sub.contentEquals(npSub.getText())) npSub.setText(sub);
 		if (npPlayIcon != null) npPlayIcon.setType(playing ? IC_PAUSE : IC_PLAY2);
-		boolean yt = isYoutubePlaying(a);
 		boolean visible = !isHidden();
 		updateMiniYoutube(a, yt && visible);
-		updateMiniVideo(a, visible && !yt && (p != null) && p.isVideo());
+		// Radyo da küçük ekranda: görüntüsü yoksa siyah yerine radyo animasyonu
+		updateMiniVideo(a, visible && !yt && (p != null) && (p.isVideo() || p.isStream()));
+		updateMiniRadio(a, p);
+	}
+
+	private PlayableItem miniItem;
+	private long miniStart;
+
+	/** Küçük ekranda radyo çalıyorsa (görüntü yok) animasyon göster. */
+	private void updateMiniRadio(MainActivityDelegate a, PlayableItem p) {
+		if (videoSlot == null) return;
+		View ov = videoSlot.findViewWithTag(RadioVisual.TAG);
+		boolean radio = false;
+		if ((miniVideo != null) && (p != null)) {
+			long now = SystemClock.uptimeMillis();
+			if (p != miniItem) {
+				miniItem = p;
+				miniStart = now;
+			}
+			MediaEngine eng = null;
+			try {
+				eng = a.getMediaSessionCallback().getEngine();
+			} catch (Exception ignore) {
+			}
+			boolean noPic = (eng == null) || (eng.getVideoWidth() <= 0) || (eng.getVideoHeight() <= 0);
+			boolean tv = p.getClass().getName().contains(".addon.tv.");
+			radio = !tv && (!p.isVideo() || (noPic && (now - miniStart > 2500)));
+		}
+		if (radio && (ov == null)) {
+			ov = new RadioVisual(videoSlot.getContext());
+			int idx = videoSlot.indexOfChild(miniVideo) + 1;
+			videoSlot.addView(ov, idx, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.MATCH_PARENT));
+		}
+		if (ov instanceof RadioVisual rv) {
+			rv.setStation((p == null) ? "" : String.valueOf(p.getName()));
+			int vis = radio ? View.VISIBLE : View.GONE;
+			if (rv.getVisibility() != vis) rv.setVisibility(vis);
+		}
+	}
+
+	/** YouTube sayfasındaki videoyu doğrudan oynat / duraklat. */
+	private static void ytPlayPause(MainActivityDelegate a, boolean play) {
+		View w = findYoutubeWeb(a);
+		if (!(w instanceof android.webkit.WebView wv)) return;
+		try {
+			wv.onResume();
+			wv.resumeTimers();
+		} catch (Exception ignore) {
+		}
+		wv.evaluateJavascript(play
+				? "(function(){var v=document.querySelector('video');if(!v)return;v.muted=false;" +
+				"var r=v.play();if(r&&r.catch)r.catch(function(){});})()"
+				: "(function(){var v=document.querySelector('video');if(v)v.pause();})()", null);
 	}
 
 	// ---- YouTube'u da küçük ekranda göster: YouTube sayfası (WebView) geçici olarak buraya taşınır
@@ -1779,18 +1843,6 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				int reserve = show ? barH : 0;
 				View cp = a.getControlPanel();
 				if (cp != null) styleControlPanel(cp, d);
-				// Ana sayfada Fermata'nın eski alt oynatıcı çubuğu hiç görünmesin:
-				// yerini ana sayfadaki "şimdi çalıyor" kartı tutuyor
-				if (cp != null) {
-					ViewGroup.LayoutParams cph = cp.getLayoutParams();
-					int wantH = home0 ? 1 : ViewGroup.LayoutParams.WRAP_CONTENT;
-					if ((cph != null) && (cph.height != wantH)) {
-						cph.height = wantH;
-						cp.setLayoutParams(cph);
-					}
-					float wantA = home0 ? 0f : 1f;
-					if (cp.getAlpha() != wantA) cp.setAlpha(wantA);
-				}
 				int side = (int) (10 * d);
 				int cpBottom = show ? reserve : (home0 ? 0 : side);
 				if (cp != null && cp.getLayoutParams() instanceof
@@ -1837,9 +1889,20 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				setVis(pbar, vbShow);
 				boolean ytCur = isYoutubePlaying(a);
 				if (cpv != null) {
-					// YouTube çalarken Fermata'nın alt oynatıcı çubuğu hiçbir ekranda görünmesin
-					float ty = (vbShow || ytCur) ? cpv.getHeight() * 3f + 400 : 0f;
+					// Fermata'nın eski alt oynatıcı çubuğu ana sayfada, web / YouTube / YT Müzik
+					// sayfalarında ve YouTube çalarken görünmesin. Ekrandan kaydırmak yetmiyordu:
+					// yeri boş kalıp sayfanın altında siyah bir bant bırakıyordu, boyunu da sıfırla.
+					boolean hideCp = home0 || vbShow || ytCur || web;
+					float ty = hideCp ? cpv.getHeight() * 3f + 400 : 0f;
 					if (cpv.getTranslationY() != ty) cpv.setTranslationY(ty);
+					ViewGroup.LayoutParams cph = cpv.getLayoutParams();
+					int wantH = hideCp ? 1 : ViewGroup.LayoutParams.WRAP_CONTENT;
+					if ((cph != null) && (cph.height != wantH)) {
+						cph.height = wantH;
+						cpv.setLayoutParams(cph);
+					}
+					float wantA = hideCp ? 0f : 1f;
+					if (cpv.getAlpha() != wantA) cpv.setAlpha(wantA);
 				}
 				if (vbShow) {
 					var cbp = a.getMediaSessionCallback();
