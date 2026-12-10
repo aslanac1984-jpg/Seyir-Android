@@ -224,7 +224,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				ViewGroup.LayoutParams.WRAP_CONTENT));
 		var hlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 		hlp.setMargins(0, dp(12), 0, 0);
-		headerView = header(ctx, 84);
+		headerView = header(ctx, 84, true);
 		left.addView(headerView, hlp);
 		videoSlot = new FrameLayout(ctx);
 		slotKeepsSpace = true;
@@ -254,7 +254,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		root.addView(topBar(ctx));
 		var hlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 		hlp.setMargins(dp(2), dp(14), 0, 0);
-		root.addView(header(ctx, 70), hlp);
+		root.addView(header(ctx, 70, false), hlp);
 		videoSlot = new FrameLayout(ctx);
 		slotKeepsSpace = false;
 		videoSlot.setVisibility(View.GONE);
@@ -274,7 +274,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	}
 
 	/** Büyük saat, yanında hız ve GPS. */
-	private View header(Context ctx, int clockSp) {
+	private View header(Context ctx, int clockSp, boolean infoBelow) {
 		LinearLayout l = row(ctx);
 		l.setGravity(Gravity.BOTTOM);
 		TextClock clock = new TextClock(ctx);
@@ -311,22 +311,38 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		l.addView(sp);
 
 		// Hava durumu, pusula / rakım, bugünkü yolculuk
-		LinearLayout info = col(ctx);
-		info.setPadding(dp(18), 0, 0, dp(8));
+		// Dikeyde saatin yanında alt alta; yatayda yer dar, saatin altında tek satır
+		LinearLayout info = infoBelow ? row(ctx) : col(ctx);
+		if (infoBelow) info.setGravity(Gravity.CENTER_VERTICAL);
+		else info.setPadding(dp(18), 0, 0, dp(8));
 		TextView[] it = new TextView[3];
 		for (int i = 0; i < 3; i++) {
 			TextView t = new TextView(ctx);
-			t.setTextSize(i == 0 ? 15 : 12);
+			t.setTextSize(i == 0 ? 15 : (infoBelow ? 13 : 12));
 			t.setTextColor(i == 0 ? 0xFFE6E6E8 : TEXT_DIM);
 			if (i == 0) t.setTypeface(Typeface.DEFAULT_BOLD);
 			t.setSingleLine(true);
 			t.setEllipsize(android.text.TextUtils.TruncateAt.END);
-			info.addView(t);
+			if (infoBelow) {
+				t.setPadding(0, 0, dp(14), 0);
+				info.addView(t, (i == 2) ? new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+						: new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+			} else {
+				info.addView(t);
+			}
 			it[i] = t;
 		}
-		l.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 		Extra.bindInfo(it[0], it[1], it[2]);
-		return l;
+		if (!infoBelow) {
+			l.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+			return l;
+		}
+		LinearLayout wrap = col(ctx);
+		wrap.addView(l);
+		var ilp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+		ilp.setMargins(dp(4), dp(6), 0, 0);
+		wrap.addView(info, ilp);
+		return wrap;
 	}
 
 	/** Son açılan 3 kanal / radyo: tek dokunuşla açılır. Hiç yoksa boş ve gizli. */
@@ -1567,9 +1583,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		wv.animate().cancel();
 		wv.setAlpha(0f);
 		Runnable[] r = new Runnable[1];
+		boolean[] loading = {false};
 		r[0] = () -> {
 			long el = SystemClock.uptimeMillis() - t0;
-			boolean ready = (el >= 150) && key.equals(siteKey(wv.getUrl())) && (wv.getProgress() >= 55);
+			int pr = wv.getProgress();
+			if (pr < 100) loading[0] = true;
+			// Eski sayfanın %100'ü yeni sayfa sanılmasın: önce yüklemenin başladığını gör
+			boolean ready = (el >= 150) && key.equals(siteKey(wv.getUrl()))
+					&& ((loading[0] && (pr >= 70)) || ((el >= 1500) && (pr >= 100)));
 			if (ready || (el >= 3000)) wv.animate().alpha(1f).setDuration(120).start();
 			else wv.postDelayed(r[0], 50);
 		};
@@ -2355,11 +2376,6 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						bar.setLayoutParams(flp);
 					}
 					liftH[0] = lift;
-					var wb2 = (FrameLayout.LayoutParams) webBackHome.getLayoutParams();
-					if (wb2.bottomMargin != lift + webBackBottom + (int) (60 * d)) {
-						wb2.bottomMargin = lift + webBackBottom + (int) (60 * d);
-						webBackHome.setLayoutParams(wb2);
-					}
 					// Oynatıcı kartı alt çubuğun hemen üstünde, ekran genişliğine sığsın
 					var llp = (FrameLayout.LayoutParams) lbar.getLayoutParams();
 					int lbm = lift + barH + (int) (4 * d);
@@ -2424,11 +2440,32 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				webFs[0] = isWeb(f) && !show && !vbShow;
 				setVis(webBack, (show && isWeb(f))
 						|| (webFs[0] && System.currentTimeMillis() < fsShowUntil[0]));
-				int wbWant = liftH[0] + (webFs[0] ? (int) (16 * d) : webBackBottom);
+				// Yatay ekranda web sayfası soldan 64 dp kayar: düğmeler bu boş şeritte durur,
+				// YT Müzik / Haritalar'ın sol menüsünü kapatmaz.
+				boolean land = fl.getWidth() > fl.getHeight();
+				boolean strip = (show && isWeb(f)) && land;
+				int stripW = strip ? (int) (64 * d) : 0;
+				if (body != null && body.getLayoutParams() instanceof
+						androidx.constraintlayout.widget.ConstraintLayout.LayoutParams slp
+						&& (slp.leftMargin != stripW)) {
+					slp.leftMargin = stripW;
+					slp.setMarginStart(stripW);
+					body.setLayoutParams(slp);
+				}
+				int wbWant = liftH[0] + ((webFs[0] || strip) ? (int) (16 * d) : webBackBottom);
+				int wbLeft = strip ? (int) (7 * d) : (int) (12 * d);
 				var wb1 = (FrameLayout.LayoutParams) webBack.getLayoutParams();
-				if (wb1.bottomMargin != wbWant) {
+				if ((wb1.bottomMargin != wbWant) || (wb1.leftMargin != wbLeft)) {
 					wb1.bottomMargin = wbWant;
+					wb1.leftMargin = wbLeft;
 					webBack.setLayoutParams(wb1);
+				}
+				var wb3 = (FrameLayout.LayoutParams) webBackHome.getLayoutParams();
+				int whWant = wbWant + (int) (64 * d);
+				if ((wb3.bottomMargin != whWant) || (wb3.leftMargin != wbLeft)) {
+					wb3.bottomMargin = whWant;
+					wb3.leftMargin = wbLeft;
+					webBackHome.setLayoutParams(wb3);
 				}
 				setVis(ytSplit, isYoutube(f) && !show && !vbShow);
 				setVis(splitBtn, isYoutube(f) || (video && !home0 && !isWeb(f)));
