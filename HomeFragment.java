@@ -3385,7 +3385,18 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					return;
 				}
 				act = a;
-				if (running) return;
+				if (running) {
+					// YouTube / web videosu çalarken dinleme sürmesin: mikrofon her açıldığında Android sesi
+					// kısa süre YouTube'dan alıyor, video "dur-devam" diye takılıyordu
+					if (webMediaPlaying() && (rec != null)) {
+						try {
+							rec.cancel();
+						} catch (Exception ignore) {
+						}
+						listen(2000);
+					}
+					return;
+				}
 				Context ctx = a.getContext();
 				if (androidx.core.content.ContextCompat.checkSelfPermission(ctx,
 						android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -3417,10 +3428,27 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				VOICE_H.postAtTime(Wake::startNow, WAKE_TOKEN, SystemClock.uptimeMillis() + delay);
 			}
 
+			/** YouTube, YouTube Müzik ya da web sayfasındaki bir video / müzik şu an çalıyor mu? */
+			static boolean webMediaPlaying() {
+				try {
+					var cb = act.getMediaSessionCallback();
+					if ((cb == null) || !cb.isPlaying()) return false;
+					Object eng = cb.getEngine();
+					return (eng != null) && eng.getClass().getName().contains(".addon.web.");
+				} catch (Exception ex) {
+					return false;
+				}
+			}
+
 			private static void startNow() {
 				if (!running || paused || (act == null)) return;
 				if (speaking) {
 					listen(800);
+					return;
+				}
+				if (webMediaPlaying()) {
+					// Video bitince / duraklayınca dinleme kendiliğinden yeniden başlar
+					listen(2000);
 					return;
 				}
 				try {
