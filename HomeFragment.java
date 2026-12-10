@@ -101,7 +101,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			IC_SETTINGS = 14, IC_GRID = 15, IC_ROWS = 16, IC_APPS = 17,
 			IC_MUSIC = 18, IC_YTMUSIC = 19, IC_MAP = 20,
 			IC_PREV = 21, IC_NEXT = 22, IC_PAUSE = 23, IC_PLAY2 = 24, IC_EDIT = 25, IC_UP = 26,
-			IC_DOWN = 27, IC_CHECK = 28, IC_SPLIT = 29;
+			IC_DOWN = 27, IC_CHECK = 28, IC_SPLIT = 29, IC_TIMER = 30, IC_REC = 31;
 	// Kart simgeleri (NAMES ile aynı sırada)
 	private static final int[] CARD_ICONS =
 			{IC_TV, IC_RADIO, IC_PLAY, IC_WEB, IC_STAR, IC_LIST, IC_MIC, IC_SETTINGS, IC_APPS, IC_MUSIC, IC_YTMUSIC, IC_MAP};
@@ -236,6 +236,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			left.addView(nowPlayingCard(ctx, true), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 					ViewGroup.LayoutParams.WRAP_CONTENT));
 		}
+		var rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+		rlp.setMargins(0, dp(10), 0, 0);
+		left.addView(recentRow(ctx), rlp);
 		root.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.38f));
 
 		LinearLayout right = col(ctx);
@@ -263,6 +266,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			lp.setMargins(0, dp(14), 0, dp(8));
 			root.addView(nowPlayingCard(ctx, false), lp);
 		}
+		var rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+		rlp.setMargins(0, dp(4), 0, dp(10));
+		root.addView(recentRow(ctx), rlp);
 		root.addView(grid(ctx, 3), h(1));
 		return root;
 	}
@@ -303,6 +309,64 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		sp.addView(srow);
 		sp.addView(gps);
 		l.addView(sp);
+
+		// Hava durumu, pusula / rakım, bugünkü yolculuk
+		LinearLayout info = col(ctx);
+		info.setPadding(dp(18), 0, 0, dp(8));
+		TextView[] it = new TextView[3];
+		for (int i = 0; i < 3; i++) {
+			TextView t = new TextView(ctx);
+			t.setTextSize(i == 0 ? 15 : 12);
+			t.setTextColor(i == 0 ? 0xFFE6E6E8 : TEXT_DIM);
+			if (i == 0) t.setTypeface(Typeface.DEFAULT_BOLD);
+			t.setSingleLine(true);
+			t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+			info.addView(t);
+			it[i] = t;
+		}
+		l.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		Extra.bindInfo(it[0], it[1], it[2]);
+		return l;
+	}
+
+	/** Son açılan 3 kanal / radyo: tek dokunuşla açılır. Hiç yoksa boş ve gizli. */
+	private View recentRow(Context ctx) {
+		LinearLayout l = row(ctx);
+		l.setGravity(Gravity.CENTER_VERTICAL);
+		var rec = Extra.recents(ctx);
+		if (rec.isEmpty()) {
+			l.setVisibility(View.GONE);
+			return l;
+		}
+		for (int i = 0; i < rec.size(); i++) {
+			String[] r = rec.get(i);
+			LinearLayout chip = row(ctx);
+			chip.setGravity(Gravity.CENTER_VERTICAL);
+			chip.setPadding(dp(12), 0, dp(12), 0);
+			GradientDrawable bg = new GradientDrawable();
+			bg.setCornerRadius(dp(14));
+			bg.setColor(0xFF17181C);
+			bg.setStroke(dp(1), 0xFF2C2D33);
+			chip.setBackground(bg);
+			ImageView ic = new ImageView(ctx);
+			ic.setImageDrawable(new LineIcon("tv".equals(r[0]) ? IC_TV : IC_RADIO, AMBER, dp(2)));
+			chip.addView(ic, new LinearLayout.LayoutParams(dp(20), dp(20)));
+			TextView t = new TextView(ctx);
+			t.setText(r[1]);
+			t.setTextSize(14);
+			t.setTextColor(0xFFE6E6E8);
+			t.setSingleLine(true);
+			t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+			t.setPadding(dp(8), 0, 0, 0);
+			chip.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+			chip.setClickable(true);
+			chip.setContentDescription("Son açılan: " + r[1]);
+			chip.setOnClickListener(v -> Extra.playRecent(MainActivityDelegate.get(v.getContext()), r));
+			var lp = new LinearLayout.LayoutParams(0, dp(46), 1f);
+			if (i > 0) lp.setMargins(dp(8), 0, 0, 0);
+			l.addView(chip, lp);
+		}
+		for (int i = rec.size(); i < 3; i++) l.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
 		return l;
 	}
 
@@ -332,6 +396,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		date.setSingleLine(true);
 		l.addView(date, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+		View timer = roundIconButton(ctx, IC_TIMER, dp(44));
+		timer.setContentDescription("Uyku zamanlayıcı");
+		timer.setOnClickListener(v -> Extra.sleepMenu(MainActivityDelegate.get(v.getContext())));
 		View edit = roundIconButton(ctx, IC_EDIT, dp(44));
 		edit.setContentDescription("Düzenle");
 		edit.setOnClickListener(v -> HomeEditor.show(MainActivityDelegate.get(v.getContext()), this));
@@ -339,6 +406,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		exit.setContentDescription("Çıkış");
 		exit.setOnClickListener(v -> Dock.exit(MainActivityDelegate.get(v.getContext())));
 		// Düzenle düğmesi ekranda yok: Ayarlar > Seyir > "Ana sayfayı düzenle" (ya da karta uzun bas)
+		var lp1 = new LinearLayout.LayoutParams(dp(44), dp(44));
+		lp1.setMargins(dp(10), 0, 0, 0);
+		l.addView(timer, lp1);
 		var lp2 = new LinearLayout.LayoutParams(dp(44), dp(44));
 		lp2.setMargins(dp(10), 0, 0, 0);
 		l.addView(exit, lp2);
@@ -650,6 +720,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	private static boolean seyirVoice(MainActivityDelegate a, String raw) {
 		String s = norm(raw);
 		if (s.isEmpty()) return false;
+		if (Extra.voice(a, s)) return true;
 
 		// --- Ana sayfa / ekran düzeni ---
 		if (has(s, "ana sayfa", "anasayfa", "ana ekran", "ana menu", "eve don", "geri don", "menuye don")) {
@@ -1662,12 +1733,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	@Override
 	public void onRequestPermissionsResult(int code, @NonNull String[] perms, @NonNull int[] res) {
 		super.onRequestPermissionsResult(code, perms, res);
-		if (code == 77 && res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED) startGps();
+		if (code == 77 && res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED) {
+			startGps();
+			Extra.startGps(requireContext());
+		}
 	}
 
 	@Override
 	public void onLocationChanged(@NonNull Location l) {
-		speed.setText(String.valueOf(Math.round(l.hasSpeed() ? l.getSpeed() * 3.6f : 0f)));
+		float kmh = l.hasSpeed() ? l.getSpeed() * 3.6f : 0f;
+		speed.setText(String.valueOf(Math.round(kmh)));
+		speed.setTextColor(Extra.overLimit(kmh) ? 0xFFFF5252 : AMBER);
 		setGps("GPS aktif", 0xFF3DDC84);
 	}
 
@@ -1697,6 +1773,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			ViewGroup content = a.findViewById(android.R.id.content);
 			if (!(content instanceof FrameLayout fl) || fl.findViewWithTag(TAG) != null) return;
 			Context ctx = fl.getContext();
+			Extra.start(a);
 			float d = ctx.getResources().getDisplayMetrics().density;
 			int pad = (int) (10 * d);
 			int pillH = (int) (60 * d);
@@ -1822,6 +1899,16 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			vsub.setShadowLayer(6 * d, 0, 0, 0xCC000000);
 			vtexts.addView(vsub);
 			videoBar.addView(vtexts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+			// Radyo kaydı: tam ekran radyoda
+			View vrec = circle(ctx, d, IC_REC, 50, 0xFFFF5252, 0xE61A1B1F, CARD_STROKE, 1, v -> {
+				Extra.toggleRecord(a);
+				v.postDelayed(() -> recStyle(v), 300);
+			});
+			vrec.setContentDescription("Radyoyu kaydet");
+			vrec.setVisibility(View.GONE);
+			var vrlp = new LinearLayout.LayoutParams((int) (50 * d), (int) (50 * d));
+			vrlp.setMargins(0, 0, (int) (10 * d), 0);
+			videoBar.addView(vrec, vrlp);
 			// Kanal listesi (Tasarım C: liste üst çubukta)
 			View vlist = circle(ctx, d, IC_LIST, 50, 0xFFE6E6E8, 0xE61A1B1F, CARD_STROKE, 1, v -> {
 				// Yayın sürerken kanal / radyo listesini aç; listeden seçilen kanal tam ekran oynar
@@ -2105,6 +2192,16 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			lplp.setMargins((int) (6 * d), 0, (int) (6 * d), 0);
 			lrow.addView(lPlay, lplp);
 			lrow.addView(lNext, new LinearLayout.LayoutParams((int) (52 * d), (int) (52 * d)));
+			// Radyo kaydı (yalnız radyoda görünür; kayıtta kırmızı)
+			View lRec = circle(ctx, d, IC_REC, 46, 0xFFFF5252, 0xFF1F2025, 0xFF34353B, 1, v -> {
+				Extra.toggleRecord(a);
+				v.postDelayed(() -> recStyle(v), 300);
+			});
+			lRec.setContentDescription("Radyoyu kaydet");
+			lRec.setVisibility(View.GONE);
+			var lrlp = new LinearLayout.LayoutParams((int) (46 * d), (int) (46 * d));
+			lrlp.setMargins((int) (6 * d), 0, 0, 0);
+			lrow.addView(lRec, lrlp);
 			var lblp = new FrameLayout.LayoutParams((int) (720 * d), ViewGroup.LayoutParams.WRAP_CONTENT,
 					Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
 			fl.addView(lbar, lblp);
@@ -2116,6 +2213,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if ((lCb == null) || (lCur == null)) return;
 				String lNm = (lCur.getName() == null) ? "" : lCur.getName().replaceFirst("^\\d+\\.\\s*", "");
 				if (!lNm.contentEquals(ltitle.getText())) ltitle.setText(lNm);
+				setVis(lRec, Extra.canRecord(lCur) || Extra.recOn);
+				recStyle(lRec);
 				boolean lPlaying = lCb.isPlaying();
 				lplayIc.setType(lPlaying ? IC_PAUSE : IC_PLAY2);
 				boolean lTvItem = lCur.getClass().getName().contains(".addon.tv.");
@@ -2170,6 +2269,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				ActivityFragment f = a.getActiveFragment();
 				boolean home0 = f instanceof HomeFragment;
 				boolean video = a.isVideoMode();
+				Extra.track(a);
 				// Bölünmüş görünüm: bir yanda oynatıcı, öbür yanda kanal / müzik listesi
 				BodyLayout bl = a.getBody();
 				boolean split = video && (bl != null) && bl.isBothMode();
@@ -2285,6 +2385,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				setVis(scrim, vbShow);
 				setVis(pMenu, vbShow);
 				setVis(tvBack, vbShow);
+				Extra.tvFull = full && !web && !home0;
+				setVis(vrec, vbShow && (Extra.canRecord(a.getCurrentPlayable()) || Extra.recOn));
+				if (vbShow) recStyle(vrec);
 				boolean ytCur = isYoutubePlaying(a);
 				if (cpv != null) {
 					// Fermata'nın eski alt oynatıcı çubuğu ana sayfada, web / YouTube / YT Müzik
@@ -2657,6 +2760,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 		}
 
+		/** Kayıt düğmesi: kayıt sürerken içi kırmızı. */
+		private static void recStyle(View v) {
+			if ((v == null) || !(v.getBackground() instanceof GradientDrawable g)) return;
+			Object want = Extra.recOn;
+			if (want.equals(v.getTag())) return;
+			v.setTag(want);
+			g.setColor(Extra.recOn ? 0xFFC0392B : 0xE61A1B1F);
+			if (v instanceof ImageView iv) iv.setImageDrawable(new LineIcon(IC_REC,
+					Extra.recOn ? 0xFFFFFFFF : 0xFFFF5252, (int) (2 * v.getResources().getDisplayMetrics().density)));
+		}
+
 		private static void setVis(View v, boolean visible) {
 			int vis = visible ? View.VISIBLE : View.GONE;
 			if (v.getVisibility() != vis) v.setVisibility(vis);
@@ -2832,7 +2946,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		var store = a.getPrefs();
 		var seyir = set.subSet(o -> {
 			o.ctitle = "Seyir";
-			o.csubtitle = "Sesli asistan, karşılama, Hey Seyir, Gemini, ana sayfa";
+			o.csubtitle = "Sürüş, sesli asistan, karşılama, Hey Seyir, Gemini, ana sayfa";
 		});
 
 		var ai = seyir.subSet(o -> o.ctitle = "Sesli asistan ve Gemini");
@@ -2888,6 +3002,62 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			o.ctitle = "Uyandırma sözü";
 			o.csubtitle = "Varsayılan: hey seyir";
 			o.trim = true;
+		});
+
+		var drive = seyir.subSet(o -> o.ctitle = "Sürüş");
+		drive.addIntPref(o -> {
+			o.store = store;
+			o.pref = Extra.SPEED_LIMIT;
+			o.ctitle = "Hız sınırı (km/s)";
+			o.csubtitle = "Bu hız aşılınca hız kırmızı olur ve sesli uyarı verilir. 0 = kapalı";
+			o.seekMin = 0;
+			o.seekMax = 200;
+			o.ems = 3;
+		});
+		drive.addBooleanPref(o -> {
+			o.store = store;
+			o.pref = Extra.SPEED_WARN;
+			o.ctitle = "Sesli hız uyarısı";
+		});
+		drive.addBooleanPref(o -> {
+			o.store = store;
+			o.pref = Extra.SPEED_VOL;
+			o.ctitle = "Hızlandıkça sesi aç";
+			o.csubtitle = "Her 40 km/s'de ses bir kademe açılır, yavaşlayınca geri iner";
+		});
+		drive.addBooleanPref(o -> {
+			o.store = store;
+			o.pref = Extra.NIGHT;
+			o.ctitle = "Gece modu";
+			o.csubtitle = "19:00 ile 07:00 arası ekran kısılır";
+		});
+		drive.addIntPref(o -> {
+			o.store = store;
+			o.pref = Extra.NIGHT_BRIGHT;
+			o.ctitle = "Gece parlaklığı (%)";
+			o.seekMin = 5;
+			o.seekMax = 100;
+			o.ems = 3;
+		});
+		drive.addBooleanPref(o -> {
+			o.store = store;
+			o.pref = Extra.SWIPE;
+			o.ctitle = "Kaydırarak kanal değiştir";
+			o.csubtitle = "Tam ekran TV / radyoda sola kaydır: sonraki, sağa kaydır: önceki";
+		});
+		drive.addStringPref(o -> {
+			o.store = store;
+			o.pref = Extra.HOME_ADDR;
+			o.ctitle = "Ev adresi";
+			o.csubtitle = "\"Eve git\" deyince buraya yol tarifi açılır";
+			o.maxLines = 2;
+		});
+		drive.addStringPref(o -> {
+			o.store = store;
+			o.pref = Extra.WORK_ADDR;
+			o.ctitle = "İş adresi";
+			o.csubtitle = "\"İşe git\" deyince buraya yol tarifi açılır";
+			o.maxLines = 2;
 		});
 
 		var home = seyir.subSet(o -> o.ctitle = "Ana sayfa");
@@ -3943,6 +4113,733 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	}
 
 	// Basit çizgi ikonlar (resim dosyası gerektirmez)
+	// =====================================================================================
+	// Seyir sürüş ekleri: hız uyarısı, gece modu, hıza göre ses, kaydırarak kanal değiştirme,
+	// son açılanlar, uyku zamanlayıcı, radyo kaydı, hava durumu, pusula / rakım, yolculuk bilgisi.
+	// =====================================================================================
+	static final class Extra {
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.IntSupplier> SPEED_LIMIT =
+				me.aap.utils.pref.PreferenceStore.Pref.i("SEYIR_SPEED_LIMIT", 120);
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> SPEED_WARN =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_SPEED_WARN", true);
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> SPEED_VOL =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_SPEED_VOL", true);
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> NIGHT =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_NIGHT", true);
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.IntSupplier> NIGHT_BRIGHT =
+				me.aap.utils.pref.PreferenceStore.Pref.i("SEYIR_NIGHT_BRIGHT", 25);
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> SWIPE =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_SWIPE", true);
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.Supplier<String>> HOME_ADDR =
+				me.aap.utils.pref.PreferenceStore.Pref.s("SEYIR_HOME_ADDR", "");
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.Supplier<String>> WORK_ADDR =
+				me.aap.utils.pref.PreferenceStore.Pref.s("SEYIR_WORK_ADDR", "");
+
+		static MainActivityDelegate act;
+		static volatile boolean tvFull;
+		static float speedKmh;
+		static float altitude = Float.NaN;
+		static float bearing = Float.NaN;
+		static double lat = Double.NaN, lon = Double.NaN;
+		private static Location last;
+		static float tripKm;
+		static long tripMovingMs;
+		private static String tripDay;
+		private static long tripSavedAt;
+		static String weather = "";
+		static String weatherSpeech = "";
+		private static long weatherAt;
+		private static boolean weatherLoading;
+		private static boolean gpsOn;
+		private static boolean ticking;
+		private static long lastWarn;
+		private static int volBase = -1, volStep, volSet = -1;
+		private static java.lang.ref.WeakReference<TextView[]> infoViews;
+
+		static void start(MainActivityDelegate a) {
+			act = a;
+			try {
+				loadTrip(a.getContext());
+				startGps(a.getContext());
+				installSwipe(a);
+				if (!ticking) {
+					ticking = true;
+					VOICE_H.post(Extra::tick);
+				}
+			} catch (Throwable ex) {
+				me.aap.utils.log.Log.e(ex, "Seyir extra");
+			}
+		}
+
+		private static void tick() {
+			try {
+				applyNight();
+				if (act != null) startGps(act.getContext());
+				refreshWeather(null);
+				updateUi();
+			} catch (Throwable ignore) {
+			}
+			VOICE_H.postDelayed(Extra::tick, 60000);
+		}
+
+		private static me.aap.utils.pref.PreferenceStore prefs() {
+			MainActivityDelegate a = act;
+			return (a == null) ? null : a.getPrefs();
+		}
+
+		private static boolean bool(me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> p) {
+			var s = prefs();
+			return (s != null) && s.getBooleanPref(p);
+		}
+
+		private static int num(me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.IntSupplier> p) {
+			var s = prefs();
+			return (s == null) ? 0 : s.getIntPref(p);
+		}
+
+		private static String str(me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.Supplier<String>> p) {
+			var s = prefs();
+			String v = (s == null) ? null : s.getStringPref(p);
+			return (v == null) ? "" : v.trim();
+		}
+
+		private static void toast(String msg) {
+			MainActivityDelegate a = act;
+			if (a != null) say(a, msg);
+		}
+
+		private static void speak(String msg) {
+			MainActivityDelegate a = act;
+			if (a == null) return;
+			say(a, msg);
+			try {
+				SeyirAi.speak(a, msg);
+			} catch (Throwable ignore) {
+			}
+		}
+
+		// ---------------- GPS: hız, pusula, rakım, yolculuk ----------------
+
+		private static final LocationListener GPS = new LocationListener() {
+			@Override
+			public void onLocationChanged(@NonNull Location l) {
+				onLoc(l);
+			}
+
+			@Override
+			public void onStatusChanged(String provider, int status, Bundle extras) {
+			}
+
+			@Override
+			public void onProviderEnabled(@NonNull String provider) {
+			}
+
+			@Override
+			public void onProviderDisabled(@NonNull String provider) {
+			}
+		};
+
+		static void startGps(Context ctx) {
+			if (gpsOn || (ctx == null)) return;
+			if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION)
+					!= PackageManager.PERMISSION_GRANTED) return;
+			try {
+				LocationManager lm = (LocationManager) ctx.getApplicationContext()
+						.getSystemService(Context.LOCATION_SERVICE);
+				if (lm == null) return;
+				lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0, GPS,
+						android.os.Looper.getMainLooper());
+				gpsOn = true;
+				for (String p : new String[]{LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER,
+						LocationManager.PASSIVE_PROVIDER}) {
+					try {
+						Location k = lm.getLastKnownLocation(p);
+						if ((k != null) && Double.isNaN(lat)) {
+							lat = k.getLatitude();
+							lon = k.getLongitude();
+						}
+					} catch (Exception ignore) {
+					}
+				}
+				refreshWeather(null);
+			} catch (SecurityException | IllegalArgumentException ignore) {
+			}
+		}
+
+		private static void onLoc(Location l) {
+			float sp = l.hasSpeed() ? l.getSpeed() * 3.6f : 0f;
+			speedKmh = sp;
+			if (l.hasAltitude()) altitude = (float) l.getAltitude();
+			if (l.hasBearing() && (sp > 5)) bearing = l.getBearing();
+			boolean firstFix = Double.isNaN(lat);
+			lat = l.getLatitude();
+			lon = l.getLongitude();
+
+			String day = today();
+			if (!day.equals(tripDay)) {
+				tripDay = day;
+				tripKm = 0;
+				tripMovingMs = 0;
+			}
+			if (last != null) {
+				float dist = last.distanceTo(l);
+				long dt = l.getTime() - last.getTime();
+				if ((sp > 3) && (dist < 500) && (dt > 0) && (dt < 10000)) {
+					tripKm += dist / 1000f;
+					tripMovingMs += dt;
+				}
+			}
+			last = l;
+			long now = System.currentTimeMillis();
+			if (now - tripSavedAt > 30000) saveTrip();
+
+			checkSpeed(sp);
+			speedVolume(sp);
+			if (firstFix) refreshWeather(null);
+			updateUi();
+		}
+
+		static String today() {
+			return new java.text.SimpleDateFormat("yyyyMMdd", TR).format(new java.util.Date());
+		}
+
+		private static void loadTrip(Context ctx) {
+			if (tripDay != null) return;
+			SharedPreferences p = ctx.getSharedPreferences("seyir_extra", Context.MODE_PRIVATE);
+			tripDay = p.getString("trip_day", today());
+			if (!tripDay.equals(today())) {
+				tripDay = today();
+				return;
+			}
+			tripKm = p.getFloat("trip_km", 0);
+			tripMovingMs = p.getLong("trip_ms", 0);
+		}
+
+		private static void saveTrip() {
+			MainActivityDelegate a = act;
+			if (a == null) return;
+			tripSavedAt = System.currentTimeMillis();
+			a.getContext().getSharedPreferences("seyir_extra", Context.MODE_PRIVATE).edit()
+					.putString("trip_day", tripDay).putFloat("trip_km", tripKm).putLong("trip_ms", tripMovingMs)
+					.apply();
+		}
+
+		static int avgSpeed() {
+			return (tripMovingMs < 60000) ? 0 : Math.round(tripKm / (tripMovingMs / 3600000f));
+		}
+
+		static String direction() {
+			if (Float.isNaN(bearing)) return "";
+			String[] d = {"Kuzey", "Kuzeydoğu", "Doğu", "Güneydoğu", "Güney", "Güneybatı", "Batı", "Kuzeybatı"};
+			return d[Math.round(((bearing % 360) + 360) % 360 / 45f) % 8];
+		}
+
+		static String dirShort() {
+			if (Float.isNaN(bearing)) return "";
+			String[] d = {"K", "KD", "D", "GD", "G", "GB", "B", "KB"};
+			return d[Math.round(((bearing % 360) + 360) % 360 / 45f) % 8];
+		}
+
+		static boolean overLimit(float sp) {
+			int lim = num(SPEED_LIMIT);
+			return (lim > 0) && (sp > lim + 2);
+		}
+
+		private static void checkSpeed(float sp) {
+			if (!bool(SPEED_WARN) || !overLimit(sp)) return;
+			long now = System.currentTimeMillis();
+			if (now - lastWarn < 30000) return;
+			lastWarn = now;
+			speak("Dikkat, hız sınırı " + num(SPEED_LIMIT));
+		}
+
+		/** Hızlandıkça ses biraz açılır (40 km/s'de bir kademe), yavaşlayınca eski haline döner. */
+		private static void speedVolume(float sp) {
+			MainActivityDelegate a = act;
+			if ((a == null) || !bool(SPEED_VOL)) {
+				volBase = -1;
+				volSet = -1;
+				volStep = 0;
+				return;
+			}
+			android.media.AudioManager am = (android.media.AudioManager)
+					a.getContext().getSystemService(Context.AUDIO_SERVICE);
+			if (am == null) return;
+			int s = android.media.AudioManager.STREAM_MUSIC;
+			int cur = am.getStreamVolume(s);
+			if ((volSet >= 0) && (cur != volSet)) volBase = cur - volStep; // sürücü sesi elle değiştirdi
+			if (volBase < 0) volBase = cur - volStep;
+			if (cur == 0) return; // sessizdeyse dokunma
+			int step = Math.min(3, (int) (sp / 40));
+			if ((step > volStep) && (sp < step * 40 + 5)) return;     // sınırda gidip gelmesin
+			if ((step < volStep) && (sp > (step + 1) * 40 - 5)) return;
+			if (step == volStep) return;
+			int target = Math.max(1, Math.min(am.getStreamMaxVolume(s), volBase + step));
+			volStep = step;
+			if (target != cur) am.setStreamVolume(s, target, 0);
+			volSet = target;
+		}
+
+		// ---------------- Gece modu ----------------
+
+		static boolean isNight() {
+			int h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+			return (h >= 19) || (h < 7);
+		}
+
+		static void applyNight() {
+			MainActivityDelegate a = act;
+			if ((a == null) || !(a.getAppActivity() instanceof android.app.Activity ac)) return;
+			boolean on = bool(NIGHT) && isNight();
+			float want = on ? Math.max(0.03f, Math.min(1f, num(NIGHT_BRIGHT) / 100f))
+					: android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+			var lp = ac.getWindow().getAttributes();
+			if (lp.screenBrightness != want) {
+				lp.screenBrightness = want;
+				ac.getWindow().setAttributes(lp);
+			}
+		}
+
+		// ---------------- Kaydırarak kanal değiştirme ----------------
+
+		private static float downX, downY;
+		private static long downT;
+		private static boolean multi;
+
+		private static void installSwipe(MainActivityDelegate a) {
+			if (!(a.getAppActivity() instanceof android.app.Activity ac)) return;
+			android.view.Window w = ac.getWindow();
+			android.view.Window.Callback orig = w.getCallback();
+			if ((orig == null) || java.lang.reflect.Proxy.isProxyClass(orig.getClass())) return;
+			Object p = java.lang.reflect.Proxy.newProxyInstance(android.view.Window.Callback.class.getClassLoader(),
+					new Class<?>[]{android.view.Window.Callback.class}, (o, m, args) -> {
+						if ("dispatchTouchEvent".equals(m.getName()) && (args != null) && (args.length == 1)
+								&& (args[0] instanceof MotionEvent e)) {
+							try {
+								onTouch(e);
+							} catch (Throwable ignore) {
+							}
+						}
+						try {
+							return m.invoke(orig, args);
+						} catch (java.lang.reflect.InvocationTargetException ex) {
+							throw ex.getCause();
+						}
+					});
+			w.setCallback((android.view.Window.Callback) p);
+		}
+
+		private static void onTouch(MotionEvent e) {
+			switch (e.getActionMasked()) {
+				case MotionEvent.ACTION_DOWN -> {
+					downX = e.getRawX();
+					downY = e.getRawY();
+					downT = SystemClock.uptimeMillis();
+					multi = false;
+				}
+				case MotionEvent.ACTION_POINTER_DOWN -> multi = true;
+				case MotionEvent.ACTION_UP -> {
+					MainActivityDelegate a = act;
+					if (multi || !tvFull || (a == null) || !bool(SWIPE)) return;
+					float d = a.getContext().getResources().getDisplayMetrics().density;
+					float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
+					long dt = SystemClock.uptimeMillis() - downT;
+					if ((Math.abs(dx) < 110 * d) || (Math.abs(dx) < 2 * Math.abs(dy)) || (dt > 800)) return;
+					var cb = a.getMediaSessionCallback();
+					if (cb == null) return;
+					if (dx < 0) cb.onSkipToNext();
+					else cb.onSkipToPrevious();
+				}
+				default -> {
+				}
+			}
+		}
+
+		// ---------------- Son açılanlar ----------------
+
+		private static PlayableItem lastTracked;
+
+		static void track(MainActivityDelegate a) {
+			PlayableItem cur = a.getCurrentPlayable();
+			if ((cur == null) || (cur == lastTracked)) return;
+			lastTracked = cur;
+			if (!cur.isStream()) return;
+			String name = cleanName(cur.getName());
+			if (name.isEmpty()) return;
+			String type = cur.isVideo() ? "tv" : "radio";
+			SharedPreferences p = a.getContext().getSharedPreferences("seyir_extra", Context.MODE_PRIVATE);
+			java.util.List<String[]> l = recents(a.getContext());
+			java.util.Iterator<String[]> it = l.iterator();
+			while (it.hasNext()) if (it.next()[1].equalsIgnoreCase(name)) it.remove();
+			l.add(0, new String[]{type, name});
+			StringBuilder b = new StringBuilder();
+			for (int i = 0; (i < l.size()) && (i < 3); i++) {
+				if (b.length() > 0) b.append('\n');
+				b.append(l.get(i)[0]).append('\t').append(l.get(i)[1]);
+			}
+			p.edit().putString("recent", b.toString()).apply();
+		}
+
+		static String cleanName(String n) {
+			return (n == null) ? "" : n.replaceFirst("^\\d+\\.\\s*", "").trim();
+		}
+
+		static java.util.List<String[]> recents(Context ctx) {
+			java.util.List<String[]> l = new java.util.ArrayList<>();
+			String s = ctx.getSharedPreferences("seyir_extra", Context.MODE_PRIVATE).getString("recent", "");
+			for (String line : s.split("\n")) {
+				String[] t = line.split("\t", 2);
+				if ((t.length == 2) && !t[1].isEmpty()) l.add(t);
+			}
+			return l;
+		}
+
+		static void playRecent(MainActivityDelegate a, String[] r) {
+			playIn(a, "tv".equals(r[0]) ? tvFragmentId() : R.id.folders_fragment, r[1]);
+		}
+
+		// ---------------- Uyku zamanlayıcı ----------------
+
+		private static Runnable sleepR;
+		static long sleepAt;
+
+		static void sleep(MainActivityDelegate a, int min) {
+			if (sleepR != null) VOICE_H.removeCallbacks(sleepR);
+			sleepR = null;
+			sleepAt = 0;
+			if (min <= 0) {
+				speak("Uyku zamanlayıcı kapatıldı");
+				return;
+			}
+			sleepAt = System.currentTimeMillis() + min * 60000L;
+			sleepR = () -> {
+				sleepR = null;
+				sleepAt = 0;
+				var cb = a.getMediaSessionCallback();
+				if (cb != null) cb.onPause();
+				toast("Uyku zamanlayıcı: yayın durduruldu");
+			};
+			VOICE_H.postDelayed(sleepR, min * 60000L);
+			speak(min + " dakika sonra yayın kapanacak");
+		}
+
+		static void sleepMenu(MainActivityDelegate a) {
+			a.getContextMenu().show(b -> {
+				long left = (sleepAt == 0) ? 0 : Math.max(1, (sleepAt - System.currentTimeMillis()) / 60000);
+				b.setTitle((sleepAt == 0) ? "Uyku zamanlayıcı" : "Uyku zamanlayıcı (" + left + " dk kaldı)");
+				int id = 1;
+				for (int m : new int[]{15, 30, 45, 60, 90, 120}) {
+					b.addItem(id++, R.drawable.timer, m + " dakika").setHandler(i -> {
+						sleep(a, m);
+						return true;
+					});
+				}
+				if (sleepAt != 0) b.addItem(id, R.drawable.timer, "Kapat").setHandler(i -> {
+					sleep(a, 0);
+					return true;
+				});
+			});
+		}
+
+		// ---------------- Radyo kaydı ----------------
+
+		static volatile boolean recOn;
+
+		static boolean canRecord(PlayableItem cur) {
+			return (cur != null) && cur.isStream() && !cur.isVideo();
+		}
+
+		static void toggleRecord(MainActivityDelegate a) {
+			if (recOn) {
+				recOn = false;
+				speak("Kayıt durduruldu. Müzik, Seyir klasörüne kaydedildi.");
+				return;
+			}
+			PlayableItem cur = a.getCurrentPlayable();
+			if (!canRecord(cur)) {
+				speak("Kayıt için önce bir radyo açın");
+				return;
+			}
+			String url = String.valueOf(cur.getLocation());
+			if (!url.startsWith("http")) {
+				speak("Bu yayın kaydedilemiyor");
+				return;
+			}
+			String name = cleanName(cur.getName()).replaceAll("[^\\p{L}\\p{N} _-]", "").trim();
+			if (name.isEmpty()) name = "Radyo";
+			String file = name + " " + new java.text.SimpleDateFormat("yyyy-MM-dd HH.mm", TR).format(new java.util.Date());
+			Context ctx = a.getContext().getApplicationContext();
+			recOn = true;
+			speak("Kayıt başladı");
+			new Thread(() -> record(ctx, url, file), "SeyirRec").start();
+		}
+
+		private static void record(Context ctx, String url, String file) {
+			java.net.HttpURLConnection c = null;
+			java.io.OutputStream os = null;
+			android.net.Uri out = null;
+			long start = System.currentTimeMillis(), total = 0;
+			try {
+				c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+				c.setConnectTimeout(15000);
+				c.setReadTimeout(30000);
+				c.setRequestProperty("Icy-MetaData", "0");
+				c.setRequestProperty("User-Agent", "Seyir");
+				String ct = String.valueOf(c.getContentType()).toLowerCase(TR);
+				if (ct.contains("mpegurl") || ct.contains("x-scpls") || url.toLowerCase(TR).contains(".m3u8")) {
+					recOn = false;
+					VOICE_H.post(() -> speak("Bu radyo kaydedilemiyor"));
+					return;
+				}
+				boolean aac = ct.contains("aac") || ct.contains("mp4");
+				String mime = aac ? "audio/aac" : "audio/mpeg";
+				String ext = aac ? ".aac" : ".mp3";
+				var cr = ctx.getContentResolver();
+				if (android.os.Build.VERSION.SDK_INT >= 29) {
+					android.content.ContentValues cv = new android.content.ContentValues();
+					cv.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, file + ext);
+					cv.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime);
+					cv.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "Music/Seyir");
+					out = cr.insert(android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, cv);
+					if (out != null) os = cr.openOutputStream(out);
+				} else {
+					java.io.File dir = new java.io.File(ctx.getExternalFilesDir(android.os.Environment.DIRECTORY_MUSIC), "Seyir");
+					//noinspection ResultOfMethodCallIgnored
+					dir.mkdirs();
+					os = new java.io.FileOutputStream(new java.io.File(dir, file + ext));
+				}
+				if (os == null) throw new java.io.IOException("no output");
+				try (java.io.InputStream in = c.getInputStream()) {
+					byte[] buf = new byte[16384];
+					int n;
+					while (recOn && ((n = in.read(buf)) > 0)) {
+						os.write(buf, 0, n);
+						total += n;
+						if (System.currentTimeMillis() - start > 3 * 3600000L) break; // en fazla 3 saat
+					}
+				}
+			} catch (Throwable ex) {
+				me.aap.utils.log.Log.e(ex, "Seyir record");
+				if (recOn) VOICE_H.post(() -> speak("Kayıt kesildi"));
+			} finally {
+				recOn = false;
+				try {
+					if (os != null) os.close();
+				} catch (Exception ignore) {
+				}
+				if (c != null) c.disconnect();
+				if ((out != null) && (total == 0)) {
+					try {
+						ctx.getContentResolver().delete(out, null, null);
+					} catch (Exception ignore) {
+					}
+				}
+			}
+		}
+
+		// ---------------- Hava durumu (Open-Meteo, anahtar gerekmez) ----------------
+
+		static void refreshWeather(Runnable done) {
+			if (Double.isNaN(lat) || weatherLoading) {
+				if (done != null) done.run();
+				return;
+			}
+			long now = System.currentTimeMillis();
+			if ((done == null) && (now - weatherAt < 20 * 60000L)) return;
+			weatherLoading = true;
+			double la = lat, lo = lon;
+			new Thread(() -> {
+				String w = null, ws = null;
+				try {
+					var c = (java.net.HttpURLConnection) new java.net.URL(String.format(java.util.Locale.US,
+							"https://api.open-meteo.com/v1/forecast?latitude=%.3f&longitude=%.3f"
+									+ "&current=temperature_2m,weather_code&timezone=auto", la, lo)).openConnection();
+					c.setConnectTimeout(10000);
+					c.setReadTimeout(10000);
+					StringBuilder b = new StringBuilder();
+					try (var r = new java.io.BufferedReader(new java.io.InputStreamReader(c.getInputStream()))) {
+						String line;
+						while ((line = r.readLine()) != null) b.append(line);
+					}
+					var cur = new org.json.JSONObject(b.toString()).getJSONObject("current");
+					int t = (int) Math.round(cur.getDouble("temperature_2m"));
+					String cond = weatherName(cur.getInt("weather_code"));
+					w = t + "° " + cond;
+					ws = "Hava " + t + " derece, " + cond.toLowerCase(TR);
+				} catch (Throwable ignore) {
+				}
+				String fw = w, fws = ws;
+				VOICE_H.post(() -> {
+					weatherLoading = false;
+					if (fw != null) {
+						weather = fw;
+						weatherSpeech = fws;
+						weatherAt = System.currentTimeMillis();
+					} else {
+						weatherAt = System.currentTimeMillis() - 15 * 60000L; // 5 dk sonra tekrar dene
+					}
+					updateUi();
+					if (done != null) done.run();
+				});
+			}, "SeyirWeather").start();
+		}
+
+		static String weatherName(int c) {
+			if (c == 0) return "Açık";
+			if (c <= 2) return "Az bulutlu";
+			if (c == 3) return "Bulutlu";
+			if (c <= 48) return "Sisli";
+			if (c <= 57) return "Çisenti";
+			if (c <= 67) return "Yağmurlu";
+			if (c <= 77) return "Karlı";
+			if (c <= 82) return "Sağanak";
+			if (c <= 86) return "Kar sağanağı";
+			return "Fırtına";
+		}
+
+		// ---------------- Ana ekran bilgi satırları ----------------
+
+		static void bindInfo(TextView weatherTv, TextView compassTv, TextView tripTv) {
+			infoViews = new java.lang.ref.WeakReference<>(new TextView[]{weatherTv, compassTv, tripTv});
+			updateUi();
+		}
+
+		static void updateUi() {
+			TextView[] v = (infoViews == null) ? null : infoViews.get();
+			if (v == null) return;
+			setText(v[0], weather.isEmpty() ? "Hava durumu bekleniyor" : weather);
+			StringBuilder c = new StringBuilder();
+			String dir = dirShort();
+			if (!dir.isEmpty()) c.append("Yön ").append(dir);
+			if (!Float.isNaN(altitude)) {
+				if (c.length() > 0) c.append(" · ");
+				c.append(Math.round(altitude)).append(" m rakım");
+			}
+			setText(v[1], (c.length() == 0) ? "Pusula: GPS bekleniyor" : c.toString());
+			int avg = avgSpeed();
+			setText(v[2], String.format(TR, "Bugün %.1f km", tripKm) + ((avg > 0) ? " · ort. " + avg + " km/s" : ""));
+		}
+
+		private static void setText(TextView t, String s) {
+			if ((t != null) && !s.contentEquals(t.getText())) t.setText(s);
+		}
+
+		// ---------------- Sesli komutlar ----------------
+
+		private static final String[][] NUMS = {{"yarim", "30"}, {"bir", "1"}, {"iki", "2"}, {"uc", "3"},
+				{"dort", "4"}, {"bes", "5"}, {"alti", "6"}, {"yedi", "7"}, {"sekiz", "8"}, {"dokuz", "9"},
+				{"on", "10"}, {"yirmi", "20"}, {"otuz", "30"}, {"kirk", "40"}, {"elli", "50"},
+				{"altmis", "60"}, {"yetmis", "70"}, {"seksen", "80"}, {"doksan", "90"}, {"yuz", "100"}};
+
+		/** "otuz beş" → 35, "45" → 45, "yarım" → 30. */
+		private static int number(String[] w, int from, int to) {
+			int sum = 0;
+			for (int i = from; i < to; i++) {
+				String x = w[i];
+				if (x.matches("\\d+")) {
+					sum += Integer.parseInt(x);
+					continue;
+				}
+				for (String[] n : NUMS) if (x.equals(n[0])) sum += Integer.parseInt(n[1]);
+			}
+			return sum;
+		}
+
+		static boolean voice(MainActivityDelegate a, String s) {
+			act = a;
+			// Eve / işe yol tarifi
+			if (has(s, "eve git", "eve gidelim", "eve gotur", "evime git", "evime gotur", "eve yol tarifi",
+					"evime yol tarifi", "eve navigasyon")) {
+				return navTo(a, str(HOME_ADDR), "Ev");
+			}
+			if (has(s, "ise git", "ise gidelim", "ise gotur", "isyerine git", "is yerine git", "isyerime git",
+					"ise yol tarifi", "is yerine gotur")) {
+				return navTo(a, str(WORK_ADDR), "İş");
+			}
+			// Hava durumu, saat
+			if (has(s, "hava durumu", "hava nasil", "kac derece", "hava kac", "sicaklik")) {
+				if (Double.isNaN(lat)) {
+					speak("Hava durumu için konum bekleniyor");
+					return true;
+				}
+				refreshWeather(() -> speak(weatherSpeech.isEmpty() ? "Hava durumu alınamadı" : weatherSpeech));
+				return true;
+			}
+			if (has(s, "saat kac", "saati soyle")) {
+				speak("Saat " + new java.text.SimpleDateFormat("HH:mm", TR).format(new java.util.Date()));
+				return true;
+			}
+			// Yolculuk, yön
+			if (has(s, "yolculuk", "kac km yaptim", "kac kilometre", "bugun kac km", "ne kadar yol")) {
+				int avg = avgSpeed();
+				speak(String.format(TR, "Bugün %.1f kilometre gittiniz", tripKm)
+						+ ((avg > 0) ? ", ortalama hız " + avg : ""));
+				return true;
+			}
+			if (has(s, "pusula", "hangi yon", "yonum", "rakim", "yukseklik")) {
+				String d = direction();
+				String m = d.isEmpty() ? "Yön için hareket etmek gerekiyor" : "Yönünüz " + d;
+				if (!Float.isNaN(altitude)) m += ", rakım " + Math.round(altitude) + " metre";
+				speak(m);
+				return true;
+			}
+			// Uyku zamanlayıcı
+			if (has(s, "zamanlayiciyi iptal", "zamanlayici iptal", "uyku iptal", "zamanlayiciyi kapat")) {
+				sleep(a, 0);
+				return true;
+			}
+			String[] w = s.split(" ");
+			for (int i = 0; i < w.length; i++) {
+				boolean dk = w[i].equals("dakika") || w[i].equals("dk");
+				boolean sa = w[i].equals("saat");
+				if ((dk || sa) && has(s, "sonra", "kapat", "durdur")) {
+					int n = number(w, Math.max(0, i - 2), i);
+					if (n <= 0 && sa) n = 1;
+					if (n > 0) {
+						sleep(a, sa ? n * 60 : n);
+						return true;
+					}
+				}
+			}
+			if (has(s, "uyku", "zamanlayici", "uyku modu")) {
+				sleepMenu(a);
+				return true;
+			}
+			// Radyo kaydı
+			if (has(s, "kaydi durdur", "kaydi bitir", "kaydi kapat", "kayit durdur")) {
+				if (recOn) toggleRecord(a);
+				return true;
+			}
+			if (has(s, "kaydet", "kayda al", "kaydi baslat", "kayit baslat", "kayit yap")) {
+				if (!recOn) toggleRecord(a);
+				else speak("Zaten kaydediliyor");
+				return true;
+			}
+			// Son açılan kanal
+			if (has(s, "son kanal", "son acilan", "son dinledigim", "son izledigim", "en son")) {
+				var l = recents(a.getContext());
+				if (l.isEmpty()) speak("Henüz açılan kanal yok");
+				else {
+					playRecent(a, l.get(0));
+					say(a, "Açılıyor: " + l.get(0)[1]);
+				}
+				return true;
+			}
+			return false;
+		}
+
+		private static boolean navTo(MainActivityDelegate a, String addr, String what) {
+			if (addr.isEmpty()) {
+				speak(what + " adresi kayıtlı değil. Ayarlar, Seyir, Sürüş bölümünden yazabilirsiniz.");
+				return true;
+			}
+			openWebStatic(a, "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination="
+					+ android.net.Uri.encode(addr));
+			say(a, "Yol tarifi: " + what);
+			return true;
+		}
+	}
+
 	static final class LineIcon extends Drawable {
 		private int type;
 		private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -4105,6 +5002,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						for (int c2 = 0; c2 < 3; c2++)
 							path.addRoundRect(new RectF(4 + c2 * 6.2f, 4 + r * 6.2f, 7.6f + c2 * 6.2f,
 									7.6f + r * 6.2f), 1.2f, 1.2f, Path.Direction.CW);
+				}
+				case IC_TIMER -> {
+					path.addCircle(12, 13.5f, 7.5f, Path.Direction.CW);
+					path.moveTo(12, 13.5f); path.lineTo(12, 9.5f);
+					path.moveTo(12, 13.5f); path.lineTo(15, 15);
+					path.moveTo(9.5f, 3); path.lineTo(14.5f, 3);
+				}
+				case IC_REC -> {
+					path.addCircle(12, 12, 8, Path.Direction.CW);
+					path.addCircle(12, 12, 3.5f, Path.Direction.CW);
+					path.addCircle(12, 12, 1.5f, Path.Direction.CW);
 				}
 				case IC_SETTINGS -> {
 					path.moveTo(4, 7); path.lineTo(6.8f, 7); path.moveTo(11.2f, 7); path.lineTo(20, 7);
