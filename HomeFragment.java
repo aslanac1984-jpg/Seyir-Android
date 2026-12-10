@@ -1845,16 +1845,26 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			fl.addView(videoBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 					ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
 
-			// YouTube / Web / Haritalar: alt çubuk sayfayı kapatıyordu. Orada sadece solda,
-			// ekranın ortasında yarı saydam yuvarlak bir Geri düğmesi kalsın.
+			// YouTube / Web / Haritalar: alt çubuk sayfayı kapatıyordu. Orada sol alt köşede
+			// yarı saydam yuvarlak Geri, hemen üstünde Ana ekran düğmesi kalsın
+			// (YouTube'un alt sekmelerinin üstünde durur, onları kapatmaz).
 			View webBack = circle(ctx, d, IC_BACK, 50, GOLD, 0x8C0B0B0C, 0x66D9B25E, 1, v -> back(a));
 			webBack.setContentDescription("Geri");
 			webBack.setElevation(18 * d);
 			webBack.setVisibility(View.GONE);
+			final int webBackBottom = (int) (72 * d);
 			var wblp = new FrameLayout.LayoutParams((int) (50 * d), (int) (50 * d),
-					Gravity.CENTER_VERTICAL | Gravity.START);
-			wblp.setMargins((int) (8 * d), 0, 0, 0);
+					Gravity.BOTTOM | Gravity.START);
+			wblp.setMargins((int) (12 * d), 0, 0, webBackBottom);
 			fl.addView(webBack, wblp);
+			View webBackHome = circle(ctx, d, IC_HOME, 50, 0xFFFFFFFF, 0x8C0B0B0C, 0x55FFFFFF, 1, v -> home(a));
+			webBackHome.setContentDescription("Ana ekran");
+			webBackHome.setElevation(18 * d);
+			webBackHome.setVisibility(View.GONE);
+			var wbhlp = new FrameLayout.LayoutParams((int) (50 * d), (int) (50 * d),
+					Gravity.BOTTOM | Gravity.START);
+			wbhlp.setMargins((int) (12 * d), 0, 0, webBackBottom + (int) (60 * d));
+			fl.addView(webBackHome, wbhlp);
 
 			// YouTube / web ekranında video tam ekranken bile her zaman görünen küçük "Ana sayfa" düğmesi
 			View webHome = circle(ctx, d, IC_HOME, 46, 0xFFFFFFFF, 0xCC17181C, 0xFF3A3B42, 1, v -> home(a));
@@ -2153,6 +2163,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if (bar.getVisibility() != (barShow ? View.VISIBLE : View.GONE))
 					bar.setVisibility(barShow ? View.VISIBLE : View.GONE);
 				setVis(webBack, webMin);
+				setVis(webBackHome, webMin);
 
 				// Seyir oynatıcısı: listelerde / ayarlarda bir şey çalıyorsa (YouTube ve web hariç)
 				boolean lShow = show && !isWeb(f) && !isYoutube(f) && !isYoutubePlaying(a)
@@ -2201,6 +2212,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					if (flp.bottomMargin != lift) {
 						flp.bottomMargin = lift;
 						bar.setLayoutParams(flp);
+					}
+					var wb1 = (FrameLayout.LayoutParams) webBack.getLayoutParams();
+					if (wb1.bottomMargin != lift + webBackBottom) {
+						wb1.bottomMargin = lift + webBackBottom;
+						webBack.setLayoutParams(wb1);
+						var wb2 = (FrameLayout.LayoutParams) webBackHome.getLayoutParams();
+						wb2.bottomMargin = lift + webBackBottom + (int) (60 * d);
+						webBackHome.setLayoutParams(wb2);
 					}
 					// Oynatıcı kartı alt çubuğun hemen üstünde, ekran genişliğine sığsın
 					var llp = (FrameLayout.LayoutParams) lbar.getLayoutParams();
