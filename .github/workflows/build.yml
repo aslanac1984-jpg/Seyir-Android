@@ -76,10 +76,11 @@ jobs:
           fi
           grep -n "seyirBack" "$F"
           # Sesli komutlar once Seyir'in Turkce asistanina gitsin
-          if ! grep -q "seyirVoice" "$F"; then
+          if ! grep -q "HomeFragment.seyirVoice(this, q)" "$F"; then
             sed -i 's|^\(\s*\)h.handle(q);|\1if (!HomeFragment.seyirVoice(this, q) \&\& !h.handle(q)) HomeFragment.seyirVoiceUnknown(this, q);|' "$F"
           fi
           grep -n "seyirVoice" "$F"
+          grep -q "HomeFragment.seyirVoice(this, q)" "$F" || { echo "::error::Sesli komutlar Seyir'e baglanamadi"; exit 1; }
           # Fermata Ayarlar listesinin en basina "Seyir" bolumu
           SF=Fermata/fermata/src/main/java/me/aap/fermata/ui/fragment/SettingsFragment.java
           if ! grep -q "addSeyirSettings" "$SF"; then
