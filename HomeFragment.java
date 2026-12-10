@@ -855,6 +855,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		for (FermataAddon ad : AddonManager.get().getAddons()) {
 			if (ad instanceof FermataFragmentAddon f &&
 					ad.getClass().getSimpleName().equals("WebBrowserAddon")) {
+				android.webkit.WebView wv = webViewOf(a, f.getFragmentId());
+				if (wv != null) hideUntilLoaded(wv, url);
 				a.showFragment(f.getFragmentId(), url);
 				return;
 			}
@@ -1397,6 +1399,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			Toast.makeText(requireContext(), "youtube eklentisi bulunamadı", Toast.LENGTH_SHORT).show();
 			return;
 		}
+		// Zaten YouTube ana sayfasındaysa yeniden yükleme, anında aç
+		android.webkit.WebView ywv = webViewOf(a, id);
+		if ((ywv != null) && isYoutubeHome(ywv.getUrl())) {
+			ywv.animate().cancel();
+			ywv.setAlpha(1f);
+			a.showFragment(id);
+			return;
+		}
+		if (ywv != null) hideUntilLoaded(ywv, YT_HOME);
 		a.showFragment(id, YT_HOME);
 		android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
 		for (long delay : new long[]{700}) {
@@ -1413,6 +1424,67 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				f.setInput(YT_HOME);
 			}, delay);
 		}
+	}
+
+	/** Fermata'nın zaten oluşturduğu bir sayfadaki WebView (yoksa null). */
+	static android.webkit.WebView webViewOf(MainActivityDelegate a, int fid) {
+		try {
+			for (androidx.fragment.app.Fragment fr : a.getSupportFragmentManager().getFragments()) {
+				if ((fr instanceof ActivityFragment af) && (af.getFragmentId() == fid)) {
+					View v = findWebViewIn(af.getView());
+					if (v instanceof android.webkit.WebView wv) return wv;
+				}
+			}
+		} catch (Exception ignore) {
+		}
+		return null;
+	}
+
+	private static View findWebViewIn(View v) {
+		if (v == null) return null;
+		if (v instanceof android.webkit.WebView) return v;
+		if (v instanceof ViewGroup g) {
+			for (int i = 0, n = g.getChildCount(); i < n; i++) {
+				View r = findWebViewIn(g.getChildAt(i));
+				if (r != null) return r;
+			}
+		}
+		return null;
+	}
+
+	/** Site anahtarı: www./m. olmadan alan adı; Google Haritalar ayrı sayılır. */
+	static String siteKey(String url) {
+		if (url == null) return "";
+		try {
+			android.net.Uri u = android.net.Uri.parse(url);
+			String h = u.getHost();
+			if (h == null) return "";
+			h = h.toLowerCase(java.util.Locale.ROOT).replaceFirst("^(www|m)\\.", "");
+			String path = u.getPath();
+			if ((path != null) && path.startsWith("/maps")) h += "/maps";
+			return h;
+		} catch (Exception ex) {
+			return "";
+		}
+	}
+
+	/**
+	 * WebView'i saydam yapar (çizmeye devam eder), yeni sayfa yeterince yüklenince kısa bir
+	 * geçişle gösterir. En geç 3 sn sonra her durumda görünür.
+	 */
+	static void hideUntilLoaded(android.webkit.WebView wv, String target) {
+		String key = siteKey(target);
+		long t0 = SystemClock.uptimeMillis();
+		wv.animate().cancel();
+		wv.setAlpha(0f);
+		Runnable[] r = new Runnable[1];
+		r[0] = () -> {
+			long el = SystemClock.uptimeMillis() - t0;
+			boolean ready = (el >= 150) && key.equals(siteKey(wv.getUrl())) && (wv.getProgress() >= 55);
+			if (ready || (el >= 3000)) wv.animate().alpha(1f).setDuration(120).start();
+			else wv.postDelayed(r[0], 50);
+		};
+		wv.postDelayed(r[0], 50);
 	}
 
 	private static boolean isYoutubeHome(String url) {
@@ -1432,7 +1504,18 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		for (FermataAddon ad : AddonManager.get().getAddons()) {
 			if (ad instanceof FermataFragmentAddon f &&
 					ad.getClass().getSimpleName().equals("WebBrowserAddon")) {
-				a.showFragment(f.getFragmentId(), url);
+				int fid = f.getFragmentId();
+				android.webkit.WebView wv = webViewOf(a, fid);
+				// Aynı site zaten açıksa (ör. çalan YT Müzik) yeniden yükleme: anında aç
+				if ((wv != null) && siteKey(url).equals(siteKey(wv.getUrl()))) {
+					wv.animate().cancel();
+					wv.setAlpha(1f);
+					a.showFragment(fid);
+					return;
+				}
+				// Başka siteye geçerken eski sayfa 1-1,5 sn görünmesin: yeni sayfa gelene dek gizli
+				if (wv != null) hideUntilLoaded(wv, url);
+				a.showFragment(fid, url);
 				return;
 			}
 		}
