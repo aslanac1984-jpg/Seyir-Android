@@ -1069,7 +1069,18 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (ad instanceof FermataFragmentAddon f &&
 					ad.getClass().getSimpleName().equals("WebBrowserAddon")) {
 				android.webkit.WebView wv = webViewOf(a, f.getFragmentId());
-				if (wv != null) hideUntilLoaded(wv, url);
+				if (wv != null) {
+					fastWeb(wv);
+					// Aynı site zaten açıksa (ör. YT Müzik) yeniden yükleme: YouTube gibi anında açılsın
+					String cur = wv.getUrl();
+					if ((cur != null) && !siteKey(url).isEmpty() && siteKey(url).equals(siteKey(cur))) {
+						wv.animate().cancel();
+						wv.setAlpha(1f);
+						a.showFragment(f.getFragmentId());
+						return;
+					}
+					hideUntilLoaded(wv, url);
+				}
 				a.showFragment(f.getFragmentId(), url);
 				return;
 			}
@@ -1681,6 +1692,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 		// Zaten YouTube ana sayfasındaysa yeniden yükleme, anında aç
 		android.webkit.WebView ywv = webViewOf(a, id);
+		if (ywv != null) fastWeb(ywv);
 		if ((ywv != null) && isYoutubeHome(ywv.getUrl())) {
 			ywv.animate().cancel();
 			ywv.setAlpha(1f);
@@ -1752,6 +1764,16 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	 * WebView'i saydam yapar (çizmeye devam eder), yeni sayfa yeterince yüklenince kısa bir
 	 * geçişle gösterir. En geç 3 sn sonra her durumda görünür.
 	 */
+	/** Gizliyken de sayfayı hazır çizsin, önbelleği kullansın: ekrana gelişi hızlansın. */
+	static void fastWeb(android.webkit.WebView wv) {
+		try {
+			var st = wv.getSettings();
+			st.setOffscreenPreRaster(true);
+			st.setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
+		} catch (Throwable ignore) {
+		}
+	}
+
 	static void hideUntilLoaded(android.webkit.WebView wv, String target) {
 		String key = siteKey(target);
 		long t0 = SystemClock.uptimeMillis();
@@ -1765,8 +1787,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (pr < 100) loading[0] = true;
 			// Eski sayfanın %100'ü yeni sayfa sanılmasın: önce yüklemenin başladığını gör
 			boolean ready = (el >= 150) && key.equals(siteKey(wv.getUrl()))
-					&& ((loading[0] && (pr >= 70)) || ((el >= 1500) && (pr >= 100)));
-			if (ready || (el >= 3000)) wv.animate().alpha(1f).setDuration(120).start();
+					&& ((loading[0] && (pr >= 45)) || ((el >= 800) && (pr >= 100)));
+			if (ready || (el >= 1500)) wv.animate().alpha(1f).setDuration(90).start();
 			else wv.postDelayed(r[0], 50);
 		};
 		wv.postDelayed(r[0], 50);
