@@ -1920,6 +1920,171 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			pblp.setMargins(0, 0, 0, (int) (14 * d));
 			fl.addView(pbar, pblp);
 
+			// ---- Seyir oynatıcısı: listelerde Fermata'nın eski alt çubuğunun yerine ----
+			// Koyu kart: üstte ince altın ilerleme çizgisi, solda kanal / radyo simgesi,
+			// ortada ad + "CANLI" / süre, sağda önceki · oynat · sonraki.
+			LinearLayout lbar = new LinearLayout(ctx);
+			lbar.setOrientation(LinearLayout.VERTICAL);
+			GradientDrawable lbbg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+					new int[]{0xF7232429, 0xF718191D});
+			lbbg.setCornerRadius(24 * d);
+			lbbg.setStroke((int) d, 0xFF3A332A);
+			lbar.setBackground(lbbg);
+			lbar.setElevation(14 * d);
+			lbar.setClipToOutline(true);
+			lbar.setVisibility(View.GONE);
+			FrameLayout ltrack = new FrameLayout(ctx);
+			ltrack.setBackgroundColor(0x22FFFFFF);
+			View lfill = new View(ctx);
+			lfill.setBackgroundColor(AMBER);
+			lfill.setPivotX(0);
+			lfill.setScaleX(0f);
+			ltrack.addView(lfill, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.MATCH_PARENT));
+			lbar.addView(ltrack, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (3 * d)));
+			LinearLayout lrow = new LinearLayout(ctx);
+			lrow.setOrientation(LinearLayout.HORIZONTAL);
+			lrow.setGravity(Gravity.CENTER_VERTICAL);
+			lrow.setPadding((int) (10 * d), (int) (8 * d), (int) (10 * d), (int) (8 * d));
+			lbar.addView(lrow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.WRAP_CONTENT));
+			// Sol: simge + ad (dokununca oynatıcıya / tam ekrana geçer)
+			LinearLayout linfo = new LinearLayout(ctx);
+			linfo.setOrientation(LinearLayout.HORIZONTAL);
+			linfo.setGravity(Gravity.CENTER_VERTICAL);
+			linfo.setClickable(true);
+			linfo.setOnClickListener(v -> a.goToCurrent());
+			LineIcon artIc = new LineIcon(IC_RADIO, AMBER, (int) (2 * d));
+			ImageView lart = new ImageView(ctx);
+			lart.setImageDrawable(artIc);
+			int lap = (int) (13 * d);
+			lart.setPadding(lap, lap, lap, lap);
+			GradientDrawable labg = new GradientDrawable();
+			labg.setCornerRadius(16 * d);
+			labg.setColor(0xFF2A2418);
+			labg.setStroke((int) d, 0x66E0A34A);
+			lart.setBackground(labg);
+			linfo.addView(lart, new LinearLayout.LayoutParams((int) (52 * d), (int) (52 * d)));
+			LinearLayout ltexts = new LinearLayout(ctx);
+			ltexts.setOrientation(LinearLayout.VERTICAL);
+			ltexts.setPadding((int) (12 * d), 0, (int) (8 * d), 0);
+			TextView ltitle = new TextView(ctx);
+			ltitle.setTextSize(17);
+			ltitle.setTypeface(Typeface.DEFAULT_BOLD);
+			ltitle.setTextColor(0xFFF2F2F3);
+			ltitle.setSingleLine(true);
+			ltitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+			ltexts.addView(ltitle);
+			LinearLayout lsubRow = new LinearLayout(ctx);
+			lsubRow.setOrientation(LinearLayout.HORIZONTAL);
+			lsubRow.setGravity(Gravity.CENTER_VERTICAL);
+			TextView llive = new TextView(ctx);
+			llive.setText("● CANLI");
+			llive.setTextSize(10);
+			llive.setTypeface(Typeface.DEFAULT_BOLD);
+			llive.setTextColor(0xFFFFFFFF);
+			llive.setPadding((int) (6 * d), (int) (2 * d), (int) (7 * d), (int) (2 * d));
+			GradientDrawable llbg = new GradientDrawable();
+			llbg.setCornerRadius(6 * d);
+			llbg.setColor(0xFFC0392B);
+			llive.setBackground(llbg);
+			var lllp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+					ViewGroup.LayoutParams.WRAP_CONTENT);
+			lllp.setMargins(0, 0, (int) (8 * d), 0);
+			lsubRow.addView(llive, lllp);
+			TextView lsub = new TextView(ctx);
+			lsub.setTextSize(13);
+			lsub.setTextColor(0xFFA9AAB0);
+			lsub.setSingleLine(true);
+			lsub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+			lsubRow.addView(lsub);
+			ltexts.addView(lsubRow);
+			linfo.addView(ltexts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+			lrow.addView(linfo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+			// Sağ: önceki · oynat · sonraki
+			View lPrev = circle(ctx, d, IC_PREV, 52, 0xFFE6E6E8, 0x00000000, 0x00000000, 0, v -> {
+				var cb = a.getMediaSessionCallback();
+				if (cb != null) cb.onSkipToPrevious();
+			});
+			LineIcon lplayIc = new LineIcon(IC_PAUSE, 0xFF111214, (int) (2.4f * d));
+			ImageView lPlay = new ImageView(ctx);
+			lPlay.setImageDrawable(lplayIc);
+			lPlay.setPadding((int) (22 * d), (int) (14 * d), (int) (22 * d), (int) (14 * d));
+			GradientDrawable lpbg = new GradientDrawable();
+			lpbg.setCornerRadius(28 * d);
+			lpbg.setColor(AMBER);
+			lPlay.setBackground(lpbg);
+			lPlay.setContentDescription("Oynat / Durdur");
+			View lNext = circle(ctx, d, IC_NEXT, 52, 0xFFE6E6E8, 0x00000000, 0x00000000, 0, v -> {
+				var cb = a.getMediaSessionCallback();
+				if (cb != null) cb.onSkipToNext();
+			});
+			lrow.addView(lPrev, new LinearLayout.LayoutParams((int) (52 * d), (int) (52 * d)));
+			var lplp = new LinearLayout.LayoutParams((int) (76 * d), (int) (54 * d));
+			lplp.setMargins((int) (6 * d), 0, (int) (6 * d), 0);
+			lrow.addView(lPlay, lplp);
+			lrow.addView(lNext, new LinearLayout.LayoutParams((int) (52 * d), (int) (52 * d)));
+			var lblp = new FrameLayout.LayoutParams((int) (720 * d), ViewGroup.LayoutParams.WRAP_CONTENT,
+					Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+			fl.addView(lbar, lblp);
+
+			// Oynatıcı kartının yazılarını / düğmesini / ilerlemesini güncelle
+			Runnable lUpdate = () -> {
+				var cb = a.getMediaSessionCallback();
+				PlayableItem cur = a.getCurrentPlayable();
+				if ((cb == null) || (cur == null)) return;
+				String nm = (cur.getName() == null) ? "" : cur.getName().replaceFirst("^\\d+\\.\\s*", "");
+				if (!nm.contentEquals(ltitle.getText())) ltitle.setText(nm);
+				boolean playing = cb.isPlaying();
+				lplayIc.setType(playing ? IC_PAUSE : IC_PLAY2);
+				boolean tvItem = cur.getClass().getName().contains(".addon.tv.");
+				boolean live = cur.isStream();
+				artIc.setType(tvItem ? IC_TV : live ? IC_RADIO : cur.isVideo() ? IC_PLAY : IC_MUSIC);
+				setVis(llive, live);
+				String sub;
+				float frac = 0f;
+				if (live) {
+					sub = playing ? (tvItem ? "Canlı yayın" : "Canlı radyo") : "Duraklatıldı";
+				} else {
+					long pos = 0, dur = 0;
+					try {
+						var st = cb.getPlaybackState();
+						if (st != null) {
+							pos = st.getPosition();
+							if (playing && (st.getLastPositionUpdateTime() > 0))
+								pos += (long) ((SystemClock.elapsedRealtime() - st.getLastPositionUpdateTime())
+										* st.getPlaybackSpeed());
+						}
+						var md = cb.getSession().getController().getMetadata();
+						if (md != null) dur = md.getLong(android.support.v4.media.MediaMetadataCompat.METADATA_KEY_DURATION);
+					} catch (Exception ignore) {
+					}
+					if (dur > 0) {
+						pos = Math.max(0, Math.min(pos, dur));
+						frac = pos / (float) dur;
+						sub = fmtTime(pos) + " / " + fmtTime(dur);
+					} else {
+						sub = playing ? "Çalıyor" : "Duraklatıldı";
+					}
+				}
+				if (!sub.contentEquals(lsub.getText())) lsub.setText(sub);
+				ltrack.setVisibility(live ? View.INVISIBLE : View.VISIBLE);
+				if (lfill.getScaleX() != frac) lfill.setScaleX(frac);
+			};
+			lPlay.setOnClickListener(v -> {
+				var cb = a.getMediaSessionCallback();
+				if (cb == null) return;
+				if (cb.isPlaying()) cb.onPause();
+				else cb.onPlay();
+				v.postDelayed(lUpdate, 250);
+			});
+			Runnable[] lTick = new Runnable[1];
+			lTick[0] = () -> {
+				if (lbar.getVisibility() != View.VISIBLE) return;
+				lUpdate.run();
+				lbar.postDelayed(lTick[0], 500);
+			};
+
 			ViewTreeObserver.OnGlobalLayoutListener l = () -> {
 				ActivityFragment f = a.getActiveFragment();
 				boolean home0 = f instanceof HomeFragment;
@@ -1957,12 +2122,25 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if (bar.getVisibility() != (show ? View.VISIBLE : View.GONE))
 					bar.setVisibility(show ? View.VISIBLE : View.GONE);
 
+				// Seyir oynatıcısı: listelerde / ayarlarda bir şey çalıyorsa (YouTube ve web hariç)
+				boolean lShow = show && !isWeb(f) && !isYoutube(f) && !isYoutubePlaying(a)
+						&& (a.getCurrentPlayable() != null);
+				if (lShow != (lbar.getVisibility() == View.VISIBLE)) {
+					setVis(lbar, lShow);
+					if (lShow) {
+						lbar.removeCallbacks(lTick[0]);
+						lbar.post(lTick[0]);
+					}
+				}
+				int lbarSpace = lShow ? (((lbar.getHeight() > 0) ? lbar.getHeight() : (int) (73 * d))
+						+ (int) (8 * d)) : 0;
+
 				// İçerik alt çubuğun altında kalmasın
 				int reserve = show ? barH : 0;
 				View cp = a.getControlPanel();
 				if (cp != null) styleControlPanel(cp, d);
 				int side = (int) (10 * d);
-				int cpBottom = show ? reserve : (home0 ? 0 : side);
+				int cpBottom = show ? (reserve + lbarSpace) : (home0 ? 0 : side);
 				if (cp != null && cp.getLayoutParams() instanceof
 						androidx.constraintlayout.widget.ConstraintLayout.LayoutParams clp
 						&& (clp.bottomMargin != cpBottom || clp.leftMargin != side)) {
@@ -1974,8 +2152,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				View body = a.getBody();
 				if (body != null && body.getLayoutParams() instanceof
 						androidx.constraintlayout.widget.ConstraintLayout.LayoutParams blp
-						&& blp.goneBottomMargin != reserve) {
-					blp.goneBottomMargin = reserve;
+						&& blp.goneBottomMargin != reserve + lbarSpace) {
+					blp.goneBottomMargin = reserve + lbarSpace;
 					body.setLayoutParams(blp);
 				}
 
@@ -1991,6 +2169,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					if (flp.bottomMargin != lift) {
 						flp.bottomMargin = lift;
 						bar.setLayoutParams(flp);
+					}
+					// Oynatıcı kartı alt çubuğun hemen üstünde, ekran genişliğine sığsın
+					var llp = (FrameLayout.LayoutParams) lbar.getLayoutParams();
+					int lbm = lift + barH + (int) (4 * d);
+					int lw = Math.min((int) (720 * d), Math.max(0, fl.getWidth() - (int) (20 * d)));
+					if ((llp.bottomMargin != lbm) || ((lw > 0) && (llp.width != lw))) {
+						llp.bottomMargin = lbm;
+						if (lw > 0) llp.width = lw;
+						lbar.setLayoutParams(llp);
 					}
 				}
 
@@ -2011,7 +2198,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					// sayfalarında ve YouTube çalarken görünmesin. Ekrandan kaydırmak yetmiyordu:
 					// yeri boş kalıp sayfanın altında siyah bir bant bırakıyordu, boyunu da sıfırla.
 					// Yalnız TV / radyo / müzik listelerinde kalsın (ayarlar vb. ekranlarda da görünmesin)
-					boolean hideCp = home0 || vbShow || ytCur || web || !(f instanceof MediaLibFragment);
+					boolean hideCp = true; // eski oynatıcı hiçbir yerde görünmesin: yerine Seyir oynatıcısı
 					float ty = hideCp ? cpv.getHeight() * 3f + 400 : 0f;
 					if (cpv.getTranslationY() != ty) cpv.setTranslationY(ty);
 					ViewGroup.LayoutParams cph = cpv.getLayoutParams();
@@ -2058,6 +2245,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		private static final String PBAR_TAG = "seyir_pbar";
+
+		private static String fmtTime(long ms) {
+			long t = ms / 1000;
+			long h = t / 3600, m = (t / 60) % 60, sec = t % 60;
+			return (h > 0) ? String.format(java.util.Locale.ROOT, "%d:%02d:%02d", h, m, sec)
+					: String.format(java.util.Locale.ROOT, "%d:%02d", m, sec);
+		}
 		private static long ytSplitApplied;
 
 		/** TV / radyo: görüntü + liste yan yana ↔ tam ekran. */
