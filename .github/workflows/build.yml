@@ -7,6 +7,7 @@ on:
       - '*.zip'
       - 'HomeFragment.java'
       - 'FermataWebClient.java'
+      - '.github/seyir/**'
       - '.github/workflows/build.yml'
 
 jobs:
@@ -57,6 +58,9 @@ jobs:
           sed -i 's|if (isResumed() \&\& !DEFAULT_URLS.contains(getUrl())) chrome.enterFullScreen();|// Seyir: otomatik tam ekran yok|' "$YF"
           grep -n "Seyir: otomatik tam ekran yok" "$YF"
           grep -n "Seyir Auto" Fermata/fermata/src/main/res/values/strings.xml | head -3
+
+      - name: Fermata duzeltmeleri (guncelleme penceresi yok, canli TV duraklatinca cikmasin)
+        run: python3 seyir/.github/seyir/fermata_patches.py Fermata
 
       - name: Ayna modunu Seyir Uygulamalar olarak adlandir
         run: |

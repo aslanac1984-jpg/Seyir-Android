@@ -1,0 +1,60 @@
+"""Seyir: Fermata kaynagina kucuk, hedefli duzeltmeler. Bulamazsa derleme durur (sessiz kalmasin)."""
+import sys
+
+root = sys.argv[1]
+
+
+def patch(rel, old, new, marker):
+    p = f"{root}/{rel}"
+    s = open(p, encoding="utf-8").read()
+    if marker in s:
+        print("Zaten uygulanmis:", marker)
+        return
+    if s.count(old) != 1:
+        sys.exit(f"HATA: {rel} icinde beklenen kod bulunamadi ({marker})")
+    open(p, "w", encoding="utf-8").write(s.replace(old, new))
+    print("Uygulandi:", marker)
+
+
+# 1) Fermata'nin "Yeni guncelleme var" penceresi hic cikmasin (Seyir, Fermata'nin surumlerini almaz)
+patch("fermata/src/main/java/me/aap/fermata/ui/activity/MainActivity.java",
+      "\tpublic void checkUpdates() {\n\t\tif (!BuildConfig.AUTO) return;\n",
+      "\tpublic void checkUpdates() {\n\t\tif (true) return; // seyirNoUpdate\n",
+      "seyirNoUpdate")
+
+MSC = "fermata/src/main/java/me/aap/fermata/media/service/MediaSessionCallback.java"
+
+# 2) Canli TV / radyo duraklatilinca oynatici kapanip listeye atmasin:
+#    Fermata ileri-geri sarilamayan yayinda "duraklat" yerine "durdur" yapiyordu.
+#    Simdi yayin susar, oynatici ekranda kalir; oynat'a basinca yayin canli noktadan yeniden baslar.
+patch(MSC,
+      "\t\tif (!eng.canPause()) {\n\t\t\tonStop();\n\t\t\treturn;\n\t\t}\n",
+      "\t\tif (!eng.canPause()) {\n"
+      "\t\t\t// seyirLivePause\n"
+      "\t\t\tif (eng instanceof me.aap.fermata.media.engine.StreamEngine se) se.seyirHalt();\n"
+      "\t\t\telse eng.pause();\n"
+      "\t\t\tsetPlaybackState(createPlayingState(i, true, currentState.getActiveQueueItemId(), 0, 1f));\n"
+      "\t\t\treturn;\n"
+      "\t\t}\n",
+      "seyirLivePause")
+
+patch(MSC,
+      "\t\t\tcase STATE_PAUSED -> {\n\t\t\t\tMediaEngine eng = getEngine();\n",
+      "\t\t\tcase STATE_PAUSED -> {\n\t\t\t\tMediaEngine eng = getEngine();\n"
+      "\t\t\t\t// seyirLiveResume: canli yayin duraklatildiysa bastan (canli noktadan) ac\n"
+      "\t\t\t\tif ((eng != null) && (eng.getSource() != null) && !eng.canPause()) {\n"
+      "\t\t\t\t\tplayItem(eng.getSource(), 0);\n"
+      "\t\t\t\t\treturn completedVoid();\n"
+      "\t\t\t\t}\n",
+      "seyirLiveResume")
+
+patch("fermata/src/main/java/me/aap/fermata/media/engine/StreamEngine.java",
+      "\t@Override\n\tpublic void close() {\n",
+      "\t/** Seyir: sarilamayan canli yayini sustur, kaynagi birakma (seyirHalt). */\n"
+      "\tpublic void seyirHalt() {\n"
+      "\t\tstopTimer();\n"
+      "\t\tstate = STATE_PAUSED;\n"
+      "\t\teng.stop();\n"
+      "\t}\n\n"
+      "\t@Override\n\tpublic void close() {\n",
+      "seyirHalt")

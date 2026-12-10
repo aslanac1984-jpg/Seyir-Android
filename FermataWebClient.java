@@ -251,6 +251,8 @@ public class FermataWebClient extends WebViewClientCompat {
 			  'ytm-statement-banner-renderer,ytd-display-ad-renderer,ytm-in-feed-ad-layout-renderer,' +
 			  'ytd-in-feed-ad-layout-renderer,ytm-ad-slot-renderer,ytmusic-statement-banner-renderer' +
 			  '{display:none!important}' +
+			  // Kacan reklam bir an bile gorunmesin: reklam suresince video saydam
+			  '.ad-showing video,.ad-interrupting video,.ytp-ad-player-overlay,.ytp-ad-module{opacity:0!important}' +
 			  // Seyir bolunmus ekran: video solda (%62), sayfa / siradaki videolar sagda
 			  'html.seyir-split #player-container-id,html.seyir-split .player-container,' +
 			  'html.seyir-split ytm-single-column-watch-next-results-renderer ~ #player-container-id' +
@@ -269,7 +271,7 @@ public class FermataWebClient extends WebViewClientCompat {
 			  'width:38vw!important;max-width:38vw!important}' +
 			  'html.seyir-split ytm-mobile-topbar-renderer,html.seyir-split #header-bar,' +
 			  'html.seyir-split ytm-pivot-bar-renderer{left:62vw!important;width:38vw!important}' +
-			  'html.seyir-split .player-placeholder,html.seyir-split #player-placeholder{display:none!important} +
+			  'html.seyir-split .player-placeholder,html.seyir-split #player-placeholder{display:none!important}' +
 			  // Seyir ana sayfa kucuk ekrani: yalnizca video, tum alani kaplasin
 			  'html.seyir-mini #player-container-id,html.seyir-mini .player-container' +
 			  '{position:fixed!important;left:0!important;top:0!important;width:100vw!important;' +
@@ -297,15 +299,17 @@ public class FermataWebClient extends WebViewClientCompat {
 			  if (ad) {
 			    var v = ad.querySelector('video') || document.querySelector('video');
 			    if (v) {
-			      if (muted === null) { muted = v; v.muted = true; }
+			      if (muted === null) { muted = v; }
+			      v.muted = true; try { v.playbackRate = 16; } catch (e) {}
 			      if (isFinite(v.duration) && v.duration > 0 && v.currentTime < v.duration - 0.2) v.currentTime = v.duration;
 			    }
 			  } else if (muted) {
-			    try { muted.muted = false; } catch (e) {}
+			    try { muted.muted = false; muted.playbackRate = 1; } catch (e) {}
 			    muted = null;
 			  }
 			}
-			setInterval(tick, 400);
+			setInterval(tick, 150);
+			try { document.addEventListener('playing', tick, true); document.addEventListener('loadedmetadata', tick, true); } catch (e) {}
 			})();
 			""";
 
