@@ -582,11 +582,54 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		if (!t.contentEquals(npTitle.getText())) npTitle.setText(t);
 		if (!sub.contentEquals(npSub.getText())) npSub.setText(sub);
 		if (npPlayIcon != null) npPlayIcon.setType(playing ? IC_PAUSE : IC_PLAY2);
-		boolean visible = !isHidden();
+		boolean visible = !isHidden() && isVisible() && (getView() != null) && getView().isShown();
+		boolean tvItem = (p != null) && p.getClass().getName().contains(".addon.tv.");
+		boolean vid = visible && !yt && (p != null) && (p.isVideo() || tvItem);
+		// Radyo (görüntüsü olmayan yayın): küçük ekrana oynatıcı yüzeyi (VideoView) KONMAZ, yalnızca
+		// animasyon. Önceden radyo için de yüzey açılıyordu; ana sayfadan çıkınca oynatıcı o yüzeye
+		// bağlı kalıyor, sonra TV kanalı seçilince açılmıyor ve radyo çalmaya devam ediyordu.
+		boolean radioOnly = visible && !yt && !vid && (p != null) && p.isStream();
+		updateMiniRadioOnly(a, radioOnly, p);
 		updateMiniYoutube(a, yt && visible);
-		// Radyo da küçük ekranda: görüntüsü yoksa siyah yerine radyo animasyonu
-		updateMiniVideo(a, visible && !yt && (p != null) && (p.isVideo() || p.isStream()));
+		updateMiniVideo(a, vid);
 		updateMiniRadio(a, p);
+	}
+
+	private static final String RADIO_ONLY_TAG = "seyir_radio_only";
+	private boolean radioOnlyShown;
+
+	private void updateMiniRadioOnly(MainActivityDelegate a, boolean show, PlayableItem p) {
+		if (videoSlot == null) return;
+		if (show) {
+			if ((miniVideo != null) || (ytWeb != null)) return;
+			View ov = videoSlot.findViewWithTag(RADIO_ONLY_TAG);
+			if (ov == null) {
+				Context ctx = videoSlot.getContext();
+				videoSlot.removeAllViews();
+				RadioVisual rv = new RadioVisual(ctx);
+				rv.setTag(RADIO_ONLY_TAG);
+				videoSlot.addView(rv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+						ViewGroup.LayoutParams.MATCH_PARENT));
+				FrameLayout touch = new FrameLayout(ctx);
+				touch.setClickable(true);
+				touch.setContentDescription("Radyoya git");
+				touch.setOnClickListener(x -> a.goToCurrent());
+				videoSlot.addView(touch, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+						ViewGroup.LayoutParams.MATCH_PARENT));
+				ov = rv;
+			}
+			if (ov instanceof RadioVisual rv) rv.setStation((p == null) ? "" : String.valueOf(p.getName()));
+			radioOnlyShown = true;
+			videoSlot.setVisibility(View.VISIBLE);
+			if (slotKeepsSpace && (headerView != null)) headerView.setVisibility(View.GONE);
+		} else if (radioOnlyShown) {
+			radioOnlyShown = false;
+			if (videoSlot.findViewWithTag(RADIO_ONLY_TAG) != null) {
+				videoSlot.removeAllViews();
+				videoSlot.setVisibility(slotKeepsSpace ? View.INVISIBLE : View.GONE);
+				if (headerView != null) headerView.setVisibility(View.VISIBLE);
+			}
+		}
 	}
 
 	private PlayableItem miniItem;
@@ -1218,6 +1261,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		super.onHiddenChanged(hidden);
 		if (hidden) {
 			restoreYoutube();
+			try {
+				updateMiniRadioOnly(MainActivityDelegate.get(requireContext()), false, null);
+			} catch (Exception ignore) {
+			}
 			if (miniVideo != null) {
 				MainActivityDelegate a = MainActivityDelegate.get(requireContext());
 				updateMiniVideo(a, false);
@@ -1242,7 +1289,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		if (v == null) return;
 		try {
 			if (a == null) a = MainActivityDelegate.get(v.getContext());
-			a.getMediaSessionCallback().removeVideoView(v);
+			var cb = a.getMediaSessionCallback();
+			cb.removeVideoView(v);
+			// Kuyrukta başka yüzey yoksa oynatıcı hâlâ bu küçük yüzeyi tutuyor olabilir: bıraksın
+			var eng = cb.getEngine();
+			if ((eng != null) && (cb.getVideoView() == null || cb.getVideoView() == v)) eng.setVideoView(null);
 		} catch (Exception ignore) {
 		}
 	}
