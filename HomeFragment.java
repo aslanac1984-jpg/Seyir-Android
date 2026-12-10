@@ -101,7 +101,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			IC_SETTINGS = 14, IC_GRID = 15, IC_ROWS = 16, IC_APPS = 17,
 			IC_MUSIC = 18, IC_YTMUSIC = 19, IC_MAP = 20,
 			IC_PREV = 21, IC_NEXT = 22, IC_PAUSE = 23, IC_PLAY2 = 24, IC_EDIT = 25, IC_UP = 26,
-			IC_DOWN = 27, IC_CHECK = 28, IC_SPLIT = 29, IC_TIMER = 30, IC_REC = 31;
+			IC_DOWN = 27, IC_CHECK = 28, IC_SPLIT = 29, IC_TIMER = 30, IC_REC = 31, IC_CLOSE = 32;
 	// Kart simgeleri (NAMES ile aynı sırada)
 	private static final int[] CARD_ICONS =
 			{IC_TV, IC_RADIO, IC_PLAY, IC_WEB, IC_STAR, IC_LIST, IC_MIC, IC_SETTINGS, IC_APPS, IC_MUSIC, IC_YTMUSIC, IC_MAP};
@@ -584,6 +584,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		if (npPlayIcon != null) npPlayIcon.setType(playing ? IC_PAUSE : IC_PLAY2);
 		boolean visible = !isHidden() && isVisible() && (getView() != null) && getView().isShown();
 		boolean tvItem = (p != null) && p.getClass().getName().contains(".addon.tv.");
+		if (!yt && !hasPlayback(cb)) p = null; // durdurulduysa küçük ekran kapansın
 		boolean vid = visible && !yt && (p != null) && (p.isVideo() || tvItem);
 		// Radyo (görüntüsü olmayan yayın): küçük ekrana oynatıcı yüzeyi (VideoView) KONMAZ, yalnızca
 		// animasyon. Önceden radyo için de yüzey açılıyordu; ana sayfadan çıkınca oynatıcı o yüzeye
@@ -593,6 +594,51 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		updateMiniYoutube(a, yt && visible);
 		updateMiniVideo(a, vid);
 		updateMiniRadio(a, p);
+	}
+
+	/** Çalıyor ya da duraklatılmış bir şey var mı (durdurulmuş / hiç başlamamış değil)? */
+	private static boolean hasPlayback(me.aap.fermata.media.service.MediaSessionCallback cb) {
+		if (cb == null) return false;
+		try {
+			var st = cb.getPlaybackState();
+			if (st == null) return false;
+			int s = st.getState();
+			return (s != android.support.v4.media.session.PlaybackStateCompat.STATE_STOPPED)
+					&& (s != android.support.v4.media.session.PlaybackStateCompat.STATE_NONE)
+					&& (s != android.support.v4.media.session.PlaybackStateCompat.STATE_ERROR);
+		} catch (Exception ex) {
+			return true;
+		}
+	}
+
+	/** Küçük ekrandaki TV / radyoyu kapat (durdur). */
+	private void stopMini(MainActivityDelegate a) {
+		try {
+			a.getMediaSessionCallback().onStop();
+		} catch (Exception ignore) {
+		}
+		updateMiniRadioOnly(a, false, null);
+		updateMiniVideo(a, false);
+		if (videoSlot != null) videoSlot.postDelayed(this::updateNowPlaying, 300);
+	}
+
+	/** Küçük ekranın sol üst köşesine "kapat" (X) düğmesi. */
+	private void addMiniClose(FrameLayout touch, MainActivityDelegate a) {
+		Context ctx = touch.getContext();
+		ImageView x = new ImageView(ctx);
+		x.setImageDrawable(new LineIcon(IC_CLOSE, 0xFFE6E6E8, dp(2)));
+		int fp = dp(9);
+		x.setPadding(fp, fp, fp, fp);
+		GradientDrawable bg = new GradientDrawable();
+		bg.setShape(GradientDrawable.OVAL);
+		bg.setColor(0xB3111214);
+		x.setBackground(bg);
+		x.setClickable(true);
+		x.setContentDescription("Kapat");
+		x.setOnClickListener(v -> stopMini(a));
+		var lp = new FrameLayout.LayoutParams(dp(38), dp(38), Gravity.TOP | Gravity.START);
+		lp.setMargins(dp(8), dp(8), 0, 0);
+		touch.addView(x, lp);
 	}
 
 	private static final String RADIO_ONLY_TAG = "seyir_radio_only";
@@ -614,6 +660,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				touch.setClickable(true);
 				touch.setContentDescription("Radyoya git");
 				touch.setOnClickListener(x -> a.goToCurrent());
+				addMiniClose(touch, a);
 				videoSlot.addView(touch, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 						ViewGroup.LayoutParams.MATCH_PARENT));
 				ov = rv;
@@ -1331,6 +1378,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			touch.setClickable(true);
 			touch.setContentDescription("Tam ekran izle");
 			touch.setOnClickListener(x -> a.goToCurrent());
+			addMiniClose(touch, a);
 			ImageView full = new ImageView(ctx);
 			full.setImageDrawable(new LineIcon(IC_UP, 0xFFE6E6E8, dp(2)));
 			int fp = dp(9);
@@ -1825,11 +1873,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 		if (a.isVideoMode()) {
 			// Video/radyo açıkken: önce listede bir üst seviyeye çık,
-			// en üstteysen uygulamadan çıkma, ana sayfaya dön.
+			// en üstteysen TV / radyoyu kapatıp ana sayfaya dön (Ana sayfa düğmesi kapatmaz).
 			ToolBarView tb = a.getToolBar();
 			if ((tb != null) && tb.onBackPressed()) return true;
 			if (f.onBackPressed()) return true;
-			Dock.home(a);
+			Dock.stopAndHome(a);
 			return true;
 		}
 		Dock.back(a);
@@ -2989,6 +3037,31 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				return;
 			}
 			if (f != null && f.onBackPressed()) return;
+			if (isMediaScreen(f)) stopAndHome(a);
+			else home(a);
+		}
+
+		/** TV, radyo / müzik klasörleri, favoriler, listeler: medya ekranları. */
+		static boolean isMediaScreen(ActivityFragment f) {
+			if (f == null || isWeb(f) || (f instanceof HomeFragment)) return false;
+			String n = f.getClass().getName();
+			return n.contains(".addon.tv.") || n.contains("Folders") || n.contains("Favorites")
+					|| n.contains("Playlists") || n.contains("Tv");
+		}
+
+		/**
+		 * Geri ile ana sayfaya dönüş: çalan TV / radyo kapanır, küçük ekrana taşınmaz.
+		 * (YouTube ve web sayfaları bu kuraldan ayrı.)
+		 */
+		static void stopAndHome(MainActivityDelegate a) {
+			try {
+				var cb = a.getMediaSessionCallback();
+				PlayableItem p = cb.getCurrentItem();
+				Object eng = cb.getEngine();
+				boolean web = (eng != null) && eng.getClass().getName().contains(".addon.web.");
+				if ((p != null) && !web) cb.onStop();
+			} catch (Exception ignore) {
+			}
 			home(a);
 		}
 
@@ -5205,6 +5278,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					path.moveTo(12, 13.5f); path.lineTo(12, 9.5f);
 					path.moveTo(12, 13.5f); path.lineTo(15, 15);
 					path.moveTo(9.5f, 3); path.lineTo(14.5f, 3);
+				}
+				case IC_CLOSE -> {
+					path.moveTo(6.5f, 6.5f); path.lineTo(17.5f, 17.5f);
+					path.moveTo(17.5f, 6.5f); path.lineTo(6.5f, 17.5f);
 				}
 				case IC_REC -> {
 					path.addCircle(12, 12, 8, Path.Direction.CW);
