@@ -1823,6 +1823,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			vsub.setShadowLayer(6 * d, 0, 0, 0xCC000000);
 			vtexts.addView(vsub);
 			videoBar.addView(vtexts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+			// Kanal listesi (Tasarım C: liste üst çubukta)
+			View vlist = circle(ctx, d, IC_LIST, 50, 0xFFE6E6E8, 0xE61A1B1F, CARD_STROKE, 1,
+					v -> clickCp(a, R.id.show_hide_bars));
+			vlist.setContentDescription("Kanal listesi");
+			var vllp = new LinearLayout.LayoutParams((int) (50 * d), (int) (50 * d));
+			vllp.setMargins(0, 0, (int) (10 * d), 0);
+			videoBar.addView(vlist, vllp);
 			// Böl: görüntü solda, kanal / radyo listesi sağda (bir daha basınca tam ekran)
 			View vsplit = circle(ctx, d, IC_SPLIT, 50, 0xFFE6E6E8, 0xE61A1B1F, CARD_STROKE, 1, v -> toggleSplit(a));
 			vsplit.setContentDescription("Ekranı böl");
@@ -1856,6 +1863,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			fl.addView(ytSplit, yslp);
 
 			// Oynatıcı alt paneli (Tasarım B): [Liste]  [Önceki] [ Oynat/Durdur ] [Sonraki]  [Menü]
+			// Oynatıcı (Tasarım C · Büyük araç düğmeleri): video hafif kararır, ortada
+			//   [Önceki]  [ OYNAT / DURDUR ]  [Sonraki]  — sağ altta küçük Seçenekler düğmesi
+			View scrim = new View(ctx);
+			scrim.setBackgroundColor(0x59000000);
+			scrim.setElevation(10 * d);
+			scrim.setVisibility(View.GONE);
+			fl.addView(scrim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.MATCH_PARENT));
 			LinearLayout pbar = new LinearLayout(ctx) {
 				@Override
 				public boolean dispatchTouchEvent(android.view.MotionEvent e) {
@@ -1864,61 +1879,64 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				}
 			};
 			pbar.setOrientation(LinearLayout.HORIZONTAL);
-			pbar.setGravity(Gravity.CENTER_VERTICAL);
-			int pbp = (int) (10 * d);
-			pbar.setPadding(pbp, pbp, pbp, pbp);
-			GradientDrawable pbbg = new GradientDrawable();
-			pbbg.setCornerRadius(40 * d);
-			pbbg.setColor(0xF01A1B1F);
-			pbbg.setStroke((int) d, CARD_STROKE);
-			pbar.setBackground(pbbg);
+			pbar.setGravity(Gravity.CENTER);
 			pbar.setElevation(18 * d);
 			pbar.setVisibility(View.GONE);
-			View pList = circle(ctx, d, IC_LIST, 56, 0xFFE6E6E8, 0xFF26272C, 0xFF26272C, 1,
-					v -> clickCp(a, R.id.show_hide_bars));
-			View pPrev = circle(ctx, d, IC_PREV, 56, 0xFFE6E6E8, 0x00000000, 0x00000000, 0, v -> {
+			View pPrev = circle(ctx, d, IC_PREV, 72, 0xFFFFFFFF, 0xCC0B0B0C, 0x33FFFFFF, 1, v -> {
 				var cb = a.getMediaSessionCallback();
 				if (cb != null) cb.onSkipToPrevious();
 			});
-			LineIcon playIc = new LineIcon(IC_PAUSE, 0xFF111214, (int) (2.4f * d));
+			LineIcon playIc = new LineIcon(IC_PAUSE, 0xFF111214, (int) (3f * d));
 			ImageView pPlay = new ImageView(ctx);
 			pPlay.setImageDrawable(playIc);
-			pPlay.setPadding((int) (26 * d), (int) (16 * d), (int) (26 * d), (int) (16 * d));
+			int ppp = (int) (30 * d);
+			pPlay.setPadding(ppp, ppp, ppp, ppp);
 			GradientDrawable ppbg = new GradientDrawable();
-			ppbg.setCornerRadius(32 * d);
+			ppbg.setShape(GradientDrawable.OVAL);
 			ppbg.setColor(AMBER);
 			pPlay.setBackground(ppbg);
+			pPlay.setElevation(6 * d);
 			pPlay.setContentDescription("Oynat / Durdur");
+			pPlay.setOnTouchListener((v, e) -> {
+				int act = e.getActionMasked();
+				if (act == MotionEvent.ACTION_DOWN) v.animate().scaleX(0.92f).scaleY(0.92f).setDuration(70).start();
+				else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL)
+					v.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
+				return false;
+			});
 			pPlay.setOnClickListener(v -> {
 				var cb = a.getMediaSessionCallback();
 				if (cb == null) return;
-				if (cb.isPlaying()) cb.onPause();
-				else cb.onPlay();
+				if (cb.isPlaying()) {
+					cb.onPause();
+					playIc.setType(IC_PLAY2);
+				} else {
+					cb.onPlay();
+					playIc.setType(IC_PAUSE);
+				}
 			});
-			View pNext = circle(ctx, d, IC_NEXT, 56, 0xFFE6E6E8, 0x00000000, 0x00000000, 0, v -> {
+			View pNext = circle(ctx, d, IC_NEXT, 72, 0xFFFFFFFF, 0xCC0B0B0C, 0x33FFFFFF, 1, v -> {
 				var cb = a.getMediaSessionCallback();
 				if (cb != null) cb.onSkipToNext();
 			});
-			View pMenu = circle(ctx, d, IC_SETTINGS, 56, 0xFFE6E6E8, 0xFF26272C, 0xFF26272C, 1,
-					v -> clickCp(a, R.id.control_menu_button));
-			pList.setContentDescription("Kanal listesi");
-			pMenu.setContentDescription("Seçenekler");
-			int bs = (int) (56 * d);
-			pbar.addView(pList, new LinearLayout.LayoutParams(bs, bs));
-			pbar.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
-			pbar.addView(pPrev, new LinearLayout.LayoutParams(bs, bs));
-			var pplp = new LinearLayout.LayoutParams((int) (104 * d), (int) (64 * d));
-			pplp.setMargins((int) (18 * d), 0, (int) (18 * d), 0);
+			pPrev.setContentDescription("Önceki kanal");
+			pNext.setContentDescription("Sonraki kanal");
+			pbar.addView(pPrev, new LinearLayout.LayoutParams((int) (72 * d), (int) (72 * d)));
+			var pplp = new LinearLayout.LayoutParams((int) (110 * d), (int) (110 * d));
+			pplp.setMargins((int) (32 * d), 0, (int) (32 * d), 0);
 			pbar.addView(pPlay, pplp);
-			pbar.addView(pNext, new LinearLayout.LayoutParams(bs, bs));
-			pbar.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
-			pbar.addView(pMenu, new LinearLayout.LayoutParams(bs, bs));
+			pbar.addView(pNext, new LinearLayout.LayoutParams((int) (72 * d), (int) (72 * d)));
 			pbar.setTag(PBAR_TAG);
-			int pbw = Math.min((int) (620 * d), ctx.getResources().getDisplayMetrics().widthPixels - (int) (24 * d));
-			var pblp = new FrameLayout.LayoutParams(pbw, ViewGroup.LayoutParams.WRAP_CONTENT,
-					Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-			pblp.setMargins(0, 0, 0, (int) (14 * d));
-			fl.addView(pbar, pblp);
+			fl.addView(pbar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+					ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+			View pMenu = circle(ctx, d, IC_SETTINGS, 50, 0xFFE6E6E8, 0xCC0B0B0C, 0x33FFFFFF, 1,
+					v -> clickCp(a, R.id.control_menu_button));
+			pMenu.setContentDescription("Seçenekler");
+			pMenu.setElevation(18 * d);
+			pMenu.setVisibility(View.GONE);
+			var pmlp = new FrameLayout.LayoutParams((int) (50 * d), (int) (50 * d), Gravity.BOTTOM | Gravity.END);
+			pmlp.setMargins(0, 0, (int) (16 * d), (int) (16 * d));
+			fl.addView(pMenu, pmlp);
 
 			// ---- Seyir oynatıcısı: listelerde Fermata'nın eski alt çubuğunun yerine ----
 			// Koyu kart: üstte ince altın ilerleme çizgisi, solda kanal / radyo simgesi,
@@ -2192,6 +2210,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if (web) hideYoutubeInfo(a);
 				// Tam ekran TV'de Fermata'nın ince paneli yerine bizim büyük panelimiz
 				setVis(pbar, vbShow);
+				setVis(scrim, vbShow);
+				setVis(pMenu, vbShow);
 				boolean ytCur = isYoutubePlaying(a);
 				if (cpv != null) {
 					// Fermata'nın eski alt oynatıcı çubuğu ana sayfada, web / YouTube / YT Müzik
@@ -2300,33 +2320,34 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		 * Her yerleşimde ekran genişliğine göre yeniden ayarla; dar ekranda düğmeleri küçült.
 		 */
 		private static void fitPlayerBar(LinearLayout pbar, FrameLayout fl, float d) {
-			int w = fl.getWidth();
-			if (w <= 0) return;
-			int pbw = Math.min((int) (620 * d), w - (int) (24 * d));
-			var lp = (FrameLayout.LayoutParams) pbar.getLayoutParams();
-			boolean compact = pbw < (int) (420 * d);
-			int bs = (int) ((compact ? 50 : 56) * d);
-			int playW = (int) ((compact ? 84 : 104) * d);
-			int playH = (int) ((compact ? 58 : 64) * d);
-			int playM = (int) ((compact ? 8 : 18) * d);
-			boolean changed = lp.width != pbw;
+			int w = fl.getWidth(), h = fl.getHeight();
+			if ((w <= 0) || (h <= 0)) return;
+			// Tasarım C: kısa kenara göre büyüklük (dar / alçak ekranda biraz küçülür)
+			float m = Math.min(w, h) / d;
+			boolean compact = m < 360;
+			int side = (int) ((compact ? 60 : 72) * d);
+			int play = (int) ((compact ? 88 : 110) * d);
+			int gap = (int) ((compact ? 22 : 32) * d);
 			for (int i = 0, n = pbar.getChildCount(); i < n; i++) {
 				View c = pbar.getChildAt(i);
 				var clp = (LinearLayout.LayoutParams) c.getLayoutParams();
-				if (clp.weight > 0) continue;
-				boolean play = c instanceof ImageView && clp.leftMargin > 0;
-				int cw = play ? playW : bs, ch = play ? playH : bs, cm = play ? playM : 0;
-				if (clp.width != cw || clp.height != ch || clp.leftMargin != cm) {
-					clp.width = cw;
-					clp.height = ch;
-					clp.leftMargin = cm;
-					clp.rightMargin = cm;
+				boolean isPlay = (i == 1);
+				int sz = isPlay ? play : side;
+				int mg = isPlay ? gap : 0;
+				if (clp.width != sz || clp.height != sz || clp.leftMargin != mg) {
+					clp.width = sz;
+					clp.height = sz;
+					clp.leftMargin = mg;
+					clp.rightMargin = mg;
 					c.setLayoutParams(clp);
+					if (isPlay) {
+						int pp = (int) (sz * 0.28f);
+						c.setPadding(pp, pp, pp, pp);
+					} else {
+						int pp = (int) (sz * 0.27f);
+						c.setPadding(pp, pp, pp, pp);
+					}
 				}
-			}
-			if (changed) {
-				lp.width = pbw;
-				pbar.setLayoutParams(lp);
 			}
 		}
 
