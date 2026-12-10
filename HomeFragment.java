@@ -171,6 +171,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		builtLand = land ? 1 : 0;
 		migrateDesignB(ctx);
 		restoreYoutube();
+		releaseMiniVideo(null);
 		miniVideo = null;
 		headerView = null;
 		container.removeAllViews();
@@ -1064,7 +1065,23 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	@Override
 	public void onDestroyView() {
 		restoreYoutube();
+		releaseMiniVideo(null);
 		super.onDestroyView();
+	}
+
+	/**
+	 * Küçük ekranı kaldırmadan ÖNCE görüntüyü oynatıcının asıl ekranına geçir. Önce kaldırılınca
+	 * oynatıcı yok olmuş yüzeyi bırakmayı bekliyor, uygulama 1-2 sn donuyordu: ekranda bir önceki
+	 * sayfa kalıyor, TV / radyo sayfası geç geliyordu.
+	 */
+	private void releaseMiniVideo(MainActivityDelegate a) {
+		VideoView v = miniVideo;
+		if (v == null) return;
+		try {
+			if (a == null) a = MainActivityDelegate.get(v.getContext());
+			a.getMediaSessionCallback().removeVideoView(v);
+		} catch (Exception ignore) {
+		}
 	}
 
 	/** TV çalıyorsa görüntüyü ana sayfadaki alanda gösterir; dokununca oynatıcıya geçer. */
@@ -1126,6 +1143,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				}
 			});
 		} else if (!show && (miniVideo != null)) {
+			releaseMiniVideo(a);
 			videoSlot.removeAllViews();
 			miniVideo = null;
 			videoSlot.setVisibility(slotKeepsSpace ? View.INVISIBLE : View.GONE);
