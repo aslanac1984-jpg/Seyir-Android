@@ -503,7 +503,16 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (cb == null) return;
 			// YouTube: oynatma isteğini doğrudan sayfadaki videoya da ilet; yalnız Fermata'ya
 			// söyleyince küçük ekrandaki video kıpırdamıyordu
-			if (isYoutubePlaying(a0)) ytPlayPause(a0, !cb.isPlaying());
+			if (isYoutubePlaying(a0)) {
+				boolean play = !cb.isPlaying();
+				ytPlayPause(a0, play);
+				// Fermata'nın durumu sayfadaki videonun "playing / pause" olaylarıyla kendiliğinden güncellenir
+				if (play) cb.onPlay();
+				else cb.onPause();
+				v.postDelayed(this::updateNowPlaying, 400);
+				v.postDelayed(this::updateNowPlaying, 1200);
+				return;
+			}
 			if (cb.isPlaying()) cb.onPause();
 			else if (cb.getCurrentItem() != null) cb.onPlay();
 			else Toast.makeText(v.getContext(), "Önce bir kanal, radyo ya da şarkı seçin",
@@ -625,10 +634,35 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			wv.resumeTimers();
 		} catch (Exception ignore) {
 		}
-		wv.evaluateJavascript(play
-				? "(function(){var v=document.querySelector('video');if(!v)return;v.muted=false;" +
-				"var r=v.play();if(r&&r.catch)r.catch(function(){});})()"
-				: "(function(){var v=document.querySelector('video');if(v)v.pause();})()", null);
+		// Oynat: birkaç saniye "kendiliğinden duraklama"ya karşı korunsun. Duraklat: koruma hemen kalksın.
+		wv.evaluateJavascript(YT_KEEP_JS + (play ? "window.__seyirKeep(6000);" : "window.__seyirKeep(0);" +
+				"(function(){var v=window.__seyirVid&&window.__seyirVid();if(v)v.pause();})();"), null);
+	}
+
+	/**
+	 * Küçük ekrana geçerken (WebView yer değiştirirken) Android'in WebView'i bir an "gizli" sayıp
+	 * videoyu durdurması ve YouTube'un kendi oynatıcısının da duraklamada kalması sorunu: belirli bir
+	 * süre boyunca kendiliğinden gelen duraklamalarda video yeniden oynatılır. Kullanıcı duraklatınca
+	 * (Seyir düğmesi, sesli komut, direksiyon tuşu) koruma kapanır.
+	 */
+	static final String YT_KEEP_JS = "(function(){if(window.__seyirKeep)return;var until=0,tries=0;" +
+			"function vid(){return document.querySelector('#player-container-id video')||" +
+			"document.querySelector('.html5-video-player video')||document.querySelector('video');}" +
+			"window.__seyirVid=vid;" +
+			"function play(){var v=vid();if(!v||v.ended)return;if(!v.paused)return;v.muted=false;" +
+			"var p=document.getElementById('movie_player');" +
+			"try{if(p&&p.playVideo){p.playVideo();}}catch(e){}" +
+			"setTimeout(function(){var w=vid();if(w&&w.paused&&!w.ended){var r=w.play();if(r&&r.catch)r.catch(function(){});}},120);}" +
+			"window.__seyirKeep=function(ms){until=ms>0?Date.now()+ms:0;tries=0;if(ms>0)play();};" +
+			"window.__seyirKeepPlay=play;" +
+			"document.addEventListener('pause',function(e){if(!until||Date.now()>until||tries>6)return;" +
+			"var v=e.target;if(!v||v.tagName!=='VIDEO'||v.ended||v!==vid())return;tries++;" +
+			"setTimeout(play,250);},true);})();";
+
+	/** Kullanıcı başka bir yerden (ör. Fermata'nın kendi düğmesi) duraklatırsa koruma kalksın. */
+	private static void ytKeep(View w, int ms) {
+		if (!(w instanceof android.webkit.WebView wv)) return;
+		wv.evaluateJavascript(YT_KEEP_JS + "window.__seyirKeep(" + ms + ");", null);
 	}
 
 	// ---- YouTube'u da küçük ekranda göster: YouTube sayfası (WebView) geçici olarak buraya taşınır
@@ -760,6 +794,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		// --- Oynatma ---
 		var cb = a.getMediaSessionCallback();
 		if (starts(s, "durdur", "duraklat", "dur", "beklet", "sustur") || s.equals("pause")) {
+			ytKeep(findYoutubeWeb(a), 0);
 			if (cb != null) cb.onPause();
 			return true;
 		}
@@ -1046,6 +1081,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				}
 				return;
 			}
+			boolean wasPlaying = false;
+			try {
+				wasPlaying = a.getMediaSessionCallback().isPlaying();
+			} catch (Exception ignore) {
+			}
+			// Taşımadan ÖNCE korumayı kur: taşıma sırasındaki duraklama hemen geri alınsın
+			if (wasPlaying) ytKeep(wv, 6000);
 			exitWebFullScreen(a);
 			wv.setVisibility(View.VISIBLE);
 			if (miniVideo != null) updateMiniVideo(a, false);
@@ -1079,6 +1121,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					ViewGroup.LayoutParams.MATCH_PARENT));
 			ytWeb = wv;
 			setYoutubeMini(wv, true);
+			if (wasPlaying && (wv instanceof android.webkit.WebView w2)) {
+				try {
+					w2.onResume();
+					w2.resumeTimers();
+				} catch (Exception ignore) {
+				}
+				// Yeni yerine yerleştikten sonra da: çalıyorduysa çalmaya devam etsin
+				for (int d : new int[]{150, 700, 1500}) {
+					w2.postDelayed(() -> w2.evaluateJavascript(YT_KEEP_JS + "window.__seyirKeepPlay();", null), d);
+				}
+			}
 			videoSlot.setVisibility(View.VISIBLE);
 			if (slotKeepsSpace && (headerView != null)) headerView.setVisibility(View.GONE);
 		} else if (!show && (ytWeb != null)) {
@@ -2071,6 +2124,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				var cb = a.getMediaSessionCallback();
 				if (cb == null) return;
 				if (cb.isPlaying()) {
+					ytKeep(findYoutubeWeb(a), 0);
 					cb.onPause();
 					playIc.setType(IC_PLAY2);
 				} else {
@@ -2275,7 +2329,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			lPlay.setOnClickListener(v -> {
 				var cb = a.getMediaSessionCallback();
 				if (cb == null) return;
-				if (cb.isPlaying()) cb.onPause();
+				if (cb.isPlaying()) {
+					ytKeep(findYoutubeWeb(a), 0);
+					cb.onPause();
+				}
 				else cb.onPlay();
 				v.postDelayed(lUpdate, 250);
 			});
@@ -4553,6 +4610,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				sleepR = null;
 				sleepAt = 0;
 				var cb = a.getMediaSessionCallback();
+				ytKeep(findYoutubeWeb(a), 0);
 				if (cb != null) cb.onPause();
 				toast("Uyku zamanlayıcı: yayın durduruldu");
 			};
