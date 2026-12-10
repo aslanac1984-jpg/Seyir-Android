@@ -82,6 +82,17 @@ jobs:
             sed -i '0,/^\(\s*\)sub1 = set.subSet(o -> o.title = R.string.interface_prefs);/s//\1HomeFragment.addSeyirSettings(a, set);\n\1sub1 = set.subSet(o -> o.title = R.string.interface_prefs);/' "$SF"
           fi
           grep -n "addSeyirSettings" "$SF"
+          # "Hey Seyir" arkada dinlerken radyo / TV sesi kesilmesin (her dinleme turunda kisilip aciliyordu)
+          MC=Fermata/fermata/src/main/java/me/aap/fermata/media/service/MediaSessionCallback.java
+          if ! grep -q "seyirIgnoreFocusLoss" "$MC"; then
+            sed -i 's|^\(\s*\)Log.i("Audio focus event received: ", focusChange);|&\n\1if ((focusChange == AUDIOFOCUS_LOSS_TRANSIENT) \&\& me.aap.fermata.ui.fragment.HomeFragment.seyirIgnoreFocusLoss()) return;|' "$MC"
+          fi
+          grep -n "seyirIgnoreFocusLoss" "$MC"
+          # Asistan dinlerken "Hey Seyir" dinlemesi dursun: iki dinleyici çakışıp komutu kaçırıyordu
+          if ! grep -q "seyirVoiceStarting" "$F"; then
+            sed -i 's|^\(\s*\)Promise<List<String>> p = new Promise<>();|\1HomeFragment.seyirVoiceStarting();\n&|' "$F"
+          fi
+          grep -n "seyirVoiceStarting" "$F"
 
       - name: Kokpit gorunumunu uygula
         run: |

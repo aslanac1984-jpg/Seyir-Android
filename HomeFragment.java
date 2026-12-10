@@ -1572,6 +1572,23 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		return isYoutube(f) || n.contains("WebBrowser") || n.contains("Web");
 	}
 
+	/** Fermata'nın asistanı dinlemeye başlıyor: "Hey Seyir" dinlemesi bir süre beklesin. */
+	public static void seyirVoiceStarting() {
+		try {
+			SeyirAi.Wake.pauseFor(10000);
+		} catch (Throwable ignore) {
+		}
+	}
+
+	/** Fermata ses odağı: "Hey Seyir" arkada dinlerken kısa odak kaybında sesi kesme. */
+	public static boolean seyirIgnoreFocusLoss() {
+		try {
+			return SeyirAi.ignoreFocusLoss();
+		} catch (Throwable ex) {
+			return false;
+		}
+	}
+
 	public static boolean seyirBack(MainActivityDelegate a) {
 		if (a.getActiveMenu() != null) return false;
 		if (HomeEditor.hide(a)) return true;
@@ -1993,7 +2010,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					// Fermata'nın eski alt oynatıcı çubuğu ana sayfada, web / YouTube / YT Müzik
 					// sayfalarında ve YouTube çalarken görünmesin. Ekrandan kaydırmak yetmiyordu:
 					// yeri boş kalıp sayfanın altında siyah bir bant bırakıyordu, boyunu da sıfırla.
-					boolean hideCp = home0 || vbShow || ytCur || web;
+					// Yalnız TV / radyo / müzik listelerinde kalsın (ayarlar vb. ekranlarda da görünmesin)
+					boolean hideCp = home0 || vbShow || ytCur || web || !(f instanceof MediaLibFragment);
 					float ty = hideCp ? cpv.getHeight() * 3f + 400 : 0f;
 					if (cpv.getTranslationY() != ty) cpv.setTranslationY(ty);
 					ViewGroup.LayoutParams cph = cpv.getLayoutParams();
@@ -2787,6 +2805,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		// ---- "Hey Seyir": uygulama açıkken sürekli dinleme ----
+		static boolean ignoreFocusLoss() {
+			return Wake.running && !Wake.paused && !speaking;
+		}
+
 		static final class Wake {
 			private static android.speech.SpeechRecognizer rec;
 			private static MainActivityDelegate act;
@@ -2863,7 +2885,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				int i = n.indexOf(w);
 				if (i >= 0) return i + w.length();
 				String last = w.substring(w.lastIndexOf(' ') + 1);
-				for (String v : new String[]{last, "seyir", "seyit", "seyr", "sayir", "seyyir", "sefir"}) {
+				for (String v : new String[]{last, "seyir", "seyit", "seyr", "sayir", "seyyir", "sefir",
+						"seyri", "sevir", "seyid", "siyir", "seir"}) {
 					int j = n.indexOf(v);
 					if (j >= 0 && (j == 0 || n.startsWith("hey") || n.startsWith("hay") || n.startsWith("ey")
 							|| n.startsWith("hi"))) return j + v.length();
@@ -2896,6 +2919,19 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					}
 					return;
 				}
+			}
+
+			static void pauseFor(long ms) {
+				if (!running) return;
+				paused = true;
+				VOICE_H.removeCallbacksAndMessages(WAKE_TOKEN);
+				if (rec != null) {
+					try {
+						rec.cancel();
+					} catch (Exception ignore) {
+					}
+				}
+				resumeLater(ms);
 			}
 
 			private static void resumeLater(long ms) {
