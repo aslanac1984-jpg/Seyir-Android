@@ -143,7 +143,9 @@ jobs:
         working-directory: Fermata
         run: |
           chmod +x gradlew
-          ./gradlew packageAutoReleaseUniversalApk -PABI=arm64-v8a --no-daemon --stacktrace
+          # Indirme takilirsa (gecici ag hatasi) bir kez daha dene
+          ./gradlew packageAutoReleaseUniversalApk -PABI=arm64-v8a --no-daemon --stacktrace \
+            || (sleep 20 && ./gradlew packageAutoReleaseUniversalApk -PABI=arm64-v8a --no-daemon --stacktrace)
 
       - name: APK bul ve imzala
         run: |
