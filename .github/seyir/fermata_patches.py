@@ -75,3 +75,18 @@ patch(MSC,
       "\t\t\t}\n"
       "\t\t}\n",
       "seyirStopLive")
+
+MAD = "fermata/src/main/java/me/aap/fermata/ui/activity/MainActivityDelegate.java"
+
+# 4) Sesli asistan dinlerken cikan pencere: kare resim yerine yuvarlak, sese gore atan animasyon
+patch(MAD,
+      "\t\t\t\tlayout.addView(img);\n\t\t\t\tlayout.addView(text);\n",
+      "\t\t\t\tlayout.addView(img);\n\t\t\t\tlayout.addView(text);\n"
+      "\t\t\t\tme.aap.fermata.ui.fragment.HomeFragment.seyirVoiceRound(layout, img, size); // seyirVoiceRound\n",
+      "seyirVoiceRound")
+patch(MAD,
+      "\t\tpublic void onRmsChanged(float rmsdB) {\n\t\t}\n",
+      "\t\tpublic void onRmsChanged(float rmsdB) {\n"
+      "\t\t\tme.aap.fermata.ui.fragment.HomeFragment.seyirVoiceRms(rmsdB); // seyirVoiceRms\n"
+      "\t\t}\n",
+      "seyirVoiceRms")

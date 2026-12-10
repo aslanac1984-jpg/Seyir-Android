@@ -2110,6 +2110,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 			View back = circle(ctx, d, IC_BACK, 48, GOLD, 0xFF2A2418, GOLD, 2, v -> back(a));
 			pill.addView(back);
+			// Sürücüye yakın: Geri'nin hemen yanında Ana sayfa, onun yanında sesli asistan
+			View lhome = circle(ctx, d, IC_HOME, 48, 0xFFFFFFFF, 0xFF1F2025, 0xFF34353B, 1, v -> home(a));
+			lhome.setContentDescription("Ana sayfa");
+			var lhlp = new LinearLayout.LayoutParams((int) (48 * d), (int) (48 * d));
+			lhlp.setMargins((int) (6 * d), 0, 0, 0);
+			pill.addView(lhome, lhlp);
+			View lmic = circle(ctx, d, IC_MIC, 48, 0xFF111214, AMBER, AMBER, 1, v -> a.startVoiceAssistant());
+			lmic.setContentDescription("Sesli asistan");
+			var lmlp = new LinearLayout.LayoutParams((int) (48 * d), (int) (48 * d));
+			lmlp.setMargins((int) (6 * d), 0, 0, 0);
+			pill.addView(lmic, lmlp);
 
 			TextView title = new TextView(ctx);
 			title.setTextSize(20);
@@ -2137,17 +2148,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				else toggleSplit(a);
 			});
 			splitBtn.setContentDescription("Ekranı böl");
-			for (View b : new View[]{grid, add, splitBtn, mic}) {
+			for (View b : new View[]{grid, add, splitBtn}) {
 				var lp = new LinearLayout.LayoutParams((int) (44 * d), (int) (44 * d));
 				lp.setMargins((int) (4 * d), 0, 0, 0);
 				pill.addView(b, lp);
 			}
 			bar.addView(pill, new LinearLayout.LayoutParams(0, pillH, 1f));
 
-			View home = circle(ctx, d, IC_HOME, 60, 0xFFFFFFFF, 0xFF17181C, 0xFF2C2D33, 1, v -> home(a));
-			var hlp = new LinearLayout.LayoutParams(pillH, pillH);
-			hlp.setMargins((int) (8 * d), 0, 0, 0);
-			bar.addView(home, hlp);
 
 			fl.addView(bar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 					ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
@@ -2235,12 +2242,6 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			var vslp = new LinearLayout.LayoutParams((int) (50 * d), (int) (50 * d));
 			vslp.setMargins(0, 0, (int) (10 * d), 0);
 			videoBar.addView(vsplit, vslp);
-			View vmic = circle(ctx, d, IC_MIC, 50, 0xFF111214, AMBER, AMBER, 1, v -> a.startVoiceAssistant());
-			videoBar.addView(vmic);
-			View vhome = circle(ctx, d, IC_HOME, 50, 0xFFE6E6E8, 0xE61A1B1F, CARD_STROKE, 1, v -> home(a));
-			var vhlp = new LinearLayout.LayoutParams((int) (50 * d), (int) (50 * d));
-			vhlp.setMargins((int) (10 * d), 0, 0, 0);
-			videoBar.addView(vhome, vhlp);
 			fl.addView(videoBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 					ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
 
@@ -2394,6 +2395,21 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			tvBack.setVisibility(View.GONE);
 			var tblp = new FrameLayout.LayoutParams((int) (56 * d), (int) (56 * d), Gravity.BOTTOM | Gravity.START);
 			tblp.setMargins((int) (16 * d), 0, 0, (int) (16 * d));
+			// Sol altta üst üste: Geri (en altta), Ana sayfa, sesli asistan — sürücü tarafı
+			View tvHome = circle(ctx, d, IC_HOME, 56, 0xFFFFFFFF, 0xCC0B0B0C, 0x55FFFFFF, 1, v -> home(a));
+			tvHome.setContentDescription("Ana sayfa");
+			tvHome.setElevation(18 * d);
+			tvHome.setVisibility(View.GONE);
+			var thlp = new FrameLayout.LayoutParams((int) (56 * d), (int) (56 * d), Gravity.BOTTOM | Gravity.START);
+			thlp.setMargins((int) (16 * d), 0, 0, (int) (84 * d));
+			fl.addView(tvHome, thlp);
+			View tvMic = circle(ctx, d, IC_MIC, 56, 0xFF111214, AMBER, AMBER, 1, v -> a.startVoiceAssistant());
+			tvMic.setContentDescription("Sesli asistan");
+			tvMic.setElevation(18 * d);
+			tvMic.setVisibility(View.GONE);
+			var tmlp = new FrameLayout.LayoutParams((int) (56 * d), (int) (56 * d), Gravity.BOTTOM | Gravity.START);
+			tmlp.setMargins((int) (16 * d), 0, 0, (int) (152 * d));
+			fl.addView(tvMic, tmlp);
 			fl.addView(tvBack, tblp);
 
 			// ---- Seyir oynatıcısı: listelerde Fermata'nın eski alt çubuğunun yerine ----
@@ -2691,6 +2707,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				setVis(scrim, vbShow);
 				setVis(pMenu, vbShow);
 				setVis(tvBack, vbShow);
+				setVis(tvHome, vbShow);
+				setVis(tvMic, vbShow);
 				Extra.tvFull = full && !web && !home0;
 				setVis(vrec, vbShow && (Extra.canRecord(a.getCurrentPlayable()) || Extra.recOn));
 				if (vbShow) recStyle(vrec);
@@ -5246,6 +5264,99 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					+ android.net.Uri.encode(addr));
 			say(a, "Yol tarifi: " + what);
 			return true;
+		}
+	}
+
+	// ---- Sesli asistan dinlerken: yuvarlak, sese göre atan animasyon ----
+	private static java.lang.ref.WeakReference<VoiceOrb> voiceOrb;
+
+	/** Fermata'nın dinleme penceresi kurulunca çağrılır: kare resim yerine yuvarlak animasyon. */
+	public static void seyirVoiceRound(ViewGroup layout, View img, int size) {
+		try {
+			VoiceOrb o = new VoiceOrb(layout.getContext());
+			int i = Math.max(0, layout.indexOfChild(img));
+			layout.removeView(img);
+			layout.addView(o, i, new ViewGroup.MarginLayoutParams(size, size));
+			voiceOrb = new java.lang.ref.WeakReference<>(o);
+			for (int k = 0; k < layout.getChildCount(); k++) {
+				if (layout.getChildAt(k) instanceof TextView t) {
+					t.setTextColor(0xFFF2F2F3);
+					t.setTextSize(17);
+					t.setShadowLayer(10, 0, 0, 0xE6000000);
+				}
+			}
+			// Pencerenin kare zemini görünmesin: yalnızca yuvarlak kalsın
+			layout.post(() -> {
+				View v = layout;
+				while (v != null) {
+					if (v.getClass().getSimpleName().equals("OverlayMenuView")) {
+						v.setBackground(null);
+						v.setElevation(0);
+						break;
+					}
+					v = (v.getParent() instanceof View pv) ? pv : null;
+				}
+			});
+		} catch (Throwable ignore) {
+		}
+	}
+
+	public static void seyirVoiceRms(float db) {
+		VoiceOrb o = (voiceOrb == null) ? null : voiceOrb.get();
+		if (o != null) o.level(db);
+	}
+
+	static final class VoiceOrb extends View {
+		private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+		private final long t0 = SystemClock.uptimeMillis();
+		private final LineIcon mic;
+		private float lvl, tgt;
+
+		VoiceOrb(Context ctx) {
+			super(ctx);
+			float den = ctx.getResources().getDisplayMetrics().density;
+			mic = new LineIcon(IC_MIC, 0xFF111214, Math.max(2, (int) (2.6f * den)));
+		}
+
+		void level(float db) {
+			tgt = Math.max(tgt, Math.max(0f, Math.min(1f, (db + 2f) / 12f)));
+		}
+
+		@Override
+		protected void onDraw(android.graphics.Canvas c) {
+			float w = getWidth(), h = getHeight();
+			if ((w <= 0) || (h <= 0)) return;
+			float cx = w / 2f, cy = h / 2f, R = Math.min(w, h) / 2f;
+			lvl += (tgt - lvl) * 0.25f;
+			tgt *= 0.9f;
+			float t = (SystemClock.uptimeMillis() - t0) / 1000f;
+			float r0 = R * 0.40f * (1f + 0.18f * lvl);
+			// Dışa yayılan halkalar
+			p.setShader(null);
+			p.setStyle(Paint.Style.STROKE);
+			p.setStrokeWidth(R * 0.035f);
+			for (int k = 0; k < 3; k++) {
+				float ph = ((t * 0.55f) + (k / 3f)) % 1f;
+				float rr = r0 + (R * 0.98f - r0) * ph;
+				int al = (int) ((1f - ph) * (110 + 120 * lvl));
+				p.setColor((Math.min(255, al) << 24) | (AMBER & 0xFFFFFF));
+				c.drawCircle(cx, cy, rr, p);
+			}
+			// Yumuşak parıltı
+			p.setStyle(Paint.Style.FILL);
+			float gr = r0 * (1.55f + 0.35f * lvl);
+			p.setShader(new android.graphics.RadialGradient(cx, cy, gr, 0x77E0A34A, 0x00E0A34A,
+					android.graphics.Shader.TileMode.CLAMP));
+			c.drawCircle(cx, cy, gr, p);
+			// Ortadaki yuvarlak
+			p.setShader(new android.graphics.RadialGradient(cx, cy - r0 * 0.35f, r0 * 1.35f, 0xFFFFD58A,
+					0xFFD18F2E, android.graphics.Shader.TileMode.CLAMP));
+			c.drawCircle(cx, cy, r0, p);
+			p.setShader(null);
+			int s = (int) (r0 * 1.05f);
+			mic.setBounds((int) (cx - s / 2f), (int) (cy - s / 2f), (int) (cx + s / 2f), (int) (cy + s / 2f));
+			mic.draw(c);
+			postInvalidateOnAnimation();
 		}
 	}
 
