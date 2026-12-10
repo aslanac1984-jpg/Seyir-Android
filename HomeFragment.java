@@ -1783,11 +1783,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					new int[]{0xE6111214, 0x99111214, 0x00111214}));
 			videoBar.setElevation(16 * d);
 			videoBar.setVisibility(View.GONE);
-			videoBar.addView(circle(ctx, d, IC_BACK, 50, AMBER, 0xE61A1B1F, CARD_STROKE, 1,
-					v -> { if (!seyirBack(a)) a.onBackPressed(); }));
+			// Geri düğmesi artık sol alt köşede (aşağıda: tvBack)
 			LinearLayout vtexts = new LinearLayout(ctx);
 			vtexts.setOrientation(LinearLayout.VERTICAL);
-			vtexts.setPadding((int) (14 * d), 0, (int) (10 * d), 0);
+			vtexts.setPadding((int) (6 * d), 0, (int) (10 * d), 0);
 			LinearLayout vrow = new LinearLayout(ctx);
 			vrow.setOrientation(LinearLayout.HORIZONTAL);
 			vrow.setGravity(Gravity.CENTER_VERTICAL);
@@ -1824,8 +1823,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			vtexts.addView(vsub);
 			videoBar.addView(vtexts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 			// Kanal listesi (Tasarım C: liste üst çubukta)
-			View vlist = circle(ctx, d, IC_LIST, 50, 0xFFE6E6E8, 0xE61A1B1F, CARD_STROKE, 1,
-					v -> clickCp(a, R.id.show_hide_bars));
+			View vlist = circle(ctx, d, IC_LIST, 50, 0xFFE6E6E8, 0xE61A1B1F, CARD_STROKE, 1, v -> {
+				// Yayın sürerken kanal / radyo listesini aç; listeden seçilen kanal tam ekran oynar
+				try {
+					BodyLayout b = a.getBody();
+					if (b != null) b.setMode(BodyLayout.Mode.FRAME);
+				} catch (Exception ignore) {
+				}
+			});
 			vlist.setContentDescription("Kanal listesi");
 			var vllp = new LinearLayout.LayoutParams((int) (50 * d), (int) (50 * d));
 			vllp.setMargins(0, 0, (int) (10 * d), 0);
@@ -1987,6 +1992,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			var pmlp = new FrameLayout.LayoutParams((int) (50 * d), (int) (50 * d), Gravity.BOTTOM | Gravity.END);
 			pmlp.setMargins(0, 0, (int) (16 * d), (int) (16 * d));
 			fl.addView(pMenu, pmlp);
+			View tvBack = circle(ctx, d, IC_BACK, 56, AMBER, 0xCC0B0B0C, 0x66D9B25E, 1,
+					v -> { if (!seyirBack(a)) a.onBackPressed(); });
+			tvBack.setContentDescription("Geri");
+			tvBack.setElevation(18 * d);
+			tvBack.setVisibility(View.GONE);
+			var tblp = new FrameLayout.LayoutParams((int) (56 * d), (int) (56 * d), Gravity.BOTTOM | Gravity.START);
+			tblp.setMargins((int) (16 * d), 0, 0, (int) (16 * d));
+			fl.addView(tvBack, tblp);
 
 			// ---- Seyir oynatıcısı: listelerde Fermata'nın eski alt çubuğunun yerine ----
 			// Koyu kart: üstte ince altın ilerleme çizgisi, solda kanal / radyo simgesi,
@@ -2271,6 +2284,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				setVis(pbar, vbShow);
 				setVis(scrim, vbShow);
 				setVis(pMenu, vbShow);
+				setVis(tvBack, vbShow);
 				boolean ytCur = isYoutubePlaying(a);
 				if (cpv != null) {
 					// Fermata'nın eski alt oynatıcı çubuğu ana sayfada, web / YouTube / YT Müzik
