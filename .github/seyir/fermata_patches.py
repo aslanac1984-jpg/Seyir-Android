@@ -90,3 +90,44 @@ patch(MAD,
       "\t\t\tme.aap.fermata.ui.fragment.HomeFragment.seyirVoiceRms(rmsdB); // seyirVoiceRms\n"
       "\t\t}\n",
       "seyirVoiceRms")
+
+# 5) Sesli komut: canli radyo / TV duraklatilamadigi icin dinlerken calmaya devam ediyordu.
+#    Tanima, arkadaki yayini konusma sanip hic bitmiyordu (yanit gelmiyordu). Dinlerken sesi kis.
+patch(MAD,
+      "\t\t\t\tif ((eng != null) && eng.canPause()) {\n"
+      "\t\t\t\t\tcb.onPause();\n"
+      "\t\t\t\t\tplaybackState = cb.getPlaybackState();\n"
+      "\t\t\t\t} else {\n"
+      "\t\t\t\t\tplaybackState = null;\n"
+      "\t\t\t\t}\n",
+      "\t\t\t\tif ((eng != null) && eng.canPause()) {\n"
+      "\t\t\t\t\tcb.onPause();\n"
+      "\t\t\t\t\tplaybackState = cb.getPlaybackState();\n"
+      "\t\t\t\t} else {\n"
+      "\t\t\t\t\tplaybackState = null;\n"
+      "\t\t\t\t\tif (eng != null) {\n"
+      "\t\t\t\t\t\ttry {\n"
+      "\t\t\t\t\t\t\teng.mute(getContext());\n"
+      "\t\t\t\t\t\t\tseyirMuted = eng; // seyirMuteLive\n"
+      "\t\t\t\t\t\t} catch (Throwable ignore) {\n"
+      "\t\t\t\t\t\t}\n"
+      "\t\t\t\t\t}\n"
+      "\t\t\t\t}\n",
+      "seyirMuteLive")
+patch(MAD,
+      "\t\tprivate PlaybackStateCompat playbackState;\n",
+      "\t\tprivate PlaybackStateCompat playbackState;\n"
+      "\t\tprivate me.aap.fermata.media.engine.MediaEngine seyirMuted; // seyirMutedField\n",
+      "seyirMutedField")
+patch(MAD,
+      "\t\t\tplaybackState = null;\n\t\t\trecognizer.destroy();\n",
+      "\t\t\tplaybackState = null;\n"
+      "\t\t\tif (seyirMuted != null) { // seyirUnmuteLive\n"
+      "\t\t\t\ttry {\n"
+      "\t\t\t\t\tseyirMuted.unmute(getContext());\n"
+      "\t\t\t\t} catch (Throwable ignore) {\n"
+      "\t\t\t\t}\n"
+      "\t\t\t\tseyirMuted = null;\n"
+      "\t\t\t}\n"
+      "\t\t\trecognizer.destroy();\n",
+      "seyirUnmuteLive")
