@@ -1134,7 +1134,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 			videoSlot.setVisibility(View.VISIBLE);
 			if (slotKeepsSpace && (headerView != null)) headerView.setVisibility(View.GONE);
-		} else if (!show && (ytWeb != null)) {
+		} else if (show) {
+			// Küçük ekrandayken sayfa yine de tam ekrana geçtiyse hemen geri al: görüntü burada kalsın
+			if (exitWebFullScreen(a)) {
+				ytWeb.setVisibility(View.VISIBLE);
+				setYoutubeMini(ytWeb, true);
+			} else if (ytWeb.getVisibility() != View.VISIBLE) {
+				ytWeb.setVisibility(View.VISIBLE);
+			}
+		} else if (ytWeb != null) {
 			restoreYoutube();
 		}
 	}
@@ -1165,9 +1173,24 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			"';})();";
 
 	/** Küçük ekranda YouTube sayfasının yalnızca videosu görünsün (üst çubuk, liste gizli). */
+	/**
+	 * Küçük ekran yatay (geniş) olduğu için YouTube'un mobil sayfası telefonu "yan çevrilmiş" sanıp
+	 * videoyu kendiliğinden tam ekrana almaya çalışıyordu. Tam ekran katmanı ana sayfada görünmediği
+	 * için video duruyor, sonra yeniden başlıyordu (takılma). Küçük ekrandayken bu istekler yok sayılır.
+	 */
+	static final String YT_NO_FS_JS = "(function(){if(window.__seyirNoFs)return;window.__seyirNoFs=1;" +
+			"function mini(){return document.documentElement.classList.contains('seyir-mini');}" +
+			"function wrap(o,n){if(!o||typeof o[n]!=='function')return;var f=o[n];" +
+			"o[n]=function(){if(mini())return Promise.resolve();return f.apply(this,arguments);};}" +
+			"wrap(Element.prototype,'requestFullscreen');wrap(Element.prototype,'webkitRequestFullscreen');" +
+			"wrap(Element.prototype,'webkitRequestFullScreen');" +
+			"if(window.HTMLVideoElement)wrap(HTMLVideoElement.prototype,'webkitEnterFullscreen');" +
+			"if(window.screen&&screen.orientation&&typeof screen.orientation.lock==='function')" +
+			"wrap(screen.orientation,'lock');})();";
+
 	private static void setYoutubeMini(View v, boolean on) {
 		if (!(v instanceof android.webkit.WebView wv)) return;
-		wv.evaluateJavascript(YT_LAYOUT_JS + "document.documentElement.classList.toggle('seyir-mini', " + on + ");" +
+		wv.evaluateJavascript(YT_NO_FS_JS + YT_LAYOUT_JS + "document.documentElement.classList.toggle('seyir-mini', " + on + ");" +
 				(on ? "document.documentElement.classList.remove('seyir-split');" : "") +
 				"window.scrollTo(0,0);window.dispatchEvent(new Event('resize'));", null);
 	}
