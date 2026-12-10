@@ -1845,6 +1845,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			fl.addView(videoBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 					ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
 
+			// YouTube / Web / Haritalar: alt çubuk sayfayı kapatıyordu. Orada sadece solda,
+			// ekranın ortasında yarı saydam yuvarlak bir Geri düğmesi kalsın.
+			View webBack = circle(ctx, d, IC_BACK, 50, GOLD, 0x8C0B0B0C, 0x66D9B25E, 1, v -> back(a));
+			webBack.setContentDescription("Geri");
+			webBack.setElevation(18 * d);
+			webBack.setVisibility(View.GONE);
+			var wblp = new FrameLayout.LayoutParams((int) (50 * d), (int) (50 * d),
+					Gravity.CENTER_VERTICAL | Gravity.START);
+			wblp.setMargins((int) (8 * d), 0, 0, 0);
+			fl.addView(webBack, wblp);
+
 			// YouTube / web ekranında video tam ekranken bile her zaman görünen küçük "Ana sayfa" düğmesi
 			View webHome = circle(ctx, d, IC_HOME, 46, 0xFFFFFFFF, 0xCC17181C, 0xFF3A3B42, 1, v -> home(a));
 			webHome.setContentDescription("Ana sayfa");
@@ -2137,8 +2148,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					if (tb.getVisibility() != want) tb.setVisibility(want);
 				}
 
-				if (bar.getVisibility() != (show ? View.VISIBLE : View.GONE))
-					bar.setVisibility(show ? View.VISIBLE : View.GONE);
+				boolean webMin = show && isWeb(f);
+				boolean barShow = show && !webMin;
+				if (bar.getVisibility() != (barShow ? View.VISIBLE : View.GONE))
+					bar.setVisibility(barShow ? View.VISIBLE : View.GONE);
+				setVis(webBack, webMin);
 
 				// Seyir oynatıcısı: listelerde / ayarlarda bir şey çalıyorsa (YouTube ve web hariç)
 				boolean lShow = show && !isWeb(f) && !isYoutube(f) && !isYoutubePlaying(a)
@@ -2154,11 +2168,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						+ (int) (8 * d)) : 0;
 
 				// İçerik alt çubuğun altında kalmasın
-				int reserve = show ? barH : 0;
+				int reserve = barShow ? barH : 0;
 				View cp = a.getControlPanel();
 				if (cp != null) styleControlPanel(cp, d);
 				int side = (int) (10 * d);
-				int cpBottom = show ? (reserve + lbarSpace) : (home0 ? 0 : side);
+				int cpBottom = barShow ? (reserve + lbarSpace) : (home0 ? 0 : side);
 				if (cp != null && cp.getLayoutParams() instanceof
 						androidx.constraintlayout.widget.ConstraintLayout.LayoutParams clp
 						&& (clp.bottomMargin != cpBottom || clp.leftMargin != side)) {
