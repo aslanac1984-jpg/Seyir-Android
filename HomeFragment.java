@@ -1848,11 +1848,23 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			// YouTube / Web / Haritalar: alt çubuk sayfayı kapatıyordu. Orada sol alt köşede
 			// yarı saydam yuvarlak Geri, hemen üstünde Ana ekran düğmesi kalsın
 			// (YouTube'un alt sekmelerinin üstünde durur, onları kapatmaz).
-			View webBack = circle(ctx, d, IC_BACK, 50, GOLD, 0x8C0B0B0C, 0x66D9B25E, 1, v -> back(a));
+			// webFs: YouTube / web videosu tam ekranda. O zaman Geri düğmesi ekrana dokununca
+			// birkaç saniye görünür ve tam ekrandan çıkarır (küçültme düğmesiyle uğraşmadan).
+			final boolean[] webFs = {false};
+			final long[] fsShowUntil = {0};
+			final int[] liftH = {0};
+			View webBack = circle(ctx, d, IC_BACK, 50, GOLD, 0x8C0B0B0C, 0x66D9B25E, 1, v -> {
+				if (webFs[0]) {
+					fsShowUntil[0] = 0;
+					if (!exitWebFullScreen(a)) a.onBackPressed();
+				} else {
+					back(a);
+				}
+			});
 			webBack.setContentDescription("Geri");
 			webBack.setElevation(18 * d);
 			webBack.setVisibility(View.GONE);
-			final int webBackBottom = (int) (72 * d);
+			final int webBackBottom = (int) (60 * d);
 			var wblp = new FrameLayout.LayoutParams((int) (50 * d), (int) (50 * d),
 					Gravity.BOTTOM | Gravity.START);
 			wblp.setMargins((int) (12 * d), 0, 0, webBackBottom);
@@ -1865,6 +1877,23 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					Gravity.BOTTOM | Gravity.START);
 			wbhlp.setMargins((int) (12 * d), 0, 0, webBackBottom + (int) (60 * d));
 			fl.addView(webBackHome, wbhlp);
+			// Ekrana her dokunuşu yakalayan görünmez katman (dokunuşu yutmaz, alttakine geçer)
+			Runnable fsHide = () -> {
+				if (webFs[0] && System.currentTimeMillis() >= fsShowUntil[0]) setVis(webBack, false);
+			};
+			View touchCatcher = new View(ctx);
+			touchCatcher.setElevation(100 * d);
+			touchCatcher.setOnTouchListener((v, e) -> {
+				if (webFs[0] && e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+					fsShowUntil[0] = System.currentTimeMillis() + 4000;
+					setVis(webBack, true);
+					webBack.removeCallbacks(fsHide);
+					webBack.postDelayed(fsHide, 4100);
+				}
+				return false;
+			});
+			fl.addView(touchCatcher, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.MATCH_PARENT));
 
 			// YouTube / web ekranında video tam ekranken bile her zaman görünen küçük "Ana sayfa" düğmesi
 			View webHome = circle(ctx, d, IC_HOME, 46, 0xFFFFFFFF, 0xCC17181C, 0xFF3A3B42, 1, v -> home(a));
@@ -2162,7 +2191,6 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				boolean barShow = show && !webMin;
 				if (bar.getVisibility() != (barShow ? View.VISIBLE : View.GONE))
 					bar.setVisibility(barShow ? View.VISIBLE : View.GONE);
-				setVis(webBack, webMin);
 				setVis(webBackHome, webMin);
 
 				// Seyir oynatıcısı: listelerde / ayarlarda bir şey çalıyorsa (YouTube ve web hariç)
@@ -2213,11 +2241,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						flp.bottomMargin = lift;
 						bar.setLayoutParams(flp);
 					}
-					var wb1 = (FrameLayout.LayoutParams) webBack.getLayoutParams();
-					if (wb1.bottomMargin != lift + webBackBottom) {
-						wb1.bottomMargin = lift + webBackBottom;
-						webBack.setLayoutParams(wb1);
-						var wb2 = (FrameLayout.LayoutParams) webBackHome.getLayoutParams();
+					liftH[0] = lift;
+					var wb2 = (FrameLayout.LayoutParams) webBackHome.getLayoutParams();
+					if (wb2.bottomMargin != lift + webBackBottom + (int) (60 * d)) {
 						wb2.bottomMargin = lift + webBackBottom + (int) (60 * d);
 						webBackHome.setLayoutParams(wb2);
 					}
@@ -2277,6 +2303,16 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 				// Video tam ekranken alt çubuk gizli: YouTube / web'de köşedeki ana sayfa düğmesi kalsın
 				setVis(webHome, isWeb(f) && !show && !vbShow);
+				// Geri düğmesi: normal web ekranında hep, tam ekranda dokununca 4 sn
+				webFs[0] = isWeb(f) && !show && !vbShow;
+				setVis(webBack, (show && isWeb(f))
+						|| (webFs[0] && System.currentTimeMillis() < fsShowUntil[0]));
+				int wbWant = liftH[0] + (webFs[0] ? (int) (16 * d) : webBackBottom);
+				var wb1 = (FrameLayout.LayoutParams) webBack.getLayoutParams();
+				if (wb1.bottomMargin != wbWant) {
+					wb1.bottomMargin = wbWant;
+					webBack.setLayoutParams(wb1);
+				}
 				setVis(ytSplit, isYoutube(f) && !show && !vbShow);
 				setVis(splitBtn, isYoutube(f) || (video && !home0 && !isWeb(f)));
 				if (isYoutube(f)) applyYoutubeSplit(a, false);
