@@ -590,6 +590,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		// animasyon. Önceden radyo için de yüzey açılıyordu; ana sayfadan çıkınca oynatıcı o yüzeye
 		// bağlı kalıyor, sonra TV kanalı seçilince açılmıyor ve radyo çalmaya devam ediyordu.
 		boolean radioOnly = visible && !yt && !vid && (p != null) && p.isStream();
+		if (visible) pollYtMusic(a);
+		// YT Müzik Fermata'nın oynatıcısında değil, kendi sayfasında çalıyor: Fermata'da çalan yoksa
+		// küçük ekranda onun kartı (dokununca YT Müzik'e döner, X ile durur)
+		boolean ytm = visible && !yt && (p == null) && ytmPlaying;
+		updateMiniYtm(a, ytm);
 		updateMiniRadioOnly(a, radioOnly, p);
 		updateMiniYoutube(a, yt && visible);
 		updateMiniVideo(a, vid);
@@ -639,6 +644,89 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		var lp = new FrameLayout.LayoutParams(dp(38), dp(38), Gravity.TOP | Gravity.START);
 		lp.setMargins(dp(8), dp(8), 0, 0);
 		touch.addView(x, lp);
+	}
+
+	static final String PAUSE_ALL_JS =
+			"document.querySelectorAll('video,audio').forEach(function(m){try{m.pause();}catch(e){}});";
+	static volatile boolean ytmPlaying;
+	private static String ytmTitle = "";
+	private static final String YTM_TAG = "seyir_ytm";
+	private boolean ytmShown;
+
+	/** Web sayfasının (YT Müzik) WebView'i; Fermata oluşturmadıysa null. */
+	private static android.webkit.WebView webBrowserView(MainActivityDelegate a) {
+		for (FermataAddon ad : AddonManager.get().getAddons()) {
+			if (ad instanceof FermataFragmentAddon f && ad.getClass().getSimpleName().equals("WebBrowserAddon"))
+				return webViewOf(a, f.getFragmentId());
+		}
+		return null;
+	}
+
+	/** YT Müzik çalıyor mu? (bir sonraki saniyede kullanılır) */
+	private static void pollYtMusic(MainActivityDelegate a) {
+		android.webkit.WebView wv = webBrowserView(a);
+		String u = (wv == null) ? null : wv.getUrl();
+		if ((u == null) || !u.contains("music.youtube.com")) {
+			ytmPlaying = false;
+			return;
+		}
+		String t = wv.getTitle();
+		ytmTitle = (t == null) ? "" : t.replaceFirst("\\s*-\\s*YouTube Music\\s*$", "").trim();
+		wv.evaluateJavascript("(function(){var l=document.querySelectorAll('video,audio');" +
+				"for(var i=0;i<l.length;i++){if(!l[i].paused&&!l[i].ended)return '1';}return '0';})()",
+				r -> ytmPlaying = (r != null) && r.contains("1"));
+	}
+
+	private void updateMiniYtm(MainActivityDelegate a, boolean show) {
+		if (videoSlot == null) return;
+		if (show) {
+			View ov = videoSlot.findViewWithTag(YTM_TAG);
+			if (ov == null) {
+				Context ctx = videoSlot.getContext();
+				videoSlot.removeAllViews();
+				RadioVisual rv = new RadioVisual(ctx);
+				rv.setTag(YTM_TAG);
+				videoSlot.addView(rv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+						ViewGroup.LayoutParams.MATCH_PARENT));
+				FrameLayout touch = new FrameLayout(ctx);
+				touch.setClickable(true);
+				touch.setContentDescription("YouTube Müzik'e dön");
+				touch.setOnClickListener(x -> openWebStatic(a, "https://music.youtube.com"));
+				ImageView xb = new ImageView(ctx);
+				xb.setImageDrawable(new LineIcon(IC_CLOSE, 0xFFE6E6E8, dp(2)));
+				int fp = dp(9);
+				xb.setPadding(fp, fp, fp, fp);
+				GradientDrawable bg = new GradientDrawable();
+				bg.setShape(GradientDrawable.OVAL);
+				bg.setColor(0xB3111214);
+				xb.setBackground(bg);
+				xb.setClickable(true);
+				xb.setContentDescription("Kapat");
+				xb.setOnClickListener(v -> {
+					android.webkit.WebView w = webBrowserView(a);
+					if (w != null) w.evaluateJavascript(PAUSE_ALL_JS, null);
+					ytmPlaying = false;
+					updateMiniYtm(a, false);
+				});
+				var lp = new FrameLayout.LayoutParams(dp(38), dp(38), Gravity.TOP | Gravity.START);
+				lp.setMargins(dp(8), dp(8), 0, 0);
+				touch.addView(xb, lp);
+				videoSlot.addView(touch, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+						ViewGroup.LayoutParams.MATCH_PARENT));
+				ov = rv;
+			}
+			if (ov instanceof RadioVisual rv) rv.setStation(ytmTitle.isEmpty() ? "YouTube Müzik" : ytmTitle);
+			ytmShown = true;
+			videoSlot.setVisibility(View.VISIBLE);
+			if (slotKeepsSpace && (headerView != null)) headerView.setVisibility(View.GONE);
+		} else if (ytmShown) {
+			ytmShown = false;
+			if (videoSlot.findViewWithTag(YTM_TAG) != null) {
+				videoSlot.removeAllViews();
+				videoSlot.setVisibility(slotKeepsSpace ? View.INVISIBLE : View.GONE);
+				if (headerView != null) headerView.setVisibility(View.VISIBLE);
+			}
+		}
 	}
 
 	private static final String RADIO_ONLY_TAG = "seyir_radio_only";
@@ -1321,6 +1409,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			restoreYoutube();
 			try {
 				updateMiniRadioOnly(MainActivityDelegate.get(requireContext()), false, null);
+				updateMiniYtm(MainActivityDelegate.get(requireContext()), false);
 			} catch (Exception ignore) {
 			}
 			if (miniVideo != null) {
@@ -1888,9 +1977,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			Dock.exit(a);
 			return true;
 		}
-		if (isYoutube(f)) {
-			// YouTube'da geri tuşu sayfa sayfa geri gitmesin: doğrudan Seyir ana sayfasına dön
-			Dock.home(a);
+		if (isYoutube(f) || Dock.isYtMusic(a, f)) {
+			// YouTube / YT Müzik'te Geri: çalanı kapatıp ana sayfaya dön (Ana sayfa düğmesi kapatmaz)
+			Dock.closeWebAndHome(a, f);
 			return true;
 		}
 		if (a.isVideoMode()) {
@@ -3054,8 +3143,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			ToolBarView tb = a.getToolBar();
 			if (tb != null && tb.onBackPressed()) return;
 			ActivityFragment f = a.getActiveFragment();
-			if (isYoutube(f)) {
-				home(a);
+			if (isYoutube(f) || isYtMusic(a, f)) {
+				closeWebAndHome(a, f);
 				return;
 			}
 			if (f != null && f.onBackPressed()) return;
@@ -3082,6 +3171,34 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				Object eng = cb.getEngine();
 				boolean web = (eng != null) && eng.getClass().getName().contains(".addon.web.");
 				if ((p != null) && !web) cb.onStop();
+			} catch (Exception ignore) {
+			}
+			home(a);
+		}
+
+		/** Etkin ekran YouTube Müzik sayfası mı? */
+		static boolean isYtMusic(MainActivityDelegate a, ActivityFragment f) {
+			if ((f == null) || isYoutube(f) || !isWeb(f)) return false;
+			android.webkit.WebView wv = webViewOf(a, f.getFragmentId());
+			String u = (wv == null) ? null : wv.getUrl();
+			return (u != null) && u.contains("music.youtube.com");
+		}
+
+		/** YouTube / YT Müzik: sesi kes, ana sayfaya dön; küçük ekrana taşınmaz. */
+		static void closeWebAndHome(MainActivityDelegate a, ActivityFragment f) {
+			try {
+				if (isYoutube(f)) {
+					View w = findYoutubeWeb(a);
+					ytKeep(w, 0);
+					if (w instanceof android.webkit.WebView wv) wv.evaluateJavascript(PAUSE_ALL_JS, null);
+					var cb = a.getMediaSessionCallback();
+					Object eng = cb.getEngine();
+					if ((eng != null) && eng.getClass().getSimpleName().contains("Youtube")) cb.onStop();
+				} else {
+					android.webkit.WebView wv = webViewOf(a, f.getFragmentId());
+					if (wv != null) wv.evaluateJavascript(PAUSE_ALL_JS, null);
+					ytmPlaying = false;
+				}
 			} catch (Exception ignore) {
 			}
 			home(a);

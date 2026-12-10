@@ -58,3 +58,20 @@ patch("fermata/src/main/java/me/aap/fermata/media/engine/StreamEngine.java",
       "\t}\n\n"
       "\t@Override\n\tpublic void close() {\n",
       "seyirHalt")
+
+# 3) Duraklatilmis (ya da calan) canli radyo / TV varken baska bir kanal secilince eski yayin tam
+#    kapansin. Yoksa Fermata eski canli motoru "duraklatilmis" sanip yeni kanali acmiyor, radyo
+#    calmaya devam ediyordu (seyirLivePause ile gelen durum).
+patch(MSC,
+      "\tpublic void playItem(PlayableItem i, long pos) {\n\t\tplayerTask.cancel();\n",
+      "\tpublic void playItem(PlayableItem i, long pos) {\n\t\tplayerTask.cancel();\n"
+      "\t\t// seyirStopLive\n"
+      "\t\tMediaEngine seyirEng = getEngine();\n"
+      "\t\tif ((seyirEng != null) && (seyirEng.getSource() != null) && !seyirEng.canPause()\n"
+      "\t\t\t\t&& !i.equals(seyirEng.getSource())) {\n"
+      "\t\t\ttry {\n"
+      "\t\t\t\tseyirEng.stop();\n"
+      "\t\t\t} catch (Throwable ignore) {\n"
+      "\t\t\t}\n"
+      "\t\t}\n",
+      "seyirStopLive")
