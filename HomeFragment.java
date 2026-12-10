@@ -922,6 +922,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		return b.toString();
 	}
 
+	private static final java.util.regex.Pattern HOME_CMD = java.util.regex.Pattern.compile(
+			"(^| )(ana ?(sayfa|ekran|menu)[a-z]*|baslangic[a-z]*|eve (don|git|gel|gec)[a-z]*"
+					+ "|menu(ye|ya)? (don|git|gel|gec)[a-z]*)( |$)");
+
+	/** "ana sayfaya dön", "ana menüye git", "ana ekran", "eve dön"... */
+	static boolean isHomeCommand(String s) {
+		return HOME_CMD.matcher(s).find();
+	}
+
 	private static boolean has(String s, String... words) {
 		String t = " " + s + " ";
 		for (String w : words) if (t.contains(" " + w + " ")) return true;
@@ -948,14 +957,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	private static boolean seyirVoice(MainActivityDelegate a, String raw) {
 		String s = norm(raw);
 		if (s.isEmpty()) return false;
-		if (Extra.voice(a, s)) return true;
-
-		// --- Ana sayfa / ekran düzeni ---
-		if (has(s, "ana sayfa", "anasayfa", "ana ekran", "ana menu", "eve don", "geri don", "menuye don")) {
+		// --- Ana sayfa: ekler de tutsun ("ana sayfaya dön", "ana menüye git", "anasayfaya geç") ---
+		if (isHomeCommand(s) || has(s, "geri don", "geri git")) {
 			Dock.home(a);
 			say(a, "Ana sayfa");
 			return true;
 		}
+		if (Extra.voice(a, s)) return true;
 		if (has(s, "bol", "ekrani bol", "bolunmus", "yan yana", "ikiye bol", "ekrani ayir")) {
 			if (isYoutube(a.getActiveFragment())) Dock.toggleYoutubeSplit(a);
 			else Dock.toggleSplit(a);
