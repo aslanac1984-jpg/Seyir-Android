@@ -2030,46 +2030,46 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 			// Oynatıcı kartının yazılarını / düğmesini / ilerlemesini güncelle
 			Runnable lUpdate = () -> {
-				var cb = a.getMediaSessionCallback();
-				PlayableItem cur = a.getCurrentPlayable();
-				if ((cb == null) || (cur == null)) return;
-				String nm = (cur.getName() == null) ? "" : cur.getName().replaceFirst("^\\d+\\.\\s*", "");
-				if (!nm.contentEquals(ltitle.getText())) ltitle.setText(nm);
-				boolean playing = cb.isPlaying();
-				lplayIc.setType(playing ? IC_PAUSE : IC_PLAY2);
-				boolean tvItem = cur.getClass().getName().contains(".addon.tv.");
-				boolean live = cur.isStream();
-				artIc.setType(tvItem ? IC_TV : live ? IC_RADIO : cur.isVideo() ? IC_PLAY : IC_MUSIC);
-				setVis(llive, live);
-				String sub;
-				float frac = 0f;
-				if (live) {
-					sub = playing ? (tvItem ? "Canlı yayın" : "Canlı radyo") : "Duraklatıldı";
+				var lCb = a.getMediaSessionCallback();
+				PlayableItem lCur = a.getCurrentPlayable();
+				if ((lCb == null) || (lCur == null)) return;
+				String lNm = (lCur.getName() == null) ? "" : lCur.getName().replaceFirst("^\\d+\\.\\s*", "");
+				if (!lNm.contentEquals(ltitle.getText())) ltitle.setText(lNm);
+				boolean lPlaying = lCb.isPlaying();
+				lplayIc.setType(lPlaying ? IC_PAUSE : IC_PLAY2);
+				boolean lTvItem = lCur.getClass().getName().contains(".addon.tv.");
+				boolean lLive = lCur.isStream();
+				artIc.setType(lTvItem ? IC_TV : lLive ? IC_RADIO : lCur.isVideo() ? IC_PLAY : IC_MUSIC);
+				setVis(llive, lLive);
+				String lSubTxt;
+				float lFrac = 0f;
+				if (lLive) {
+					lSubTxt = lPlaying ? (lTvItem ? "Canlı yayın" : "Canlı radyo") : "Duraklatıldı";
 				} else {
-					long pos = 0, dur = 0;
+					long lPos = 0, lDur = 0;
 					try {
-						var st = cb.getPlaybackState();
-						if (st != null) {
-							pos = st.getPosition();
-							if (playing && (st.getLastPositionUpdateTime() > 0))
-								pos += (long) ((SystemClock.elapsedRealtime() - st.getLastPositionUpdateTime())
-										* st.getPlaybackSpeed());
+						var lSt = lCb.getPlaybackState();
+						if (lSt != null) {
+							lPos = lSt.getPosition();
+							if (lPlaying && (lSt.getLastPositionUpdateTime() > 0))
+								lPos += (long) ((SystemClock.elapsedRealtime() - lSt.getLastPositionUpdateTime())
+										* lSt.getPlaybackSpeed());
 						}
-						var md = cb.getSession().getController().getMetadata();
-						if (md != null) dur = md.getLong(android.support.v4.media.MediaMetadataCompat.METADATA_KEY_DURATION);
+						var lMd = lCb.getSession().getController().getMetadata();
+						if (lMd != null) lDur = lMd.getLong(android.support.v4.media.MediaMetadataCompat.METADATA_KEY_DURATION);
 					} catch (Exception ignore) {
 					}
-					if (dur > 0) {
-						pos = Math.max(0, Math.min(pos, dur));
-						frac = pos / (float) dur;
-						sub = fmtTime(pos) + " / " + fmtTime(dur);
+					if (lDur > 0) {
+						lPos = Math.max(0, Math.min(lPos, lDur));
+						lFrac = lPos / (float) lDur;
+						lSubTxt = fmtTime(lPos) + " / " + fmtTime(lDur);
 					} else {
-						sub = playing ? "Çalıyor" : "Duraklatıldı";
+						lSubTxt = lPlaying ? "Çalıyor" : "Duraklatıldı";
 					}
 				}
-				if (!sub.contentEquals(lsub.getText())) lsub.setText(sub);
-				ltrack.setVisibility(live ? View.INVISIBLE : View.VISIBLE);
-				if (lfill.getScaleX() != frac) lfill.setScaleX(frac);
+				if (!lSubTxt.contentEquals(lsub.getText())) lsub.setText(lSubTxt);
+				ltrack.setVisibility(lLive ? View.INVISIBLE : View.VISIBLE);
+				if (lfill.getScaleX() != lFrac) lfill.setScaleX(lFrac);
 			};
 			lPlay.setOnClickListener(v -> {
 				var cb = a.getMediaSessionCallback();
