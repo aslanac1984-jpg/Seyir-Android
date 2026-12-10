@@ -9,6 +9,7 @@ import android.graphics.Bitmap;
 import android.net.Uri;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
 import android.webkit.WebView;
 
 import java.io.ByteArrayInputStream;
@@ -45,6 +46,7 @@ public class FermataWebClient extends WebViewClientCompat {
 			recoverFrom(view, url);
 			return;
 		}
+		if (seyirMusicUa(view, url)) return;
 		installAdBlock(view);
 		if (loading != null) {
 			loading.accept(true);
@@ -70,6 +72,7 @@ public class FermataWebClient extends WebViewClientCompat {
 		}
 
 		super.onPageFinished(view, url);
+		if ((url != null) && url.startsWith("http")) lastGood.put(view, url);
 		view.evaluateJavascript(AD_JS, null);
 		((FermataWebView) view).hideKeyboard();
 		v.pageLoaded(url);
@@ -88,6 +91,8 @@ public class FermataWebClient extends WebViewClientCompat {
 		// Seyir: intent://, tel:, market: gibi adresleri uygulamada ac
 		String scheme = request.getUrl().getScheme();
 		if (scheme != null && !scheme.equals("http") && !scheme.equals("https")) {
+			// Seyir: YouTube Muzik sarkiya dokununca uygulamaya yonlendirmek istiyor: sayfada kal
+			if (isMusic(view.getUrl())) return true;
 			return openExternal(view, request.getUrl().toString());
 		}
 
@@ -149,7 +154,10 @@ public class FermataWebClient extends WebViewClientCompat {
 		} catch (Exception ex) {
 			Log.d(ex);
 		}
-		String target = (fb != null && !isExternalUrl(fb)) ? fb : "https://www.google.com/maps";
+		// Seyir: geri donulecek adres yoksa bir onceki sayfada kal (eskiden hep Haritalar aciliyordu)
+		String prev = lastGood.get(view);
+		String target = (fb != null && !isExternalUrl(fb)) ? fb
+				: (prev != null) ? prev : "https://www.google.com/maps";
 		view.post(() -> view.loadUrl(target));
 	}
 
@@ -203,6 +211,46 @@ public class FermataWebClient extends WebViewClientCompat {
 			"/pagead/", "/api/stats/ads", "/get_midroll_", "/ptracking", "/youtubei/v1/log_event",
 			"/generate_204?ad", "/api/stats/qoe?adformat"
 	};
+
+	// Seyir: her web sayfasinin son duzgun acilan adresi (acilamayan adreste buraya donulur)
+	private static final java.util.Map<WebView, String> lastGood = new WeakHashMap<>();
+
+	// Seyir: YouTube Muzik masaustu surumuyle acilir. Telefon surumu sarkiya dokununca
+	// "uygulamada ac"a yonlendirip calmiyordu; masaustu surumu sayfanin icinde calar.
+	private static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+			+ "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+	private static final java.util.Map<WebView, String> origUa = new WeakHashMap<>();
+
+	static boolean isMusic(String url) {
+		if (url == null) return false;
+		String host = Uri.parse(url).getHost();
+		return (host != null) && host.endsWith("music.youtube.com");
+	}
+
+	/** Gerekirse tarayici kimligini degistirip sayfayi yeniden acar; true: yeniden aciliyor. */
+	private static boolean seyirMusicUa(WebView v, String url) {
+		try {
+			if (v.getClass() != FermataWebView.class) return false;
+			WebSettings s = v.getSettings();
+			String cur = s.getUserAgentString();
+			boolean desk = DESKTOP_UA.equals(cur);
+			if (isMusic(url) && !desk) {
+				origUa.put(v, cur);
+				s.setUserAgentString(DESKTOP_UA);
+			} else if (!isMusic(url) && desk && url.startsWith("http")) {
+				String o = origUa.remove(v);
+				s.setUserAgentString(o);
+			} else {
+				return false;
+			}
+			v.stopLoading();
+			v.post(() -> v.loadUrl(url));
+			return true;
+		} catch (Throwable ex) {
+			Log.d(ex);
+			return false;
+		}
+	}
 
 	private static final Set<WebView> adInstalled =
 			Collections.newSetFromMap(new WeakHashMap<>());
