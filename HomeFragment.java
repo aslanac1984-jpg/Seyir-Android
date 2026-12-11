@@ -569,7 +569,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		PlayableItem p = (cb == null) ? null : cb.getCurrentItem();
 		boolean playing = (cb != null) && cb.isPlaying();
 		String t = (p == null) ? "Çalan bir şey yok" : String.valueOf(p.getName());
-		boolean yt = isYoutubePlaying(a);
+		if (ytClosed && playing) ytClosed = false; // yeniden oynatıldı
+		boolean yt = isYoutubePlaying(a) && !ytClosed;
 		if (yt && t.startsWith("http")) {
 			// YouTube öğesinin adı adres oluyor: sayfanın başlığını göster
 			View w = findYoutubeWeb(a);
@@ -616,8 +617,18 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 	}
 
-	/** Küçük ekrandaki TV / radyoyu kapat (durdur). */
+	/** YouTube küçük ekranda X ile kapatıldı: yeniden oynatılana kadar küçük ekranda gösterme. */
+	private static boolean ytClosed;
+
+	/** Küçük ekrandaki TV / radyo / YouTube'u kapat (durdur). */
 	private void stopMini(MainActivityDelegate a) {
+		if (ytWeb != null) {
+			ytWantPlay = false;
+			ytKeep(ytWeb, 0);
+			if (ytWeb instanceof android.webkit.WebView w) w.evaluateJavascript(PAUSE_ALL_JS, null);
+			ytClosed = true;
+			restoreYoutube();
+		}
 		try {
 			a.getMediaSessionCallback().onStop();
 		} catch (Exception ignore) {
@@ -1318,6 +1329,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				restoreYoutube();
 				a.showFragment(fid);
 			});
+			addMiniClose(touch, a);
 			ImageView full = new ImageView(ctx);
 			full.setImageDrawable(new LineIcon(IC_UP, 0xFFE6E6E8, dp(2)));
 			int fp = dp(9);

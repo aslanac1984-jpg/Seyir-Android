@@ -159,3 +159,30 @@ patch(MSC,
       "\tpublic void onStop() {\n"
       "\t\tme.aap.fermata.ui.fragment.HomeFragment.seyirPauseRequested(); // seyirStopReq\n",
       "seyirStopReq")
+
+# 8) Izgara (grid) gorunumu: sutun sayisi telefonun ekranina gore hesaplaniyordu. Arac ekraninda
+#    ve bolunmus ekranda simgeler dev gibi gorunuyordu. Listenin gercek genisligine gore hesapla.
+MILV = "fermata/src/main/java/me/aap/fermata/ui/view/MediaItemListView.java"
+patch(MILV,
+      "\t\t\t\tsetLayoutManager(new GridLayoutManager(ctx, span));\n",
+      "\t\t\t\tsetLayoutManager(new GridLayoutManager(ctx, span));\n"
+      "\t\t\t\tseyirFixSpan(getWidth()); // seyirGridSpanCfg\n",
+      "seyirGridSpanCfg")
+patch(MILV,
+      "\t@NonNull\n\t@Override\n\tpublic MediaItemListViewAdapter getAdapter() {\n",
+      "\t@Override\n"
+      "\tprotected void onSizeChanged(int w, int h, int ow, int oh) { // seyirGridSize\n"
+      "\t\tsuper.onSizeChanged(w, h, ow, oh);\n"
+      "\t\tseyirFixSpan(w);\n"
+      "\t}\n\n"
+      "\tprivate void seyirFixSpan(int w) {\n"
+      "\t\tif ((w <= 0) || !(getLayoutManager() instanceof GridLayoutManager glm)) return;\n"
+      "\t\tMainActivityDelegate.getActivityDelegate(getContext()).onSuccess(a -> {\n"
+      "\t\t\tfloat scale = a.getPrefs().getTextIconSizePref(a);\n"
+      "\t\t\tfloat wdp = w / getResources().getDisplayMetrics().density;\n"
+      "\t\t\tint span = (int) Math.max(wdp / (128 * scale), 2);\n"
+      "\t\t\tif (glm.getSpanCount() != span) glm.setSpanCount(span);\n"
+      "\t\t});\n"
+      "\t}\n\n"
+      "\t@NonNull\n\t@Override\n\tpublic MediaItemListViewAdapter getAdapter() {\n",
+      "seyirGridSize")
