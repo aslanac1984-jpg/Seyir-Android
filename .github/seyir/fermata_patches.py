@@ -302,3 +302,48 @@ patch(MSC,
       "\t\ttry {\n\t\t\tonStop();\n\t\t} finally {\n"
       "\t\t\t" + HF + ".seyirEnginePause = false;\n\t\t}\n\t}\n",
       "seyirEngineFailed")
+
+# 16) Seyir Uygulamalar: telefon arkadayken Android "ekran paylasimi" sorusunu acmaya izin vermiyor,
+#     arac mavi ekranda bekliyor. Soru ekrani 1,5 sn icinde acilmazsa telefona bildirim gelsin;
+#     bildirime dokununca soru ekrani acilir.
+PA = "fermata/src/auto/java/me/aap/fermata/auto/ProjectionActivity.java"
+patch(PA,
+      "\t\t\tapp.startActivity(intent);\n\t\t} catch (Exception err) {\n"
+      "\t\t\tLog.e(err, \"Failed to start ProjectionActivity\");\n",
+      "\t\t\ttry {\n\t\t\t\tapp.startActivity(intent);\n\t\t\t} catch (Exception blocked) {\n"
+      "\t\t\t\tLog.e(blocked, \"ProjectionActivity blocked\");\n\t\t\t}\n"
+      "\t\t\tapp.getHandler().schedule(() -> { // seyirProjNotify\n"
+      "\t\t\t\tif ((promise == p) && !starting && !p.isDone()) seyirNotify(app);\n"
+      "\t\t\t}, 1500);\n"
+      "\t\t} catch (Exception err) {\n"
+      "\t\t\tLog.e(err, \"Failed to start ProjectionActivity\");\n",
+      "seyirProjNotify")
+patch(PA,
+      "\t@Override\n\tprotected void onStart() {\n\t\tsuper.onStart();\n",
+      "\tprivate static final int SEYIR_NID = 7301;\n\n"
+      "\tstatic void seyirNotify(android.content.Context app) {\n"
+      "\t\ttry {\n"
+      "\t\t\tvar nm = (android.app.NotificationManager) app.getSystemService(NOTIFICATION_SERVICE);\n"
+      "\t\t\tif (nm == null) return;\n"
+      "\t\t\tif (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) nm.createNotificationChannel(\n"
+      "\t\t\t\t\tnew android.app.NotificationChannel(\"SeyirMirrorAsk\", \"Seyir Uygulamalar\",\n"
+      "\t\t\t\t\t\t\tandroid.app.NotificationManager.IMPORTANCE_HIGH));\n"
+      "\t\t\tvar i = new Intent(app, ProjectionActivity.class);\n"
+      "\t\t\ti.setFlags(FLAG_ACTIVITY_NEW_TASK);\n"
+      "\t\t\tvar pi = android.app.PendingIntent.getActivity(app, SEYIR_NID, i,\n"
+      "\t\t\t\t\tandroid.app.PendingIntent.FLAG_IMMUTABLE | android.app.PendingIntent.FLAG_UPDATE_CURRENT);\n"
+      "\t\t\tvar n = new androidx.core.app.NotificationCompat.Builder(app, \"SeyirMirrorAsk\")\n"
+      "\t\t\t\t\t.setSmallIcon(R.drawable.notification).setContentTitle(\"Seyir Uygulamalar\")\n"
+      "\t\t\t\t\t.setContentText(\"Araç ekranı için dokunun: Tüm ekran → Şimdi başlat\")\n"
+      "\t\t\t\t\t.setPriority(androidx.core.app.NotificationCompat.PRIORITY_MAX)\n"
+      "\t\t\t\t\t.setCategory(androidx.core.app.NotificationCompat.CATEGORY_CALL)\n"
+      "\t\t\t\t\t.setContentIntent(pi).setFullScreenIntent(pi, true).setAutoCancel(true)\n"
+      "\t\t\t\t\t.setTimeoutAfter(120000).build();\n"
+      "\t\t\tnm.notify(SEYIR_NID, n);\n"
+      "\t\t} catch (Throwable err) {\n\t\t\tLog.e(err, \"Seyir notify failed\");\n\t\t}\n\t}\n\n"
+      "\t@Override\n\tprotected void onStart() {\n\t\tsuper.onStart();\n"
+      "\t\ttry { // seyirProjCancel\n"
+      "\t\t\tvar nm = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);\n"
+      "\t\t\tif (nm != null) nm.cancel(SEYIR_NID);\n"
+      "\t\t} catch (Throwable ignore) {\n\t\t}\n",
+      "seyirProjCancel")
