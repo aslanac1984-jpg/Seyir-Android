@@ -131,3 +131,31 @@ patch(MAD,
       "\t\t\t}\n"
       "\t\t\trecognizer.destroy();\n",
       "seyirUnmuteLive")
+
+# 6) YouTube / web sayfasi kendi ses odagini (audio focus) kendisi yonetir. Fermata ayrica odak
+#    kaybinda "duraklat" deyince kucuk ekranda video dur-devam ediyor ya da duruyordu.
+patch(MSC,
+      "\t\tLog.i(\"Audio focus event received: \", focusChange);\n",
+      "\t\tLog.i(\"Audio focus event received: \", focusChange);\n"
+      "\t\t{ // seyirWebFocus\n"
+      "\t\t\tMediaEngine seyirFe = getEngine();\n"
+      "\t\t\tif ((seyirFe != null) && seyirFe.getClass().getName().contains(\".addon.web.\")) return;\n"
+      "\t\t}\n",
+      "seyirWebFocus")
+# 7) Kullanicinin "duraklat / oynat" istegi Seyir'e bildirilsin (kucuk ekranda kendiliginden
+#    duran YouTube'u yeniden baslatirken kullanicinin duraklatmasini bozmamak icin)
+patch(MSC,
+      "\tpublic void onPause() {\n",
+      "\tpublic void onPause() {\n"
+      "\t\tme.aap.fermata.ui.fragment.HomeFragment.seyirPauseRequested(); // seyirPauseReq\n",
+      "seyirPauseReq")
+patch(MSC,
+      "\tpublic void onPlay() {\n",
+      "\tpublic void onPlay() {\n"
+      "\t\tme.aap.fermata.ui.fragment.HomeFragment.seyirPlayRequested(); // seyirPlayReq\n",
+      "seyirPlayReq")
+patch(MSC,
+      "\tpublic void onStop() {\n",
+      "\tpublic void onStop() {\n"
+      "\t\tme.aap.fermata.ui.fragment.HomeFragment.seyirPauseRequested(); // seyirStopReq\n",
+      "seyirStopReq")

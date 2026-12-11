@@ -646,6 +646,18 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		touch.addView(x, lp);
 	}
 
+	/** Kullanıcı YouTube'u çalıyor istiyor mu (duraklat / durdur demediyse)? Fermata çağırır. */
+	static volatile boolean ytWantPlay;
+	private static long ytKick;
+
+	public static void seyirPauseRequested() {
+		ytWantPlay = false;
+	}
+
+	public static void seyirPlayRequested() {
+		ytWantPlay = true;
+	}
+
 	static final String PAUSE_ALL_JS =
 			"document.querySelectorAll('video,audio').forEach(function(m){try{m.pause();}catch(e){}});";
 	static volatile boolean ytmPlaying;
@@ -1284,7 +1296,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			} catch (Exception ignore) {
 			}
 			// Taşımadan ÖNCE korumayı kur: taşıma sırasındaki duraklama hemen geri alınsın
-			if (wasPlaying) ytKeep(wv, 6000);
+			if (wasPlaying) {
+				ytKeep(wv, 6000);
+				ytWantPlay = true;
+			}
 			exitWebFullScreen(a);
 			wv.setVisibility(View.VISIBLE);
 			if (miniVideo != null) updateMiniVideo(a, false);
@@ -1332,6 +1347,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			videoSlot.setVisibility(View.VISIBLE);
 			if (slotKeepsSpace && (headerView != null)) headerView.setVisibility(View.GONE);
 		} else if (show) {
+			// Kullanıcı duraklatmadığı halde küçük ekranda video durduysa yeniden oynat
+			try {
+				var cb = a.getMediaSessionCallback();
+				long now = SystemClock.uptimeMillis();
+				if (ytWantPlay && !cb.isPlaying() && (now - ytKick > 2500)
+						&& (ytWeb instanceof android.webkit.WebView kw)) {
+					ytKick = now;
+					kw.evaluateJavascript(YT_KEEP_JS + "window.__seyirKeepPlay();", null);
+				}
+			} catch (Exception ignore) {
+			}
 			// Küçük ekrandayken sayfa yine de tam ekrana geçtiyse hemen geri al: görüntü burada kalsın
 			if (exitWebFullScreen(a)) {
 				ytWeb.setVisibility(View.VISIBLE);
@@ -3196,7 +3222,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				PlayableItem p = cb.getCurrentItem();
 				Object eng = cb.getEngine();
 				boolean web = (eng != null) && eng.getClass().getName().contains(".addon.web.");
-				if ((p != null) && !web) cb.onStop();
+				// Video (TV) kapanır; ses oynatıcıları (radyo, müzik) çalmaya devam eder
+				if ((p != null) && !web && p.isVideo()) cb.onStop();
 			} catch (Exception ignore) {
 			}
 			home(a);
@@ -3210,7 +3237,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			return (u != null) && u.contains("music.youtube.com");
 		}
 
-		/** YouTube / YT Müzik: sesi kes, ana sayfaya dön; küçük ekrana taşınmaz. */
+		/** YouTube (video): kapatıp ana sayfaya dön. YT Müzik (ses): çalmaya devam, ana sayfaya dön. */
 		static void closeWebAndHome(MainActivityDelegate a, ActivityFragment f) {
 			try {
 				if (isYoutube(f)) {
@@ -3220,11 +3247,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					var cb = a.getMediaSessionCallback();
 					Object eng = cb.getEngine();
 					if ((eng != null) && eng.getClass().getSimpleName().contains("Youtube")) cb.onStop();
-				} else {
-					android.webkit.WebView wv = webViewOf(a, f.getFragmentId());
-					if (wv != null) wv.evaluateJavascript(PAUSE_ALL_JS, null);
-					ytmPlaying = false;
 				}
+				// YT Müzik bir ses oynatıcısı: Geri ile ana sayfaya gelir, çalmaya devam eder
 			} catch (Exception ignore) {
 			}
 			home(a);
