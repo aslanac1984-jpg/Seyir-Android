@@ -5531,8 +5531,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 							.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
 					return;
 				}
-				say(a, "Tamam: izinler verildi. 4/4: Araçta Uygulamalar'ı açınca telefonda çıkan "
-						+ "\"ekran kaydı\" sorusuna \"Şimdi başlat\" deyin");
+				seyirShizukuSetup(a);
 			} catch (Throwable ex) {
 				say(a, "İzin ekranı açılamadı: " + ex.getMessage());
 			}
@@ -6011,6 +6010,88 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			} catch (Throwable ex) {
 				say(a, "Liste kaydedilemedi: " + ex.getMessage());
 			}
+		}
+	}
+
+	// ---------------- Shizuku: telefon uygulamaları için kalıcı izin ----------------
+
+	/** Shizuku çalışıyor ve Seyir'e izin verilmiş mi. */
+	public static boolean seyirShizukuReady() {
+		try {
+			return rikka.shizuku.Shizuku.pingBinder() && (rikka.shizuku.Shizuku.checkSelfPermission()
+					== android.content.pm.PackageManager.PERMISSION_GRANTED);
+		} catch (Throwable ex) {
+			return false;
+		}
+	}
+
+	/** Shizuku üzerinden kabuk komutu (ADB yetkisiyle). Arka planda çağrılmalı. */
+	public static boolean seyirShell(String cmd) {
+		try {
+			java.lang.reflect.Method m = rikka.shizuku.Shizuku.class.getDeclaredMethod("newProcess",
+					String[].class, String[].class, String.class);
+			m.setAccessible(true);
+			Process pr = (Process) m.invoke(null, new String[]{"sh", "-c", cmd}, null, null);
+			return pr.waitFor() == 0;
+		} catch (Throwable ex) {
+			android.util.Log.e("Seyir", "Shizuku komutu başarısız: " + cmd, ex);
+			return false;
+		}
+	}
+
+	/** Ekran paylaşımı sorusu bir daha sorulmasın (adb appops ile aynı). */
+	public static void seyirShizukuGrant(Context ctx, Runnable done) {
+		String pkg = ctx.getPackageName();
+		new Thread(() -> {
+			boolean ok = seyirShell("appops set " + pkg + " PROJECT_MEDIA allow");
+			seyirShell("appops set " + pkg + " SYSTEM_ALERT_WINDOW allow");
+			seyirShell("appops set " + pkg + " WRITE_SETTINGS allow");
+			seyirShell("cmd deviceidle whitelist +" + pkg);
+			shizukuOk = ok;
+			if (done != null) VOICE_H.post(done);
+		}, "SeyirShizuku").start();
+	}
+
+	static boolean shizukuOk;
+	private static boolean shizukuListen;
+
+	/** Ayarlardaki izin yardımcısının son adımı. */
+	static void seyirShizukuSetup(MainActivityDelegate a) {
+		Context ctx = a.getContext();
+		try {
+			if (!rikka.shizuku.Shizuku.pingBinder()) {
+				say(a, "Her seferinde soru sormaması için: Shizuku uygulamasını kurup "
+						+ "\"Kablosuz hata ayıklama ile başlat\" deyin, sonra buraya tekrar basın");
+				try {
+					Intent i = ctx.getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api");
+					if (i == null) i = new Intent(Intent.ACTION_VIEW,
+							android.net.Uri.parse("https://play.google.com/store/apps/details?id=moe.shizuku.privileged.api"));
+					ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+				} catch (Throwable ignore) {
+				}
+				return;
+			}
+			Runnable grant = () -> seyirShizukuGrant(ctx, () -> say(a, shizukuOk
+					? "Tamam: kalıcı izin verildi. Araçta Uygulamalar artık soru sormadan açılır"
+					: "Shizuku izni verilemedi, Shizuku'yu yeniden başlatıp tekrar deneyin"));
+			if (rikka.shizuku.Shizuku.checkSelfPermission()
+					== android.content.pm.PackageManager.PERMISSION_GRANTED) {
+				grant.run();
+				return;
+			}
+			if (!shizukuListen) {
+				shizukuListen = true;
+				rikka.shizuku.Shizuku.addRequestPermissionResultListener((code, res) -> {
+					if ((code == 7302) && (res == android.content.pm.PackageManager.PERMISSION_GRANTED))
+						seyirShizukuGrant(ctx, () -> say(a, shizukuOk
+								? "Tamam: kalıcı izin verildi. Araçta Uygulamalar artık soru sormadan açılır"
+								: "Shizuku izni verilemedi"));
+				});
+			}
+			say(a, "Shizuku soracak: \"Her zaman izin ver\" deyin");
+			rikka.shizuku.Shizuku.requestPermission(7302);
+		} catch (Throwable ex) {
+			say(a, "Shizuku kullanılamadı: " + ex.getMessage());
 		}
 	}
 

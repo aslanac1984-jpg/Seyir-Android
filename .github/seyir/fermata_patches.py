@@ -313,7 +313,14 @@ patch(PA,
       "\t\t\ttry {\n\t\t\t\tapp.startActivity(intent);\n\t\t\t} catch (Exception blocked) {\n"
       "\t\t\t\tLog.e(blocked, \"ProjectionActivity blocked\");\n\t\t\t}\n"
       "\t\t\tapp.getHandler().schedule(() -> { // seyirProjNotify\n"
-      "\t\t\t\tif ((promise == p) && !starting && !p.isDone()) seyirNotify(app);\n"
+      "\t\t\t\tif ((promise != p) || starting || p.isDone()) return;\n"
+      "\t\t\t\tif (me.aap.fermata.ui.fragment.HomeFragment.seyirShizukuReady()) {\n"
+      "\t\t\t\t\tnew Thread(() -> me.aap.fermata.ui.fragment.HomeFragment.seyirShell(\"am start -n \"\n"
+      "\t\t\t\t\t\t\t+ app.getPackageName() + \"/me.aap.fermata.auto.ProjectionActivity\")).start();\n"
+      "\t\t\t\t\tapp.getHandler().schedule(() -> {\n"
+      "\t\t\t\t\t\tif ((promise == p) && !starting && !p.isDone()) seyirNotify(app);\n"
+      "\t\t\t\t\t}, 2500);\n"
+      "\t\t\t\t} else seyirNotify(app);\n"
       "\t\t\t}, 1500);\n"
       "\t\t} catch (Exception err) {\n"
       "\t\t\tLog.e(err, \"Failed to start ProjectionActivity\");\n",
@@ -347,3 +354,23 @@ patch(PA,
       "\t\t\tif (nm != null) nm.cancel(SEYIR_NID);\n"
       "\t\t} catch (Throwable ignore) {\n\t\t}\n",
       "seyirProjCancel")
+
+# 17) Shizuku: ADB yetkisiyle kalici "ekran paylasimi" izni ve arka plandan soru ekranini acma
+patch("fermata/build.gradle",
+      "    implementation project(':utils')\n",
+      "    implementation project(':utils')\n"
+      "    implementation 'dev.rikka.shizuku:api:13.1.5' // seyirShizukuDep\n"
+      "    implementation 'dev.rikka.shizuku:provider:13.1.5'\n",
+      "seyirShizukuDep")
+patch("fermata/src/main/AndroidManifest.xml",
+      "    </application>",
+      "        <!-- seyirShizukuProvider -->\n"
+      "        <provider\n"
+      "            android:name=\"rikka.shizuku.ShizukuProvider\"\n"
+      "            android:authorities=\"${applicationId}.shizuku\"\n"
+      "            android:enabled=\"true\"\n"
+      "            android:exported=\"true\"\n"
+      "            android:multiprocess=\"false\"\n"
+      "            android:permission=\"android.permission.INTERACT_ACROSS_USERS_FULL\" />\n"
+      "    </application>",
+      "seyirShizukuProvider")
