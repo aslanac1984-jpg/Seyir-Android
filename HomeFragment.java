@@ -4235,6 +4235,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			o.csubtitle = "Son açtığın radyonun listesindeki tüm yayınları dener; çalışanlarla yeni liste kaydedebilirsin";
 			o.clickListener = v -> Drive.checkRadios(a);
 		});
+		conn.addStringPref(o -> {
+			o.store = store;
+			o.pref = Drive.MIRROR_DUMMY;
+			o.ctitle = "Telefon uygulamaları için izinler";
+			o.csubtitle = "Araçta telefon uygulamalarını açmak için gereken izinleri sırayla verir (her basışta eksik olanı açar)";
+			o.clickListener = v -> Drive.mirrorPermissions(a);
+		});
 
 		var home = seyir.subSet(o -> o.ctitle = "Ana sayfa");
 		home.addStringPref(o -> {
@@ -5445,8 +5452,47 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.Supplier<String>> CHECK_DUMMY =
 				me.aap.utils.pref.PreferenceStore.Pref.s("SEYIR_CHECK_RADIOS_DUMMY", "");
 
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.Supplier<String>> MIRROR_DUMMY =
+				me.aap.utils.pref.PreferenceStore.Pref.s("SEYIR_MIRROR_PERMS_DUMMY", "");
+
 		static MainActivityDelegate act;
 		private static boolean ticking, resumed, netReg;
+
+		/**
+		 * Telefon uygulamalarını araçta açmak (yansıtma) için izinler. Araçtayken Android bu izin
+		 * ekranlarını telefonda açamayabiliyor; telefonda buradan sırayla verilir.
+		 */
+		static void mirrorPermissions(MainActivityDelegate a) {
+			Context ctx = a.getContext();
+			String pkg = ctx.getPackageName();
+			try {
+				if (!android.provider.Settings.canDrawOverlays(ctx)) {
+					say(a, "1/4: Seyir Auto'ya \"diğer uygulamaların üzerinde göster\" izni verin, sonra geri dönüp tekrar basın");
+					ctx.startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+							android.net.Uri.parse("package:" + pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+					return;
+				}
+				if (!android.provider.Settings.System.canWrite(ctx)) {
+					say(a, "2/4: Seyir Auto'ya \"sistem ayarlarını değiştirme\" izni verin, sonra geri dönüp tekrar basın");
+					ctx.startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS,
+							android.net.Uri.parse("package:" + pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+					return;
+				}
+				String en = android.provider.Settings.Secure.getString(ctx.getContentResolver(),
+						android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+				if ((en == null) || !en.contains(pkg + "/")) {
+					say(a, "3/4: Erişilebilirlik > Yüklü uygulamalar > Seyir Auto'yu açın. Gri ve açılmıyorsa "
+							+ "önce Uygulama bilgisi > ⋮ > \"Kısıtlanmış ayarlara izin ver\"");
+					ctx.startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+							.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+					return;
+				}
+				say(a, "Tamam: izinler verildi. 4/4: Araçta Uygulamalar'ı açınca telefonda çıkan "
+						+ "\"ekran kaydı\" sorusuna \"Şimdi başlat\" deyin");
+			} catch (Throwable ex) {
+				say(a, "İzin ekranı açılamadı: " + ex.getMessage());
+			}
+		}
 		private static final String BLANK_TAG = "seyir_drive_blank";
 
 		static void start(MainActivityDelegate a) {
