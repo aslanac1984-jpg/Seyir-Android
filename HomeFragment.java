@@ -686,15 +686,27 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	static volatile boolean ytWantPlay;
 	private static long ytKick;
 
+	/** YouTube sayfası kendi kendine durunca Fermata da "duraklat" çağırıyor: bu kullanıcı isteği değil. */
+	public static volatile boolean seyirEnginePause;
+	private static java.lang.ref.WeakReference<android.webkit.WebView> ytWebRef;
+
 	public static void seyirPauseRequested() {
+		if (seyirEnginePause) return;
 		ytWantPlay = false;
+		// Gerçek duraklatma isteği (düğme, direksiyon, sesli komut, telefon): küçük ekranda izin ver
+		android.webkit.WebView w = (ytWebRef == null) ? null : ytWebRef.get();
+		if (w != null) w.evaluateJavascript(ALLOW_PAUSE_JS, null);
 	}
+
+	/** Bir sonraki 2 saniye içindeki duraklatmalara izin ver. */
+	static final String ALLOW_PAUSE_JS =
+			"window.__seyirAllowPause=Date.now()+2000;";
 
 	public static void seyirPlayRequested() {
 		ytWantPlay = true;
 	}
 
-	static final String PAUSE_ALL_JS =
+	static final String PAUSE_ALL_JS = ALLOW_PAUSE_JS +
 			"document.querySelectorAll('video,audio').forEach(function(m){try{m.pause();}catch(e){}});";
 	static volatile boolean ytmPlaying;
 	private static String ytmTitle = "";
@@ -861,7 +873,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		} catch (Exception ignore) {
 		}
 		// Oynat: birkaç saniye "kendiliğinden duraklama"ya karşı korunsun. Duraklat: koruma hemen kalksın.
-		wv.evaluateJavascript(YT_KEEP_JS + (play ? "window.__seyirKeep(6000);" : "window.__seyirKeep(0);" +
+		wv.evaluateJavascript(YT_KEEP_JS + (play ? "window.__seyirKeep(6000);" : ALLOW_PAUSE_JS + "window.__seyirKeep(0);" +
 				"(function(){var v=window.__seyirVid&&window.__seyirVid();if(v)v.pause();})();"), null);
 	}
 
@@ -1369,6 +1381,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			videoSlot.addView(touch, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 					ViewGroup.LayoutParams.MATCH_PARENT));
 			ytWeb = wv;
+			if (wv instanceof android.webkit.WebView rw) ytWebRef = new java.lang.ref.WeakReference<>(rw);
 			setYoutubeMini(wv, true);
 			if (wasPlaying && (wv instanceof android.webkit.WebView w2)) {
 				try {
@@ -1439,6 +1452,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	 * için video duruyor, sonra yeniden başlıyordu (takılma). Küçük ekrandayken bu istekler yok sayılır.
 	 */
 	static final String YT_NO_FS_JS = "(function(){if(window.__seyirNoFs)return;window.__seyirNoFs=1;" +
+			// Küçük ekrandayken sayfanın kendi kendine videoyu durdurmasına izin verme
+			"var op=HTMLMediaElement.prototype.pause;HTMLMediaElement.prototype.pause=function(){" +
+			"if(document.documentElement.classList.contains('seyir-mini')&&" +
+			"!((window.__seyirAllowPause||0)>Date.now()))return;return op.apply(this,arguments);};" +
 			"function mini(){return document.documentElement.classList.contains('seyir-mini');}" +
 			"function wrap(o,n){if(!o||typeof o[n]!=='function')return;var f=o[n];" +
 			"o[n]=function(){if(mini())return Promise.resolve();return f.apply(this,arguments);};}" +

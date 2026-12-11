@@ -220,3 +220,15 @@ patch(BL,
       "\tpublic void playItem(MediaLib.PlayableItem i) {\n\t\tstartingPlayback.cancel();\n"
       "\t\t" + HF + ".seyirVideoPending(i, getVideoView()); // seyirVideoPending\n",
       "seyirVideoPending")
+
+# 12) YouTube sayfasi kendi kendine durunca Fermata "duraklat" diyordu; Seyir bunu kullanicinin
+#     duraklatmasi saniyordu ve kucuk ekranda videoyu yeniden baslatmiyordu.
+YME = "modules/web/src/main/java/me/aap/fermata/addon/web/yt/YoutubeMediaEngine.java"
+patch(YME,
+      "\t\tignorePause = true;\n\t\tcb.onPause();\n\t\tignorePause = false;\n",
+      "\t\tignorePause = true;\n"
+      "\t\t" + HF + ".seyirEnginePause = true; // seyirEnginePause\n"
+      "\t\ttry {\n\t\t\tcb.onPause();\n\t\t} finally {\n"
+      "\t\t\t" + HF + ".seyirEnginePause = false;\n\t\t}\n"
+      "\t\tignorePause = false;\n",
+      "seyirEnginePause")
