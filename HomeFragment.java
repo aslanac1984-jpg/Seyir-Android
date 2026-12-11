@@ -92,6 +92,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	static final int L_CARDS = 0, L_COCKPIT = 1, L_SIDE = 2, L_BIG = 3, L_CAROUSEL = 4;
 	static final int[] THEME_LAYOUT = {L_CARDS, L_CARDS, L_COCKPIT, L_SIDE, L_BIG, L_CAROUSEL};
 	static int themeId;
+	/** Kullanıcının seçtiği kart kenarlığı ve oynatıcı rengi (0 = temanın rengi). */
+	static int PLAYER = 0xFFE0A34A;
+	static final int[] PICK_COLORS = {0, 0xFFEF4444, 0xFFF97316, 0xFFE0A34A, 0xFFFACC15, 0xFF22C55E,
+			0xFF22D3EE, 0xFF3B82F6, 0xFFA78BFA, 0xFFF472B6, 0xFFE5E7EB};
+	static final String[] PICK_NAMES = {"Tema", "Kırmızı", "Turuncu", "Altın", "Sarı", "Yeşil",
+			"Turkuaz", "Mavi", "Mor", "Pembe", "Beyaz"};
 
 	static int prefTheme(Context ctx) {
 		return Math.max(0, Math.min(THEME_NAMES.length - 1, homePrefs(ctx).getInt("theme", 0)));
@@ -107,6 +113,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		GOLD = (themeId == 0) ? 0xFFD9B25E : c[3];
 		TEXT = c[4];
 		TEXT_DIM = c[5];
+		SharedPreferences hp = homePrefs(ctx);
+		int border = hp.getInt("border_color", 0);
+		if (border != 0) CARD_STROKE = (border & 0x00FFFFFF) | 0xB3000000;
+		int player = hp.getInt("player_color", 0);
+		PLAYER = (player != 0) ? player : AMBER;
 	}
 	// Kart simge rengi ve simge dairesi zemini (NAMES ile aynı sırada)
 	private static final int[] TILE_FG = {0xFF6FA8DC, 0xFFA98BE0, 0xFFE07A72, 0xFF6CC49A, 0xFFE0A34A, 0xFF8FA3E8,
@@ -497,12 +508,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		} else {
 			card.setPadding(dp(16), dp(14), dp(16), dp(10));
 		}
-		card.setBackground(glass(compact ? 18 : 22));
+		GradientDrawable cardBg = glass(compact ? 18 : 22);
+		if (homePrefs(ctx).getInt("player_color", 0) != 0) cardBg.setStroke(dp(2), PLAYER);
+		card.setBackground(cardBg);
 
 		LinearLayout top = row(ctx);
 		top.setGravity(Gravity.CENTER_VERTICAL);
 		ImageView art = new ImageView(ctx);
-		art.setImageDrawable(new LineIcon(IC_RADIO, AMBER, dp(2)));
+		art.setImageDrawable(new LineIcon(IC_RADIO, PLAYER, dp(2)));
 		int ap = dp(13);
 		art.setPadding(ap, ap, ap, ap);
 		GradientDrawable ag = new GradientDrawable();
@@ -543,7 +556,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		npPlay.setPadding(dp(18), dp(11), dp(18), dp(11));
 		GradientDrawable pg = new GradientDrawable();
 		pg.setCornerRadius(dp(22));
-		pg.setColor(AMBER);
+		pg.setColor(PLAYER);
 		npPlay.setBackground(pg);
 		ImageView next = plainIcon(ctx, IC_NEXT, 0xFFC9CACE, 44);
 		ctrls.addView(prev, new LinearLayout.LayoutParams(dp(44), dp(44)));
@@ -1864,7 +1877,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		LinearLayout t = row(ctx);
 		t.setGravity(Gravity.CENTER_VERTICAL);
 		t.setPadding(dp(12), dp(6), dp(10), dp(6));
-		t.setBackground(glass(radius));
+		if (themeId == 2) {
+			t.setBackground(new LayerDrawable(new Drawable[]{glass(radius),
+					new CardPattern(i, dp(radius), CARD, getResources().getDisplayMetrics().density)}));
+		} else {
+			t.setBackground(glass(radius));
+		}
 		t.addView(tileIcon(ctx, i, 9), new LinearLayout.LayoutParams(dp(42), dp(42)));
 		LinearLayout tx = col(ctx);
 		tx.setPadding(dp(12), 0, 0, 0);
@@ -1927,16 +1945,19 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		speed.setTypeface(Typeface.DEFAULT_BOLD);
 		speed.setTextColor(TEXT);
 		speed.setIncludeFontPadding(false);
+		speed.setGravity(Gravity.CENTER);
 		ring.addView(speed);
 		TextView unit = new TextView(ctx);
 		unit.setText("KM/S");
 		unit.setLetterSpacing(0.3f);
 		unit.setTextSize(15);
 		unit.setTextColor(AMBER);
+		unit.setGravity(Gravity.CENTER);
 		ring.addView(unit);
 		gps = new TextView(ctx);
 		gps.setTextSize(11);
 		setGps("GPS", TEXT_DIM);
+		gps.setGravity(Gravity.CENTER);
 		ring.addView(gps);
 		TextClock clk = new TextClock(ctx);
 		clk.setFormat24Hour("HH:mm");
@@ -1944,6 +1965,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		clk.setTextSize(20);
 		clk.setTextColor(TEXT_DIM);
 		clk.setPadding(0, dp(6), 0, 0);
+		clk.setGravity(Gravity.CENTER);
 		ring.addView(clk);
 		GradientDrawable rg = new GradientDrawable();
 		rg.setShape(GradientDrawable.OVAL);
@@ -4556,6 +4578,48 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					ViewGroup.LayoutParams.MATCH_PARENT));
 		}
 
+		/** Yuvarlak renk örnekleri: ilki "Tema" (temanın kendi rengi). */
+		private static void colorPicker(Context ctx, float d, LinearLayout body, String title, String key) {
+			body.addView(section(ctx, d, title));
+			int cur = homePrefs(ctx).getInt(key, 0);
+			android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(ctx);
+			hs.setHorizontalScrollBarEnabled(false);
+			LinearLayout r = new LinearLayout(ctx);
+			r.setOrientation(LinearLayout.HORIZONTAL);
+			int themeAccent = THEME_COLORS[prefTheme(ctx)][3];
+			for (int k = 0; k < PICK_COLORS.length; k++) {
+				final int col = PICK_COLORS[k];
+				LinearLayout it = new LinearLayout(ctx);
+				it.setOrientation(LinearLayout.VERTICAL);
+				it.setGravity(Gravity.CENTER_HORIZONTAL);
+				View sw = new View(ctx);
+				GradientDrawable g = new GradientDrawable();
+				g.setShape(GradientDrawable.OVAL);
+				g.setColor(col == 0 ? themeAccent : col);
+				boolean on = (col == cur);
+				g.setStroke((int) ((on ? 4 : 1) * d), on ? 0xFFFFFFFF : 0xFF3A3B40);
+				sw.setBackground(g);
+				it.addView(sw, new LinearLayout.LayoutParams((int) (46 * d), (int) (46 * d)));
+				TextView n = new TextView(ctx);
+				n.setText(PICK_NAMES[k]);
+				n.setTextSize(11);
+				n.setTextColor(on ? 0xFFFFFFFF : 0xFF9A9BA1);
+				n.setPadding(0, (int) (4 * d), 0, 0);
+				it.addView(n);
+				it.setContentDescription(title + ": " + PICK_NAMES[k]);
+				it.setOnClickListener(v -> {
+					homePrefs(ctx).edit().putInt(key, col).apply();
+					applyTheme(ctx);
+					fillBody(ctx, d, body);
+				});
+				var lp = new LinearLayout.LayoutParams((int) (62 * d), ViewGroup.LayoutParams.WRAP_CONTENT);
+				lp.setMargins(0, (int) (6 * d), (int) (4 * d), 0);
+				r.addView(it, lp);
+			}
+			hs.addView(r);
+			body.addView(hs);
+		}
+
 		private static TextView section(Context ctx, float d, String t) {
 			TextView s = new TextView(ctx);
 			s.setText(t);
@@ -4637,6 +4701,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				}
 				body.addView(trow);
 			}
+
+			// Kenarlık ve oynatıcı rengi
+			colorPicker(ctx, d, body, "KART KENARLIĞI RENGİ", "border_color");
+			colorPicker(ctx, d, body, "OYNATICI RENGİ", "player_color");
 
 			// Arka plan seçimi (yalnız Karbon temasında)
 			body.addView(section(ctx, d, "ARKA PLAN (Karbon teması)"));
@@ -6579,6 +6647,193 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			mic.setBounds((int) (cx - s / 2f), (int) (cy - s / 2f), (int) (cx + s / 2f), (int) (cy + s / 2f));
 			mic.draw(c);
 			postInvalidateOnAnimation();
+		}
+	}
+
+	/**
+	 * Kart deseni: kartın sağ yarısında, adına göre renkli çizim (TV'de renk çubukları, radyoda
+	 * dalgalar, YouTube'da oynat üçgenleri...). Sol taraf yazı okunsun diye kart rengine doğru solar.
+	 */
+	static final class CardPattern extends Drawable {
+		private final int type, base;
+		private final float radius, d;
+		private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+		private final Path clip = new Path();
+
+		CardPattern(int type, float radius, int base, float density) {
+			this.type = type;
+			this.radius = radius;
+			this.base = base;
+			this.d = density;
+		}
+
+		@Override
+		public void draw(@NonNull Canvas c) {
+			Rect b = getBounds();
+			if (b.isEmpty()) return;
+			float w = b.width(), h = b.height(), x0 = b.left + w * 0.42f, L = b.left, T = b.top;
+			clip.reset();
+			clip.addRoundRect(new RectF(b), radius, radius, Path.Direction.CW);
+			int sc = c.save();
+			c.clipPath(clip);
+			c.clipRect(x0, b.top, b.right, b.bottom);
+			p.setShader(null);
+			p.setStyle(Paint.Style.FILL);
+			float cx = b.right - h * 0.55f, cy = T + h / 2f;
+			switch (type) {
+				case 0 -> { // TV: renk çubukları + ekran çerçevesi
+					int[] bars = {0xFFE5E5E5, 0xFFFACC15, 0xFF22D3EE, 0xFF22C55E, 0xFFD946EF, 0xFFEF4444, 0xFF3B82F6};
+					float bw = (b.right - x0) / bars.length;
+					for (int k = 0; k < bars.length; k++) {
+						p.setColor((bars[k] & 0x00FFFFFF) | 0x8C000000);
+						c.drawRect(x0 + k * bw, T, x0 + (k + 1) * bw, T + h * 0.72f, p);
+					}
+					int[] low = {0xFF3B82F6, 0xFF111111, 0xFFD946EF, 0xFF111111, 0xFF22D3EE, 0xFF111111, 0xFFE5E5E5};
+					for (int k = 0; k < low.length; k++) {
+						p.setColor((low[k] & 0x00FFFFFF) | 0x8C000000);
+						c.drawRect(x0 + k * bw, T + h * 0.72f, x0 + (k + 1) * bw, b.bottom, p);
+					}
+				}
+				case 1 -> { // Radyo: yayılan dalgalar
+					p.setStyle(Paint.Style.STROKE);
+					p.setStrokeWidth(3 * d);
+					for (int k = 1; k <= 6; k++) {
+						p.setColor(((k % 2 == 0) ? 0xA98BE0 : 0xD946EF) | ((200 - k * 25) << 24));
+						c.drawCircle(cx + h * 0.3f, cy, k * h * 0.17f, p);
+					}
+					p.setStyle(Paint.Style.FILL);
+					p.setColor(0xCCA98BE0);
+					c.drawCircle(cx + h * 0.3f, cy, h * 0.08f, p);
+				}
+				case 2 -> { // YouTube: oynat üçgenleri
+					for (int k = 0; k < 3; k++) {
+						float s = h * (0.55f - k * 0.13f), ox = cx - k * h * 0.55f + h * 0.2f;
+						RectF r = new RectF(ox - s * 0.8f, cy - s * 0.55f, ox + s * 0.8f, cy + s * 0.55f);
+						p.setColor((0xEF4444) | ((150 - k * 40) << 24));
+						c.drawRoundRect(r, s * 0.25f, s * 0.25f, p);
+						Path tri = new Path();
+						tri.moveTo(ox - s * 0.22f, cy - s * 0.3f);
+						tri.lineTo(ox + s * 0.34f, cy);
+						tri.lineTo(ox - s * 0.22f, cy + s * 0.3f);
+						tri.close();
+						p.setColor(0xCCFFFFFF);
+						c.drawPath(tri, p);
+					}
+				}
+				case 3 -> { // Web: küre çizgileri
+					p.setStyle(Paint.Style.STROKE);
+					p.setStrokeWidth(2.5f * d);
+					p.setColor(0x9934D399);
+					float r = h * 0.62f, gx = cx + h * 0.1f;
+					c.drawCircle(gx, cy, r, p);
+					for (float f : new float[]{0.35f, 0.7f}) c.drawOval(gx - r * f, cy - r, gx + r * f, cy + r, p);
+					for (float f : new float[]{-0.5f, 0f, 0.5f}) {
+						float yy = cy + r * f, half = (float) Math.sqrt(Math.max(0, r * r - (r * f) * (r * f)));
+						c.drawLine(gx - half, yy, gx + half, yy, p);
+					}
+				}
+				case 4 -> { // Favoriler: yıldızlar
+					float[][] st = {{0.7f, 0.35f, 0.22f}, {0.88f, 0.7f, 0.14f}, {0.55f, 0.75f, 0.1f}, {0.93f, 0.22f, 0.09f}};
+					for (float[] q : st) {
+						p.setColor(0xB3FACC15);
+						c.drawPath(star(L + w * q[0], T + h * q[1], h * q[2]), p);
+					}
+				}
+				case 7 -> { // Ayarlar: sürgüler
+					p.setStrokeCap(Paint.Cap.ROUND);
+					for (int k = 0; k < 3; k++) {
+						float yy = T + h * (0.28f + k * 0.22f);
+						p.setStyle(Paint.Style.STROKE);
+						p.setStrokeWidth(4 * d);
+						p.setColor(0x8C94A3B8);
+						c.drawLine(x0 + w * 0.06f, yy, b.right - w * 0.05f, yy, p);
+						p.setStyle(Paint.Style.FILL);
+						p.setColor(new int[]{0xD93B82F6, 0xD922D3EE, 0xD9A78BFA}[k]);
+						c.drawCircle(x0 + w * (0.15f + 0.14f * ((k * 2) % 3)), yy, 7 * d, p);
+					}
+				}
+				case 8 -> { // Uygulamalar: renkli uygulama kareleri
+					int[] cols = {0xFFEF4444, 0xFFF97316, 0xFFFACC15, 0xFF22C55E, 0xFF22D3EE, 0xFF3B82F6, 0xFFA78BFA, 0xFFF472B6, 0xFFE5E7EB};
+					float sz = h * 0.2f, gp = h * 0.08f;
+					float sx = b.right - 3 * sz - 2 * gp - w * 0.06f, sy = cy - 1.5f * sz - gp;
+					for (int k = 0; k < 9; k++) {
+						p.setColor((cols[k] & 0x00FFFFFF) | 0xA6000000);
+						float xx = sx + (k % 3) * (sz + gp), yy = sy + (k / 3) * (sz + gp);
+						c.drawRoundRect(xx, yy, xx + sz, yy + sz, sz * 0.28f, sz * 0.28f, p);
+					}
+				}
+				case 9, 10 -> { // Müzik / YT Müzik: ekolayzer çubukları
+					float[] hs = {0.35f, 0.7f, 0.5f, 0.9f, 0.6f, 0.4f, 0.75f, 0.3f};
+					float bw = (b.right - x0) / (hs.length * 1.6f);
+					for (int k = 0; k < hs.length; k++) {
+						float xx = x0 + bw * 0.6f + k * bw * 1.6f, hh = h * hs[k] * 0.8f;
+						p.setColor(((k % 2 == 0) ? 0xF472B6 : 0xEF4444) | 0xA6000000);
+						c.drawRoundRect(xx, cy + h * 0.38f - hh, xx + bw, cy + h * 0.38f, bw / 2, bw / 2, p);
+					}
+				}
+				case 11 -> { // Haritalar: yollar ve konum iğnesi
+					p.setStyle(Paint.Style.STROKE);
+					p.setStrokeWidth(5 * d);
+					p.setColor(0x8C34D399);
+					Path road = new Path();
+					road.moveTo(x0, b.bottom - h * 0.15f);
+					road.cubicTo(x0 + w * 0.2f, T + h * 0.2f, x0 + w * 0.35f, b.bottom, b.right, T + h * 0.25f);
+					c.drawPath(road, p);
+					p.setStrokeWidth(3 * d);
+					p.setColor(0x733B82F6);
+					c.drawLine(x0 + w * 0.12f, T, x0 + w * 0.3f, b.bottom, p);
+					c.drawLine(x0, cy, b.right, cy + h * 0.15f, p);
+					p.setStyle(Paint.Style.FILL);
+					p.setColor(0xE6EF4444);
+					float px = b.right - w * 0.16f, py = T + h * 0.38f, pr = h * 0.13f;
+					c.drawCircle(px, py, pr, p);
+					Path pin = new Path();
+					pin.moveTo(px - pr * 0.85f, py + pr * 0.5f);
+					pin.lineTo(px, py + pr * 2.1f);
+					pin.lineTo(px + pr * 0.85f, py + pr * 0.5f);
+					pin.close();
+					c.drawPath(pin, p);
+					p.setColor(0xFF151515);
+					c.drawCircle(px, py, pr * 0.4f, p);
+				}
+				default -> { // Diğerleri: noktalı desen
+					p.setColor(0x4DFFFFFF);
+					for (float yy = T + h * 0.15f; yy < b.bottom; yy += h * 0.18f)
+						for (float xx = x0 + w * 0.05f; xx < b.right; xx += h * 0.18f) c.drawCircle(xx, yy, 2.2f * d, p);
+				}
+			}
+			// Yazı tarafına doğru kart rengine sol: yazılar okunaklı kalsın
+			p.setStyle(Paint.Style.FILL);
+			p.setShader(new LinearGradient(x0, 0, x0 + w * 0.3f, 0, base, base & 0x00FFFFFF, Shader.TileMode.CLAMP));
+			c.drawRect(x0, b.top, x0 + w * 0.3f, b.bottom, p);
+			p.setShader(null);
+			c.restoreToCount(sc);
+		}
+
+		private Path star(float x, float y, float r) {
+			Path s = new Path();
+			for (int k = 0; k < 10; k++) {
+				double a = Math.PI / 2 + k * Math.PI / 5;
+				float rr = (k % 2 == 0) ? r : r * 0.45f;
+				float px = x + (float) (rr * Math.cos(a)), py = y - (float) (rr * Math.sin(a));
+				if (k == 0) s.moveTo(px, py);
+				else s.lineTo(px, py);
+			}
+			s.close();
+			return s;
+		}
+
+		@Override
+		public void setAlpha(int alpha) {
+		}
+
+		@Override
+		public void setColorFilter(@Nullable ColorFilter cf) {
+		}
+
+		@Override
+		public int getOpacity() {
+			return PixelFormat.TRANSLUCENT;
 		}
 	}
 
