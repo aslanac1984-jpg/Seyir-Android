@@ -606,7 +606,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	 * Ses öğesi mi (radyo, müzik)? Radyo listelerindeki (M3U) yayınlar Fermata'da çoğu zaman "video"
 	 * işaretli geliyor; TV eklentisinden ya da YouTube'dan gelmeyen yayınlar radyo sayılır.
 	 */
-	static boolean isRadioItem(PlayableItem p) {
+	public static boolean isRadioItem(PlayableItem p) {
 		if (p == null) return false;
 		String n = p.getClass().getName();
 		if (n.contains(".addon.tv.") || n.contains(".addon.web.") || n.contains("Youtube")) return false;

@@ -186,3 +186,29 @@ patch(MILV,
       "\t}\n\n"
       "\t@NonNull\n\t@Override\n\tpublic MediaItemListViewAdapter getAdapter() {\n",
       "seyirGridSize")
+
+# 9) Radyo listesindeki yayin acilinca once tam ekran (VIDEO) yerine dogrudan bolunmus gorunum
+BL = "fermata/src/main/java/me/aap/fermata/ui/view/BodyLayout.java"
+HF = "me.aap.fermata.ui.fragment.HomeFragment"
+patch(BL,
+      "\t\t\tsetMode(BodyLayout.Mode.VIDEO);\n\t\t\tgetVideoView().onSurfaceCreated(() -> playItem(i));\n",
+      "\t\t\tsetMode(" + HF + ".isRadioItem(i) ? BodyLayout.Mode.BOTH : BodyLayout.Mode.VIDEO); // seyirRadioSplit1\n"
+      "\t\t\tgetVideoView().onSurfaceCreated(() -> playItem(i));\n",
+      "seyirRadioSplit1")
+patch(BL,
+      "\t\tif (i.equals(cur) && (eng != null) && eng.isVideoModeRequired())\n\t\t\tsetMode(BodyLayout.Mode.VIDEO);\n",
+      "\t\tif (i.equals(cur) && (eng != null) && eng.isVideoModeRequired())\n"
+      "\t\t\tsetMode(" + HF + ".isRadioItem(i) ? BodyLayout.Mode.BOTH : BodyLayout.Mode.VIDEO); // seyirRadioSplit2\n",
+      "seyirRadioSplit2")
+patch(BL,
+      "\t\t\telse if (isFrameMode()) setMode(Mode.VIDEO);\n",
+      "\t\t\telse if (isFrameMode()) setMode(" + HF + ".isRadioItem(newItem) ? Mode.BOTH : Mode.VIDEO); // seyirRadioSplit3\n",
+      "seyirRadioSplit3")
+
+# 10) Listeden kanal secince: Fermata "su an calan" diye eski (onbellekteki) ogeye bakiyordu. Radyo
+#     acilamayip duraklatilmis kalinca, TRT 1'e basmak eski radyoyu yeniden baslatiyordu.
+FSB = "fermata/src/main/java/me/aap/fermata/media/service/FermataServiceUiBinder.java"
+patch(FSB,
+      "\t\tif (i.equals(getCurrentItem()) && (pos <= 0)) {\n",
+      "\t\tif (i.equals(getCurrentItem()) && i.equals(sessionCallback.getCurrentItem()) && (pos <= 0)) { // seyirSameItem\n",
+      "seyirSameItem")
