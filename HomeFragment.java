@@ -586,7 +586,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		boolean visible = !isHidden() && isVisible() && (getView() != null) && getView().isShown();
 		boolean tvItem = (p != null) && p.getClass().getName().contains(".addon.tv.");
 		if (!yt && !hasPlayback(cb)) p = null; // durdurulduysa küçük ekran kapansın
-		boolean vid = visible && !yt && (p != null) && (p.isVideo() || tvItem);
+		boolean vid = visible && !yt && (p != null) && (tvItem || (p.isVideo() && !isRadioItem(p)));
 		// Radyo (görüntüsü olmayan yayın): küçük ekrana oynatıcı yüzeyi (VideoView) KONMAZ, yalnızca
 		// animasyon. Önceden radyo için de yüzey açılıyordu; ana sayfadan çıkınca oynatıcı o yüzeye
 		// bağlı kalıyor, sonra TV kanalı seçilince açılmıyor ve radyo çalmaya devam ediyordu.
@@ -600,6 +600,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		updateMiniYoutube(a, yt && visible);
 		updateMiniVideo(a, vid);
 		updateMiniRadio(a, p);
+	}
+
+	/**
+	 * Ses öğesi mi (radyo, müzik)? Radyo listelerindeki (M3U) yayınlar Fermata'da çoğu zaman "video"
+	 * işaretli geliyor; TV eklentisinden ya da YouTube'dan gelmeyen yayınlar radyo sayılır.
+	 */
+	static boolean isRadioItem(PlayableItem p) {
+		if (p == null) return false;
+		String n = p.getClass().getName();
+		if (n.contains(".addon.tv.") || n.contains(".addon.web.") || n.contains("Youtube")) return false;
+		return p.isStream() || !p.isVideo();
 	}
 
 	/** Çalıyor ya da duraklatılmış bir şey var mı (durdurulmuş / hiç başlamamış değil)? */
@@ -811,7 +822,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 			boolean noPic = (eng == null) || (eng.getVideoWidth() <= 0) || (eng.getVideoHeight() <= 0);
 			boolean tv = p.getClass().getName().contains(".addon.tv.");
-			radio = !tv && (!p.isVideo() || (noPic && (now - miniStart > 2500)));
+			radio = !tv && (isRadioItem(p) || (noPic && (now - miniStart > 2500)));
 		}
 		if (radio && (ov == null)) {
 			ov = new RadioVisual(videoSlot.getContext());
@@ -3045,7 +3056,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				boolean tv = (p != null) && p.getClass().getName().contains(".addon.tv.");
 				// Radyo / müzik öğesiyse görüntü boyutuna bakma: önceki TV kanalının boyutu
 				// kalabiliyor, o zaman radyoda eski TV karesi görünüyordu
-				boolean audio = (p != null) && !p.isVideo();
+				boolean audio = isRadioItem(p);
 				radio = !tv && (audio || (noPicture && (now - videoStart > 2500)));
 				// Radyoda video yüzeyini gizle: son TV karesi animasyonun üstünde kalmasın
 				try {
@@ -3235,7 +3246,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				Object eng = cb.getEngine();
 				boolean web = (eng != null) && eng.getClass().getName().contains(".addon.web.");
 				// Video (TV) kapanır; ses oynatıcıları (radyo, müzik) çalmaya devam eder
-				if ((p != null) && !web && p.isVideo()) cb.onStop();
+				if ((p != null) && !web && !isRadioItem(p)) cb.onStop();
 			} catch (Exception ignore) {
 			}
 			home(a);
@@ -4936,7 +4947,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (!cur.isStream()) return;
 			String name = cleanName(cur.getName());
 			if (name.isEmpty()) return;
-			String type = cur.isVideo() ? "tv" : "radio";
+			String type = isRadioItem(cur) ? "radio" : "tv";
 			SharedPreferences p = a.getContext().getSharedPreferences("seyir_extra", Context.MODE_PRIVATE);
 			java.util.List<String[]> l = recents(a.getContext());
 			java.util.Iterator<String[]> it = l.iterator();
@@ -5017,7 +5028,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		static volatile boolean recOn;
 
 		static boolean canRecord(PlayableItem cur) {
-			return (cur != null) && cur.isStream() && !cur.isVideo();
+			return (cur != null) && cur.isStream() && isRadioItem(cur);
 		}
 
 		static void toggleRecord(MainActivityDelegate a) {
