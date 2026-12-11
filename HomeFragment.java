@@ -4988,7 +4988,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		private static void dataSaverTick() {
 			MainActivityDelegate a = act;
-			if ((a == null) || !dataSaver()) return;
+			boolean ds = dataSaver();
+			// ExoPlayer (ayrı modül) buradan okur
+			System.setProperty("seyir.datasaver", ds ? "1" : "0");
+			if ((a == null) || !ds) return;
 			long now = SystemClock.uptimeMillis();
 			if (now - ytQualityAt < 8000) return;
 			ytQualityAt = now;

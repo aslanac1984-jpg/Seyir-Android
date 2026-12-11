@@ -280,7 +280,7 @@ patch(EXO,
       "\t\tplayer.setMediaItem(m);\n\t\tplayer.prepare();\n",
       "\t\ttry { // seyirDataSaver\n"
       "\t\t\tvar seyirTp = player.getTrackSelectionParameters().buildUpon();\n"
-      "\t\t\tif (" + HF + ".seyirDataSaver()) seyirTp.setMaxVideoSize(854, 480).setMaxVideoBitrate(1500000);\n"
+      "\t\t\tif (\"1\".equals(System.getProperty(\"seyir.datasaver\"))) seyirTp.setMaxVideoSize(854, 480).setMaxVideoBitrate(1500000);\n"
       "\t\t\telse seyirTp.setMaxVideoSize(Integer.MAX_VALUE, Integer.MAX_VALUE).setMaxVideoBitrate(Integer.MAX_VALUE);\n"
       "\t\t\tplayer.setTrackSelectionParameters(seyirTp.build());\n"
       "\t\t} catch (Throwable ignore) {\n\t\t}\n"
