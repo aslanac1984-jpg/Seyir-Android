@@ -5071,15 +5071,39 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			try {
 				c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
 				c.setConnectTimeout(6000);
-				c.setReadTimeout(6000);
+				c.setReadTimeout(7000);
 				c.setInstanceFollowRedirects(true);
 				c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) Seyir");
 				c.setRequestProperty("Icy-MetaData", "0");
 				int code = c.getResponseCode();
 				if ((code < 200) || (code >= 400)) return false;
+				String ct = String.valueOf(c.getContentType()).toLowerCase(java.util.Locale.ROOT);
+				// Kapanmış yayınlar çoğu zaman ses yerine bir web sayfası / hata metni döndürür
+				if (ct.contains("text/html") || ct.contains("application/json") || ct.contains("text/xml"))
+					return false;
+				String lu = url.toLowerCase(java.util.Locale.ROOT);
+				boolean list = lu.contains(".m3u") || lu.contains(".pls") || ct.contains("mpegurl")
+						|| ct.contains("scpls") || ct.contains("text/plain");
 				try (var in = c.getInputStream()) {
-					byte[] buf = new byte[512];
-					return in.read(buf) > 0;
+					byte[] buf = new byte[8192];
+					int total = 0;
+					long until = SystemClock.uptimeMillis() + 7000;
+					// Ses akışı: gerçekten veri gelmeli (en az 8 KB). Liste: içinde yayın satırı olmalı.
+					while ((total < buf.length) && (SystemClock.uptimeMillis() < until)) {
+						int r = in.read(buf, total, buf.length - total);
+						if (r < 0) break;
+						total += r;
+						if (list && (total > 0)) {
+							String head = new String(buf, 0, total, java.nio.charset.StandardCharsets.ISO_8859_1);
+							if (head.contains("#EXT") || head.contains("http") || head.contains("File1=")) return true;
+							if (total > 2048) return false;
+						}
+					}
+					if (list) return false;
+					if (total < 4096) return false;
+					String head = new String(buf, 0, Math.min(total, 256), java.nio.charset.StandardCharsets.ISO_8859_1)
+							.toLowerCase(java.util.Locale.ROOT);
+					return !(head.contains("<html") || head.contains("<!doctype"));
 				}
 			} catch (Throwable ex) {
 				String m = String.valueOf(ex.getMessage());
