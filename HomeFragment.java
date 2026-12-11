@@ -78,9 +78,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	private static int TEXT = 0xFFE6E6E8;
 
 	// ---- Temalar: renkler + ana sayfa düzeni (Ana sayfayı düzenle > TEMA) ----
-	static final String[] THEME_NAMES = {"Karbon", "Neon Gece", "Kokpit", "Okyanus", "Büyük düğmeler", "Kaydırmalı"};
+	static final String[] THEME_NAMES = {"Karbon", "Neon Gece", "Kokpit", "Okyanus", "Büyük düğmeler", "Kaydırmalı",
+			"Elektrik Mavisi", "Analog Gösterge", "Spor"};
 	static final String[] THEME_SUBS = {"Kartlar · altın", "Kartlar · neon", "Ortada hız göstergesi",
-			"Yan menü", "6 dev düğme", "Yana kaydırmalı kartlar"};
+			"Yan menü", "6 dev düğme", "Yana kaydırmalı kartlar", "Parçalı mavi halka", "İbreli kadran",
+			"Hız + pusula"};
 	// bg, kart, çerçeve, vurgu, metin, soluk metin
 	static final int[][] THEME_COLORS = {
 			{0xFF111214, 0xFF1A1B1F, 0xFF2B2C31, 0xFFE0A34A, 0xFFE6E6E8, 0xFF9A9BA1},
@@ -88,9 +90,19 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			{0xFF0A0A0A, 0xFF151515, 0xFF2A2A2A, 0xFFEF4444, 0xFFF5F5F5, 0xFF9B9B9B},
 			{0xFF06262B, 0xFF0B343A, 0xFF15505A, 0xFF2DD4BF, 0xFFE8FBF8, 0xFF86B3AD},
 			{0xFF000000, 0xFF141414, 0xFF2E2E2E, 0xFFFACC15, 0xFFFFFFFF, 0xFFBDBDBD},
-			{0xFF0F0E1F, 0xFF1A1833, 0xFF2C2950, 0xFFA78BFA, 0xFFF3F1FF, 0xFFA29FC2}};
+			{0xFF0F0E1F, 0xFF1A1833, 0xFF2C2950, 0xFFA78BFA, 0xFFF3F1FF, 0xFFA29FC2},
+			{0xFF05080F, 0xFF0B1220, 0xFF1C2A44, 0xFF3B82F6, 0xFFEAF2FF, 0xFF8496B8},
+			{0xFF0E0D0B, 0xFF191714, 0xFF2E2A23, 0xFFD4A84B, 0xFFF4EBD9, 0xFFA89A80},
+			{0xFF0B0B0B, 0xFF161616, 0xFF2B2B2B, 0xFFF97316, 0xFFFAFAFA, 0xFF9CA3AF}};
 	static final int L_CARDS = 0, L_COCKPIT = 1, L_SIDE = 2, L_BIG = 3, L_CAROUSEL = 4;
-	static final int[] THEME_LAYOUT = {L_CARDS, L_CARDS, L_COCKPIT, L_SIDE, L_BIG, L_CAROUSEL};
+	static final int[] THEME_LAYOUT = {L_CARDS, L_CARDS, L_COCKPIT, L_SIDE, L_BIG, L_CAROUSEL,
+			L_COCKPIT, L_COCKPIT, L_COCKPIT};
+	/** Kokpit göstergesi: 0 düz halka, 1 parçalı halka, 2 ibreli kadran, 3 halka + pusula. */
+	static final int[] THEME_GAUGE = {0, 0, 0, 0, 0, 0, 1, 2, 3};
+
+	static boolean cockpit() {
+		return THEME_LAYOUT[themeId] == L_COCKPIT;
+	}
 	static int themeId;
 	/** Kullanıcının seçtiği kart kenarlığı ve oynatıcı rengi (0 = temanın rengi). */
 	static int PLAYER = 0xFFE0A34A;
@@ -100,7 +112,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			"Turkuaz", "Mavi", "Mor", "Pembe", "Beyaz"};
 
 	static int prefTheme(Context ctx) {
-		return Math.max(0, Math.min(THEME_NAMES.length - 1, homePrefs(ctx).getInt("theme", 0)));
+		return Math.max(0, Math.min(THEME_NAMES.length - 1, homePrefs(ctx).getInt("theme", 2)));
 	}
 
 	/** Seçili temanın renklerini bütün Seyir ekranlarına uygular (yeni açılan ekranlar). */
@@ -150,6 +162,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			{IC_TV, IC_RADIO, IC_PLAY, IC_WEB, IC_STAR, IC_LIST, IC_MIC, IC_SETTINGS, IC_APPS, IC_MUSIC, IC_YTMUSIC, IC_MAP};
 
 	private TextView speed;
+	private GaugeView gauge;
+	private TextView compass;
 	private TextView gps;
 	private LocationManager lm;
 
@@ -1820,6 +1834,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				fg = 0xFFF5F5F5;
 				bg = 0xFF242424;
 			}
+			case 6, 7, 8 -> {
+				fg = (themeId == 6) ? 0xFF60A5FA : (themeId == 7) ? 0xFFE8D5A8 : 0xFFFB923C;
+				bg = (themeId == 6) ? 0xFF12203A : (themeId == 7) ? 0xFF26221B : 0xFF232323;
+			}
 			case 3 -> {
 				fg = AMBER;
 				bg = 0xFF0E4A52;
@@ -1834,7 +1852,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		int ip = dp(padDp);
 		icon.setPadding(ip, ip, ip, ip);
 		GradientDrawable circ = new GradientDrawable();
-		if (themeId == 2) circ.setCornerRadius(dp(8));
+		if ((themeId == 2) || (themeId == 8)) circ.setCornerRadius(dp(8));
 		else circ.setShape(GradientDrawable.OVAL);
 		circ.setColor(bg);
 		if (stroke != 0) circ.setStroke(dp(2), stroke);
@@ -1877,7 +1895,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		LinearLayout t = row(ctx);
 		t.setGravity(Gravity.CENTER_VERTICAL);
 		t.setPadding(dp(12), dp(6), dp(10), dp(6));
-		if (themeId == 2) {
+		if (cockpit()) {
 			t.setBackground(new LayerDrawable(new Drawable[]{glass(radius),
 					new CardPattern(i, dp(radius), CARD, getResources().getDisplayMetrics().density)}));
 		} else {
@@ -1967,14 +1985,50 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		clk.setPadding(0, dp(6), 0, 0);
 		clk.setGravity(Gravity.CENTER);
 		ring.addView(clk);
-		GradientDrawable rg = new GradientDrawable();
-		rg.setShape(GradientDrawable.OVAL);
-		rg.setColor(0xFF121212);
-		rg.setStroke(dp(10), 0xFF1E1E1E);
-		ring.setBackground(new LayerDrawable(new Drawable[]{rg, ringEdge()}));
-		var rlp = new FrameLayout.LayoutParams(dp(230), dp(230), Gravity.CENTER);
-		stage.addView(ring, rlp);
-		headerView = ring;
+		int gs = THEME_GAUGE[themeId];
+		gauge = new GaugeView(ctx, gs, THEME_COLORS[themeId][0], AMBER, TEXT, TEXT_DIM);
+		if (gs == 2) {
+			// İbreli kadranda rakamlar kadranın alt yarısında
+			ring.setPadding(0, dp(84), 0, 0);
+			speed.setTextSize(40);
+		}
+		FrameLayout dial = new FrameLayout(ctx);
+		dial.addView(gauge, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+		dial.addView(ring, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+		FrameLayout dialWrap = new FrameLayout(ctx);
+		dialWrap.addView(dial, new FrameLayout.LayoutParams(dp(230), dp(230), Gravity.CENTER));
+		compass = null;
+		if (gs == 3) {
+			// Spor: sağ altta küçük pusula
+			LinearLayout cp = col(ctx);
+			cp.setGravity(Gravity.CENTER);
+			GradientDrawable cg = new GradientDrawable();
+			cg.setShape(GradientDrawable.OVAL);
+			cg.setColor(THEME_COLORS[themeId][0]);
+			cg.setStroke(dp(3), AMBER);
+			cp.setBackground(cg);
+			compass = new TextView(ctx);
+			compass.setText("—");
+			compass.setTextSize(20);
+			compass.setTypeface(Typeface.DEFAULT_BOLD);
+			compass.setTextColor(TEXT);
+			compass.setGravity(Gravity.CENTER);
+			cp.addView(compass);
+			TextView cl = new TextView(ctx);
+			cl.setText("PUSULA");
+			cl.setTextSize(9);
+			cl.setLetterSpacing(0.2f);
+			cl.setTextColor(TEXT_DIM);
+			cl.setGravity(Gravity.CENTER);
+			cp.addView(cl);
+			var cpl = new FrameLayout.LayoutParams(dp(84), dp(84), Gravity.CENTER);
+			cpl.leftMargin = dp(150);
+			cpl.topMargin = dp(90);
+			dialWrap.addView(cp, cpl);
+		}
+		stage.addView(dialWrap, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+				ViewGroup.LayoutParams.MATCH_PARENT));
+		headerView = dialWrap;
 		videoSlot = new FrameLayout(ctx);
 		slotKeepsSpace = true;
 		videoSlot.setVisibility(View.INVISIBLE);
@@ -1987,6 +2041,99 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		root.addView(mid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.46f));
 		root.addView(tileColumn(ctx, items, half, right), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.27f));
 		return root;
+	}
+
+	static String dirName(float bearing) {
+		String[] n = {"K", "KD", "D", "GD", "G", "GB", "B", "KB"};
+		return n[Math.round(((bearing % 360) + 360) % 360 / 45f) % 8];
+	}
+
+	/** Kokpit göstergeleri: düz halka, parçalı halka (hıza göre dolar), ibreli kadran. */
+	static final class GaugeView extends View {
+		private final int style, bg, accent, fg, dim;
+		private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+		private float speed;
+
+		GaugeView(Context ctx, int style, int bg, int accent, int fg, int dim) {
+			super(ctx);
+			this.style = style;
+			this.bg = bg;
+			this.accent = accent;
+			this.fg = fg;
+			this.dim = dim;
+		}
+
+		void setSpeed(float kmh) {
+			if (Math.abs(kmh - speed) < 0.5f) return;
+			speed = kmh;
+			invalidate();
+		}
+
+		@Override
+		protected void onDraw(@NonNull Canvas c) {
+			float w = getWidth(), h = getHeight(), cx = w / 2f, cy = h / 2f, r = Math.min(w, h) / 2f;
+			float d = getResources().getDisplayMetrics().density;
+			p.setStyle(Paint.Style.FILL);
+			p.setColor((style == 1) ? 0xFF070C18 : (style == 2) ? 0xFF14120F : 0xFF121212);
+			c.drawCircle(cx, cy, r - d, p);
+			p.setStrokeCap(Paint.Cap.ROUND);
+			switch (style) {
+				case 1 -> { // parçalı halka: 36 parça, 270°, 0-200 km/s
+					int lit = Math.round(Math.min(1f, speed / 200f) * 36);
+					p.setStyle(Paint.Style.STROKE);
+					p.setStrokeWidth(5 * d);
+					for (int k = 0; k < 36; k++) {
+						double a = Math.toRadians(135 + k * 7.5);
+						float r1 = r - 6 * d, r2 = r - 18 * d;
+						p.setColor(k < lit ? accent : 0xFF1E2A44);
+						c.drawLine(cx + r1 * (float) Math.cos(a), cy + r1 * (float) Math.sin(a),
+								cx + r2 * (float) Math.cos(a), cy + r2 * (float) Math.sin(a), p);
+					}
+				}
+				case 2 -> { // ibreli kadran 0-240
+					p.setStyle(Paint.Style.STROKE);
+					p.setStrokeWidth(2 * d);
+					p.setColor(0xFF3A3428);
+					c.drawCircle(cx, cy, r - 2 * d, p);
+					p.setTextAlign(Paint.Align.CENTER);
+					for (int k = 0; k <= 12; k++) {
+						double a = Math.toRadians(135 + k * 22.5);
+						boolean major = (k % 2) == 0;
+						float r1 = r - 6 * d, r2 = r1 - (major ? 14 : 8) * d;
+						p.setStyle(Paint.Style.STROKE);
+						p.setStrokeWidth((major ? 3 : 2) * d);
+						p.setColor(fg);
+						c.drawLine(cx + r1 * (float) Math.cos(a), cy + r1 * (float) Math.sin(a),
+								cx + r2 * (float) Math.cos(a), cy + r2 * (float) Math.sin(a), p);
+						if (major) {
+							float tr = r - 34 * d;
+							p.setStyle(Paint.Style.FILL);
+							p.setColor(dim);
+							p.setTextSize(11 * d);
+							c.drawText(String.valueOf(k * 20), cx + tr * (float) Math.cos(a),
+									cy + tr * (float) Math.sin(a) + 4 * d, p);
+						}
+					}
+					double na = Math.toRadians(135 + Math.min(240f, speed) / 240f * 270f);
+					p.setStyle(Paint.Style.STROKE);
+					p.setStrokeWidth(4 * d);
+					p.setColor(accent);
+					float nr = r - 26 * d;
+					c.drawLine(cx, cy, cx + nr * (float) Math.cos(na), cy + nr * (float) Math.sin(na), p);
+					p.setStyle(Paint.Style.FILL);
+					c.drawCircle(cx, cy, 7 * d, p);
+				}
+				default -> { // düz halka (Kokpit, Spor)
+					p.setStyle(Paint.Style.STROKE);
+					p.setStrokeWidth(10 * d);
+					p.setColor(0xFF1E1E1E);
+					c.drawCircle(cx, cy, r - 6 * d, p);
+					p.setStrokeWidth(2 * d);
+					p.setColor(accent);
+					c.drawCircle(cx, cy, r - 1.5f * d, p);
+				}
+			}
+		}
 	}
 
 	private Drawable ringEdge() {
@@ -2637,8 +2784,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		float kmh = l.hasSpeed() ? l.getSpeed() * 3.6f : 0f;
 		if (speed != null) {
 			speed.setText(String.valueOf(Math.round(kmh)));
-			speed.setTextColor(Extra.overLimit(kmh) ? 0xFFFF5252 : ((themeId == 2) ? TEXT : AMBER));
+			speed.setTextColor(Extra.overLimit(kmh) ? 0xFFFF5252 : (cockpit() ? TEXT : AMBER));
 		}
+		if (gauge != null) gauge.setSpeed(kmh);
+		if ((compass != null) && l.hasBearing() && (kmh > 3)) compass.setText(dirName(l.getBearing()));
 		setGps("GPS aktif", 0xFF3DDC84);
 	}
 
