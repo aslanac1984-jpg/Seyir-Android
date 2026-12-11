@@ -187,6 +187,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	 */
 	private static void migrateDesignB(Context ctx) {
 		SharedPreferences p = homePrefs(ctx);
+		if (p.getBoolean("design_b", false) && !p.getBoolean("apps_card_v1", false)) {
+			// Uygulamalar kartı yeniden görünsün (telefon uygulamalarını araçta açmak için)
+			java.util.Set<Integer> h = prefHidden(ctx);
+			h.remove(8);
+			java.util.List<Integer> o = new java.util.ArrayList<>();
+			for (int v : prefOrder(ctx)) o.add(v);
+			saveOrder(ctx, o, h);
+			p.edit().putBoolean("apps_card_v1", true).apply();
+		}
 		if (p.getBoolean("design_b", false)) return;
 		java.util.List<Integer> order = new java.util.ArrayList<>();
 		for (int i : DEFAULT_ORDER) order.add(i);
@@ -1788,6 +1797,46 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		return b;
 	}
 
+	/**
+	 * Uygulamalar kartı. Telefonda ya da yansıtma (Seyir Uygulamalar) içindeyken: seçili uygulamalar.
+	 * Android Auto'daki normal Seyir ekranındayken: yansıtma ekranına ("Seyir Uygulamalar (Tam ekran)")
+	 * geçmeyi dener; Android Auto izin vermezse nasıl açılacağını gösterir.
+	 */
+	static void openPhoneApps(MainActivityDelegate a) {
+		boolean mirror = false;
+		try {
+			mirror = me.aap.fermata.FermataApplication.get().isMirroringMode();
+		} catch (Throwable ignore) {
+		}
+		if (!a.isCarActivity() || mirror) {
+			AppsPanel.show(a);
+			return;
+		}
+		Object ca = a.getAppActivity();
+		String pkg = a.getContext().getPackageName();
+		for (String cls : new String[]{"me.aap.fermata.auto.MirrorService", "me.aap.fermata.auto.MirrorActivity"}) {
+			try {
+				Intent i = new Intent().setComponent(new android.content.ComponentName(pkg, cls));
+				ca.getClass().getMethod("startCarActivity", Intent.class).invoke(ca, i);
+				return;
+			} catch (Throwable ignore) {
+			}
+		}
+		try {
+			new android.app.AlertDialog.Builder(a.getContext())
+					.setTitle("Telefon uygulamaları")
+					.setMessage("Android Auto ekranının alt çubuğundaki uygulama menüsünden "
+							+ "\"Seyir Uygulamalar (Tam ekran)\" simgesine dokunun.\n\n"
+							+ "Orada hem Seyir hem de telefonundaki uygulamalar araç ekranında açılır; "
+							+ "bu kart da oradan seçtiğin uygulamaları doğrudan açar.")
+					.setPositiveButton("Tamam", null)
+					.show();
+		} catch (Throwable ex) {
+			Toast.makeText(a.getContext(), "Android Auto menüsünden \"Seyir Uygulamalar (Tam ekran)\" "
+					+ "simgesini açın", Toast.LENGTH_LONG).show();
+		}
+	}
+
 	private void open(int i, MainActivityDelegate a) {
 		switch (i) {
 			case 0 -> openAddon("tv", a);
@@ -1797,7 +1846,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			case 4 -> a.showFragment(R.id.favorites_fragment);
 			case 5 -> a.showFragment(R.id.playlists_fragment);
 			case 6 -> openAssistant(a);
-			case 8 -> AppsPanel.show(a);
+			case 8 -> openPhoneApps(a);
 			case 9 -> a.showFragment(R.id.folders_fragment);
 			case 10 -> openWeb("https://music.youtube.com", a);
 			case 11 -> openWeb("https://www.google.com/maps", a);
