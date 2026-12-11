@@ -69,13 +69,45 @@ import me.aap.utils.ui.view.ToolBarView;
  * Ayrıca alt menü çubuğunu gizler ve diğer ekranlarda Geri / Ana Sayfa / Çıkış düğmelerini gösterir.
  */
 public class HomeFragment extends MainActivityFragment implements LocationListener {
-	private static final int GOLD = 0xFFD9B25E;
-	private static final int TEXT_DIM = 0xFF9A9BA1;
+	private static int GOLD = 0xFFD9B25E;
+	private static int TEXT_DIM = 0xFF9A9BA1;
 	// Tasarım B · Karbon (koyu, araçta göz yormayan)
-	private static final int AMBER = 0xFFE0A34A;
-	private static final int CARD = 0xFF1A1B1F;
-	private static final int CARD_STROKE = 0xFF2B2C31;
-	private static final int TEXT = 0xFFE6E6E8;
+	private static int AMBER = 0xFFE0A34A;
+	private static int CARD = 0xFF1A1B1F;
+	private static int CARD_STROKE = 0xFF2B2C31;
+	private static int TEXT = 0xFFE6E6E8;
+
+	// ---- Temalar: renkler + ana sayfa düzeni (Ana sayfayı düzenle > TEMA) ----
+	static final String[] THEME_NAMES = {"Karbon", "Neon Gece", "Kokpit", "Okyanus", "Büyük düğmeler", "Kaydırmalı"};
+	static final String[] THEME_SUBS = {"Kartlar · altın", "Kartlar · neon", "Ortada hız göstergesi",
+			"Yan menü", "6 dev düğme", "Yana kaydırmalı kartlar"};
+	// bg, kart, çerçeve, vurgu, metin, soluk metin
+	static final int[][] THEME_COLORS = {
+			{0xFF111214, 0xFF1A1B1F, 0xFF2B2C31, 0xFFE0A34A, 0xFFE6E6E8, 0xFF9A9BA1},
+			{0xFF070B1A, 0xFF0C1330, 0xFF1D4E6B, 0xFF22D3EE, 0xFFEAF2FF, 0xFF8C9BC0},
+			{0xFF0A0A0A, 0xFF151515, 0xFF2A2A2A, 0xFFEF4444, 0xFFF5F5F5, 0xFF9B9B9B},
+			{0xFF06262B, 0xFF0B343A, 0xFF15505A, 0xFF2DD4BF, 0xFFE8FBF8, 0xFF86B3AD},
+			{0xFF000000, 0xFF141414, 0xFF2E2E2E, 0xFFFACC15, 0xFFFFFFFF, 0xFFBDBDBD},
+			{0xFF0F0E1F, 0xFF1A1833, 0xFF2C2950, 0xFFA78BFA, 0xFFF3F1FF, 0xFFA29FC2}};
+	static final int L_CARDS = 0, L_COCKPIT = 1, L_SIDE = 2, L_BIG = 3, L_CAROUSEL = 4;
+	static final int[] THEME_LAYOUT = {L_CARDS, L_CARDS, L_COCKPIT, L_SIDE, L_BIG, L_CAROUSEL};
+	static int themeId;
+
+	static int prefTheme(Context ctx) {
+		return Math.max(0, Math.min(THEME_NAMES.length - 1, homePrefs(ctx).getInt("theme", 0)));
+	}
+
+	/** Seçili temanın renklerini bütün Seyir ekranlarına uygular (yeni açılan ekranlar). */
+	static void applyTheme(Context ctx) {
+		themeId = prefTheme(ctx);
+		int[] c = THEME_COLORS[themeId];
+		CARD = c[1];
+		CARD_STROKE = c[2];
+		AMBER = c[3];
+		GOLD = (themeId == 0) ? 0xFFD9B25E : c[3];
+		TEXT = c[4];
+		TEXT_DIM = c[5];
+	}
 	// Kart simge rengi ve simge dairesi zemini (NAMES ile aynı sırada)
 	private static final int[] TILE_FG = {0xFF6FA8DC, 0xFFA98BE0, 0xFFE07A72, 0xFF6CC49A, 0xFFE0A34A, 0xFF8FA3E8,
 			0xFF5FC3D9, 0xFFA3A5AD, 0xFFD98BC8, 0xFFE58BC0, 0xFFE07A72, 0xFF6CC49A};
@@ -150,6 +182,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	public View onCreateView(@NonNull LayoutInflater inf, @Nullable ViewGroup parent,
 													 @Nullable Bundle state) {
 		Context ctx = inf.getContext();
+		applyTheme(ctx);
 		container = new FrameLayout(ctx);
 		// Ekran yönü değişince (yatay/dikey) düzeni yeniden kur
 		container.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
@@ -170,13 +203,23 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				: (getResources().getDisplayMetrics().widthPixels > getResources().getDisplayMetrics().heightPixels);
 		builtLand = land ? 1 : 0;
 		migrateDesignB(ctx);
+		applyTheme(ctx);
 		restoreYoutube();
 		releaseMiniVideo(null);
 		miniVideo = null;
 		headerView = null;
 		container.removeAllViews();
-		container.setBackground(homeBackground(prefBg(ctx)));
-		container.addView(land ? buildLandscape(ctx) : buildPortrait(ctx),
+		container.setBackground((themeId == 0) ? homeBackground(prefBg(ctx))
+				: new android.graphics.drawable.ColorDrawable(THEME_COLORS[themeId][0]));
+		View body;
+		int lay = THEME_LAYOUT[themeId];
+		if (!land) body = (lay == L_BIG) ? buildBig(ctx, false) : buildPortrait(ctx);
+		else if (lay == L_COCKPIT) body = buildCockpit(ctx);
+		else if (lay == L_SIDE) body = buildSide(ctx);
+		else if (lay == L_BIG) body = buildBig(ctx, true);
+		else if (lay == L_CAROUSEL) body = buildCarousel(ctx);
+		else body = buildLandscape(ctx);
+		container.addView(body,
 				new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 		updateNowPlaying();
 	}
@@ -1645,15 +1688,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		t.setPadding(dp(6), dp(8), dp(6), dp(8));
 		t.setBackground(glass(22));
 
-		ImageView icon = new ImageView(ctx);
-		icon.setImageDrawable(new LineIcon(CARD_ICONS[i], TILE_FG[i], dp(2)));
-		int ip = dp(13);
-		icon.setPadding(ip, ip, ip, ip);
-		GradientDrawable circ = new GradientDrawable();
-		circ.setShape(GradientDrawable.OVAL);
-		circ.setColor(TILE_BG[i]);
-		icon.setBackground(circ);
-		t.addView(icon, new LinearLayout.LayoutParams(dp(54), dp(54)));
+		t.addView(tileIcon(ctx, i, 13), new LinearLayout.LayoutParams(dp(54), dp(54)));
 
 		TextView name = new TextView(ctx);
 		name.setText(i == 10 ? "YT Müzik" : NAMES[i]);
@@ -1734,6 +1769,375 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		for (int i : order) o.append(i).append(',');
 		for (int i : hidden) h.append(i).append(',');
 		homePrefs(ctx).edit().putString("order", o.toString()).putString("hidden", h.toString()).apply();
+	}
+
+	// ================== Tema düzenleri ==================
+
+	/** Kart simgesi: temaya göre renkli daire (Karbon), neon halka, tek renk (Kokpit). */
+	private ImageView tileIcon(Context ctx, int i, int padDp) {
+		int fg, bg = 0, stroke = 0;
+		switch (themeId) {
+			case 1 -> {
+				fg = ((i % 2) == 0) ? 0xFF22D3EE : 0xFFF472B6;
+				stroke = fg;
+			}
+			case 2 -> {
+				fg = 0xFFF5F5F5;
+				bg = 0xFF242424;
+			}
+			case 3 -> {
+				fg = AMBER;
+				bg = 0xFF0E4A52;
+			}
+			default -> {
+				fg = TILE_FG[i];
+				bg = TILE_BG[i];
+			}
+		}
+		ImageView icon = new ImageView(ctx);
+		icon.setImageDrawable(new LineIcon(CARD_ICONS[i], fg, dp(2)));
+		int ip = dp(padDp);
+		icon.setPadding(ip, ip, ip, ip);
+		GradientDrawable circ = new GradientDrawable();
+		if (themeId == 2) circ.setCornerRadius(dp(8));
+		else circ.setShape(GradientDrawable.OVAL);
+		circ.setColor(bg);
+		if (stroke != 0) circ.setStroke(dp(2), stroke);
+		icon.setBackground(circ);
+		return icon;
+	}
+
+	/** Görünen kartlar, kullanıcının sırasıyla. */
+	private java.util.List<Integer> visibleItems(Context ctx) {
+		java.util.Set<Integer> hidden = prefHidden(ctx);
+		java.util.List<Integer> items = new java.util.ArrayList<>();
+		for (int i : prefOrder(ctx)) if (!hidden.contains(i)) items.add(i);
+		return items;
+	}
+
+	private String cardName(int i) {
+		return (i == 10) ? "YT Müzik" : NAMES[i];
+	}
+
+	private void bindTile(View t, int i) {
+		t.setClickable(true);
+		t.setFocusable(true);
+		t.setContentDescription(cardName(i));
+		t.setOnClickListener(v -> open(i, MainActivityDelegate.get(v.getContext())));
+		t.setOnLongClickListener(v -> {
+			HomeEditor.show(MainActivityDelegate.get(v.getContext()), this);
+			return true;
+		});
+		t.setOnTouchListener((v, e) -> {
+			int a = e.getActionMasked();
+			if (a == MotionEvent.ACTION_DOWN) v.animate().scaleX(0.95f).scaleY(0.95f).setDuration(80).start();
+			else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL)
+				v.animate().scaleX(1f).scaleY(1f).setDuration(140).start();
+			return false;
+		});
+	}
+
+	/** Yatay küçük kart: simge + ad (+ alt yazı). Kokpit ve yan menü için. */
+	private View rowTile(Context ctx, int i, boolean sub, int radius) {
+		LinearLayout t = row(ctx);
+		t.setGravity(Gravity.CENTER_VERTICAL);
+		t.setPadding(dp(12), dp(6), dp(10), dp(6));
+		t.setBackground(glass(radius));
+		t.addView(tileIcon(ctx, i, 9), new LinearLayout.LayoutParams(dp(42), dp(42)));
+		LinearLayout tx = col(ctx);
+		tx.setPadding(dp(12), 0, 0, 0);
+		TextView n = new TextView(ctx);
+		n.setText(cardName(i));
+		n.setTextColor(TEXT);
+		n.setTypeface(Typeface.DEFAULT_BOLD);
+		n.setTextSize(16);
+		n.setSingleLine(true);
+		n.setEllipsize(android.text.TextUtils.TruncateAt.END);
+		tx.addView(n);
+		if (sub) {
+			TextView st = new TextView(ctx);
+			st.setText(SUBS[i]);
+			st.setTextColor(TEXT_DIM);
+			st.setTextSize(12);
+			st.setSingleLine(true);
+			tx.addView(st);
+		}
+		t.addView(tx, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		bindTile(t, i);
+		return t;
+	}
+
+	/** Dikey kart sütunu (kokpit iki yanı). */
+	private View tileColumn(Context ctx, java.util.List<Integer> items, int from, int to) {
+		LinearLayout c = col(ctx);
+		for (int k = from; k < to; k++) {
+			var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+			lp.setMargins(0, (k == from) ? 0 : dp(8), 0, 0);
+			c.addView(rowTile(ctx, items.get(k), true, 10), lp);
+		}
+		for (int k = to - from; k < 5; k++) {
+			var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+			lp.setMargins(0, dp(8), 0, 0);
+			c.addView(new View(ctx), lp);
+		}
+		return c;
+	}
+
+	/** Kokpit: iki yanda kartlar, ortada büyük hız göstergesi (TV çalınca yerine görüntü). */
+	private View buildCockpit(Context ctx) {
+		java.util.List<Integer> items = visibleItems(ctx);
+		int half = Math.min(5, (items.size() + 1) / 2);
+		int right = Math.min(items.size(), half + 5);
+		LinearLayout root = row(ctx);
+		root.setPadding(dp(16), dp(12), dp(16), dp(12));
+		root.addView(tileColumn(ctx, items, 0, half), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.27f));
+
+		LinearLayout mid = col(ctx);
+		mid.setPadding(dp(14), 0, dp(14), 0);
+		mid.addView(topBar(ctx));
+		FrameLayout stage = new FrameLayout(ctx);
+		// Hız halkası
+		LinearLayout ring = col(ctx);
+		ring.setGravity(Gravity.CENTER);
+		speed = new TextView(ctx);
+		speed.setText("0");
+		speed.setTextSize(72);
+		speed.setTypeface(Typeface.DEFAULT_BOLD);
+		speed.setTextColor(TEXT);
+		speed.setIncludeFontPadding(false);
+		ring.addView(speed);
+		TextView unit = new TextView(ctx);
+		unit.setText("KM/S");
+		unit.setLetterSpacing(0.3f);
+		unit.setTextSize(15);
+		unit.setTextColor(AMBER);
+		ring.addView(unit);
+		gps = new TextView(ctx);
+		gps.setTextSize(11);
+		setGps("GPS", TEXT_DIM);
+		ring.addView(gps);
+		TextClock clk = new TextClock(ctx);
+		clk.setFormat24Hour("HH:mm");
+		clk.setFormat12Hour("HH:mm");
+		clk.setTextSize(20);
+		clk.setTextColor(TEXT_DIM);
+		clk.setPadding(0, dp(6), 0, 0);
+		ring.addView(clk);
+		GradientDrawable rg = new GradientDrawable();
+		rg.setShape(GradientDrawable.OVAL);
+		rg.setColor(0xFF121212);
+		rg.setStroke(dp(10), 0xFF1E1E1E);
+		ring.setBackground(new LayerDrawable(new Drawable[]{rg, ringEdge()}));
+		var rlp = new FrameLayout.LayoutParams(dp(230), dp(230), Gravity.CENTER);
+		stage.addView(ring, rlp);
+		headerView = ring;
+		videoSlot = new FrameLayout(ctx);
+		slotKeepsSpace = true;
+		videoSlot.setVisibility(View.INVISIBLE);
+		var slp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+		slp.setMargins(0, dp(8), 0, dp(8));
+		stage.addView(videoSlot, slp);
+		mid.addView(stage, h(1));
+		if (prefNowPlaying(ctx)) mid.addView(nowPlayingCard(ctx, true), new LinearLayout.LayoutParams(
+				ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+		root.addView(mid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.46f));
+		root.addView(tileColumn(ctx, items, half, right), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.27f));
+		return root;
+	}
+
+	private Drawable ringEdge() {
+		GradientDrawable e = new GradientDrawable();
+		e.setShape(GradientDrawable.OVAL);
+		e.setColor(0x00000000);
+		e.setStroke(dp(2), AMBER);
+		return e;
+	}
+
+	/** Okyanus: solda dikey menü (saat + kartlar), sağda büyük oynatıcı alanı. */
+	private View buildSide(Context ctx) {
+		LinearLayout root = row(ctx);
+		LinearLayout rail = col(ctx);
+		rail.setPadding(dp(12), dp(12), dp(10), dp(12));
+		rail.setBackgroundColor(0xFF041D21);
+		rail.addView(header(ctx, 40, true));
+		android.widget.ScrollView sv = new android.widget.ScrollView(ctx);
+		sv.setVerticalScrollBarEnabled(false);
+		LinearLayout list = col(ctx);
+		for (int i : visibleItems(ctx)) {
+			var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54));
+			lp.setMargins(0, dp(6), 0, 0);
+			list.addView(rowTile(ctx, i, false, 14), lp);
+		}
+		sv.addView(list);
+		var svl = h(1);
+		svl.setMargins(0, dp(8), 0, 0);
+		rail.addView(sv, svl);
+		root.addView(rail, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.3f));
+
+		LinearLayout main = col(ctx);
+		main.setPadding(dp(16), dp(12), dp(16), dp(12));
+		main.addView(topBar(ctx));
+		FrameLayout stage = new FrameLayout(ctx);
+		TextView idle = new TextView(ctx);
+		idle.setText("Soldaki menüden bir bölüm seçin");
+		idle.setTextColor(TEXT_DIM);
+		idle.setTextSize(16);
+		idle.setGravity(Gravity.CENTER);
+		stage.addView(idle, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+		headerView = idle;
+		videoSlot = new FrameLayout(ctx);
+		slotKeepsSpace = true;
+		videoSlot.setVisibility(View.INVISIBLE);
+		stage.addView(videoSlot, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+		var stl = h(1);
+		stl.setMargins(0, dp(12), 0, dp(12));
+		main.addView(stage, stl);
+		if (prefNowPlaying(ctx)) main.addView(nowPlayingCard(ctx, true), new LinearLayout.LayoutParams(
+				ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+		var rl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+		rl.setMargins(0, dp(10), 0, 0);
+		main.addView(recentRow(ctx), rl);
+		root.addView(main, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.7f));
+		return root;
+	}
+
+	/** Büyük düğmeler: üstte saat / hız ve çalan, altta 6 dev kart. */
+	private View buildBig(Context ctx, boolean land) {
+		LinearLayout root = col(ctx);
+		root.setPadding(dp(16), dp(12), dp(16), dp(12));
+		root.addView(topBar(ctx));
+		LinearLayout top = land ? row(ctx) : col(ctx);
+		FrameLayout stage = new FrameLayout(ctx);
+		headerView = header(ctx, land ? 76 : 64, true);
+		stage.addView(headerView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+				ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL));
+		videoSlot = new FrameLayout(ctx);
+		slotKeepsSpace = true;
+		videoSlot.setVisibility(View.INVISIBLE);
+		stage.addView(videoSlot, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+		top.addView(stage, land ? new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+				: new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(170)));
+		if (prefNowPlaying(ctx)) {
+			var np = land ? new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f)
+					: new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+			if (land) np.setMargins(dp(14), 0, 0, 0);
+			else np.setMargins(0, dp(10), 0, 0);
+			np.gravity = Gravity.CENTER_VERTICAL;
+			top.addView(nowPlayingCard(ctx, land), np);
+		}
+		var tl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, land ? dp(190) : ViewGroup.LayoutParams.WRAP_CONTENT);
+		tl.setMargins(0, dp(8), 0, dp(10));
+		root.addView(top, tl);
+
+		java.util.List<Integer> items = visibleItems(ctx);
+		int n = Math.min(6, items.size());
+		int cols = land ? 3 : 2;
+		LinearLayout g = col(ctx);
+		for (int r = 0; r < (n + cols - 1) / cols; r++) {
+			LinearLayout rw = row(ctx);
+			for (int c = 0; c < cols; c++) {
+				int k = r * cols + c;
+				if (k >= n) {
+					rw.addView(new View(ctx), w(1));
+					continue;
+				}
+				int i = items.get(k);
+				LinearLayout t = col(ctx);
+				t.setGravity(Gravity.CENTER);
+				t.setBackground(glass(24));
+				ImageView ic = new ImageView(ctx);
+				ic.setImageDrawable(new LineIcon(CARD_ICONS[i], TILE_FG[i], dp(3)));
+				t.addView(ic, new LinearLayout.LayoutParams(dp(60), dp(60)));
+				TextView nm = new TextView(ctx);
+				nm.setText(cardName(i));
+				nm.setTextColor(TEXT);
+				nm.setTypeface(Typeface.DEFAULT_BOLD);
+				nm.setTextSize(24);
+				nm.setGravity(Gravity.CENTER);
+				nm.setSingleLine(true);
+				nm.setPadding(0, dp(8), 0, 0);
+				t.addView(nm);
+				bindTile(t, i);
+				rw.addView(gap(t), w(1));
+			}
+			g.addView(rw, h(1));
+		}
+		root.addView(g, h(1));
+		return root;
+	}
+
+	/** Kaydırmalı: büyük kartlar yan yana, parmakla sağa sola kaydırılır. */
+	private View buildCarousel(Context ctx) {
+		LinearLayout root = col(ctx);
+		root.setPadding(dp(16), dp(12), 0, dp(12));
+		LinearLayout topWrap = col(ctx);
+		topWrap.setPadding(0, 0, dp(16), 0);
+		topWrap.addView(topBar(ctx));
+		var hl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+		hl.setMargins(dp(2), dp(6), 0, 0);
+		topWrap.addView(header(ctx, 44, false), hl);
+		root.addView(topWrap);
+
+		LinearLayout mid = row(ctx);
+		android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(ctx);
+		hs.setHorizontalScrollBarEnabled(false);
+		hs.setFillViewport(false);
+		LinearLayout strip = row(ctx);
+		strip.setGravity(Gravity.CENTER_VERTICAL);
+		java.util.List<Integer> items = visibleItems(ctx);
+		for (int k = 0; k < items.size(); k++) {
+			int i = items.get(k);
+			LinearLayout t = col(ctx);
+			t.setPadding(dp(20), dp(20), dp(20), dp(20));
+			t.setBackground(glass(26));
+			ImageView ic = new ImageView(ctx);
+			ic.setImageDrawable(new LineIcon(CARD_ICONS[i], TILE_FG[i], dp(3)));
+			int ip = dp(16);
+			ic.setPadding(ip, ip, ip, ip);
+			GradientDrawable cg = new GradientDrawable();
+			cg.setCornerRadius(dp(20));
+			cg.setColor((TILE_FG[i] & 0x00FFFFFF) | 0x26000000);
+			ic.setBackground(cg);
+			t.addView(ic, new LinearLayout.LayoutParams(dp(80), dp(80)));
+			t.addView(new View(ctx), h(1));
+			TextView nm = new TextView(ctx);
+			nm.setText(cardName(i));
+			nm.setTextColor(TEXT);
+			nm.setTypeface(Typeface.DEFAULT_BOLD);
+			nm.setTextSize(26);
+			nm.setSingleLine(true);
+			t.addView(nm);
+			TextView sb = new TextView(ctx);
+			sb.setText(SUBS[i]);
+			sb.setTextColor(TEXT_DIM);
+			sb.setTextSize(14);
+			sb.setSingleLine(true);
+			t.addView(sb);
+			bindTile(t, i);
+			var lp = new LinearLayout.LayoutParams(dp(220), ViewGroup.LayoutParams.MATCH_PARENT);
+			lp.setMargins(0, 0, dp(14), 0);
+			strip.addView(t, lp);
+		}
+		hs.addView(strip, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+		mid.addView(hs, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+		var ml = h(1);
+		ml.setMargins(0, dp(12), 0, dp(12));
+		root.addView(mid, ml);
+
+		LinearLayout bottom = row(ctx);
+		bottom.setPadding(0, 0, dp(16), 0);
+		bottom.setGravity(Gravity.CENTER_VERTICAL);
+		headerView = null;
+		videoSlot = new FrameLayout(ctx);
+		slotKeepsSpace = false;
+		videoSlot.setVisibility(View.GONE);
+		var vl = new LinearLayout.LayoutParams(dp(220), dp(124));
+		vl.setMargins(0, 0, dp(12), 0);
+		bottom.addView(videoSlot, vl);
+		if (prefNowPlaying(ctx)) bottom.addView(nowPlayingCard(ctx, true), new LinearLayout.LayoutParams(0,
+				ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		root.addView(bottom, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+		return root;
 	}
 
 	private LinearLayout row(Context ctx) {
@@ -2187,8 +2591,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	@Override
 	public void onLocationChanged(@NonNull Location l) {
 		float kmh = l.hasSpeed() ? l.getSpeed() * 3.6f : 0f;
-		speed.setText(String.valueOf(Math.round(kmh)));
-		speed.setTextColor(Extra.overLimit(kmh) ? 0xFFFF5252 : AMBER);
+		if (speed != null) {
+			speed.setText(String.valueOf(Math.round(kmh)));
+			speed.setTextColor(Extra.overLimit(kmh) ? 0xFFFF5252 : ((themeId == 2) ? TEXT : AMBER));
+		}
 		setGps("GPS aktif", 0xFF3DDC84);
 	}
 
@@ -4150,8 +4556,68 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private static void fillBody(Context ctx, float d, LinearLayout body) {
 			body.removeAllViews();
 
-			// Arka plan seçimi
-			body.addView(section(ctx, d, "ARKA PLAN"));
+			// Tema seçimi (renkler + ana sayfa düzeni)
+			body.addView(section(ctx, d, "TEMA"));
+			int th = prefTheme(ctx);
+			for (int r0 = 0; r0 < THEME_NAMES.length; r0 += 3) {
+				LinearLayout trow = new LinearLayout(ctx);
+				trow.setOrientation(LinearLayout.HORIZONTAL);
+				for (int t0 = r0; t0 < r0 + 3; t0++) {
+					final int ti = t0;
+					int[] tc = THEME_COLORS[t0];
+					LinearLayout sw = new LinearLayout(ctx);
+					sw.setOrientation(LinearLayout.VERTICAL);
+					sw.setPadding((int) (8 * d), (int) (8 * d), (int) (8 * d), (int) (8 * d));
+					sw.setBackground(rowBg(d, t0 == th));
+					LinearLayout prev = new LinearLayout(ctx);
+					prev.setOrientation(LinearLayout.HORIZONTAL);
+					prev.setGravity(Gravity.CENTER_VERTICAL);
+					prev.setPadding((int) (10 * d), 0, (int) (10 * d), 0);
+					GradientDrawable pg = new GradientDrawable();
+					pg.setCornerRadius(12 * d);
+					pg.setColor(tc[0]);
+					pg.setStroke((int) d, tc[2]);
+					prev.setBackground(pg);
+					for (int q = 0; q < 3; q++) {
+						View chip = new View(ctx);
+						GradientDrawable cg = new GradientDrawable();
+						cg.setCornerRadius(6 * d);
+						cg.setColor(q == 0 ? tc[3] : tc[1]);
+						cg.setStroke((int) d, tc[2]);
+						chip.setBackground(cg);
+						var cl = new LinearLayout.LayoutParams(0, (int) (30 * d), 1f);
+						cl.setMargins(q == 0 ? 0 : (int) (5 * d), 0, 0, 0);
+						prev.addView(chip, cl);
+					}
+					sw.addView(prev, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (56 * d)));
+					TextView n = new TextView(ctx);
+					n.setText(THEME_NAMES[t0]);
+					n.setTextSize(14);
+					n.setTypeface(Typeface.DEFAULT_BOLD);
+					n.setTextColor(t0 == th ? GOLD : 0xFFFFFFFF);
+					n.setPadding(0, (int) (6 * d), 0, 0);
+					sw.addView(n);
+					TextView sb = new TextView(ctx);
+					sb.setText(THEME_SUBS[t0]);
+					sb.setTextSize(11);
+					sb.setTextColor(0xFF9A9BA1);
+					sb.setSingleLine(true);
+					sw.addView(sb);
+					sw.setContentDescription("Tema: " + THEME_NAMES[t0]);
+					sw.setOnClickListener(v -> {
+						homePrefs(ctx).edit().putInt("theme", ti).apply();
+						applyTheme(ctx);
+						fillBody(ctx, d, body);
+					});
+					var lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+					lp.setMargins(t0 % 3 == 0 ? 0 : (int) (6 * d), (int) (6 * d), 0, 0);
+					trow.addView(sw, lp);
+				}
+				body.addView(trow);
+			}
+
+			// Arka plan seçimi (yalnız Karbon temasında)
+			body.addView(section(ctx, d, "ARKA PLAN (Karbon teması)"));
 			LinearLayout bgRow = new LinearLayout(ctx);
 			bgRow.setOrientation(LinearLayout.HORIZONTAL);
 			int cur = prefBg(ctx);
