@@ -212,3 +212,11 @@ patch(FSB,
       "\t\tif (i.equals(getCurrentItem()) && (pos <= 0)) {\n",
       "\t\tif (i.equals(getCurrentItem()) && i.equals(sessionCallback.getCurrentItem()) && (pos <= 0)) { // seyirSameItem\n",
       "seyirSameItem")
+
+# 11) Radyodan TV kanalina gecince: radyo calarken Seyir video yuzeyini gizliyordu; Fermata TV
+#     kanalini baslatmak icin bu yuzeyi bekleyip duruyordu (TV bolumunde radyo devam ediyordu).
+patch(BL,
+      "\tpublic void playItem(MediaLib.PlayableItem i) {\n\t\tstartingPlayback.cancel();\n",
+      "\tpublic void playItem(MediaLib.PlayableItem i) {\n\t\tstartingPlayback.cancel();\n"
+      "\t\t" + HF + ".seyirVideoPending(i, getVideoView()); // seyirVideoPending\n",
+      "seyirVideoPending")

@@ -613,6 +613,20 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		return p.isStream() || !p.isVideo();
 	}
 
+	/** Radyodan TV'ye geçerken: kanal başlayana kadar video yüzeyi gizlenmesin. */
+	static volatile long videoPendingUntil;
+
+	/** Fermata bir öğeyi oynatmaya başlarken çağırır (BodyLayout.playItem). */
+	public static void seyirVideoPending(PlayableItem i, VideoView vv) {
+		if ((i == null) || isRadioItem(i) || !i.isVideo()) return;
+		videoPendingUntil = SystemClock.uptimeMillis() + 8000;
+		try {
+			View sv = (vv == null) ? null : vv.getVideoSurface();
+			if ((sv != null) && (sv.getVisibility() != View.VISIBLE)) sv.setVisibility(View.VISIBLE);
+		} catch (Throwable ignore) {
+		}
+	}
+
 	/** Çalıyor ya da duraklatılmış bir şey var mı (durdurulmuş / hiç başlamamış değil)? */
 	private static boolean hasPlayback(me.aap.fermata.media.service.MediaSessionCallback cb) {
 		if (cb == null) return false;
@@ -3061,7 +3075,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				// Radyoda video yüzeyini gizle: son TV karesi animasyonun üstünde kalmasın
 				try {
 					View sv = vv.getVideoSurface();
-					int want = radio ? View.INVISIBLE : View.VISIBLE;
+					// TV kanalı açılıyorsa yüzeyi gizleme: Fermata kanalı başlatmak için yüzeyi bekliyor
+					boolean pending = SystemClock.uptimeMillis() < videoPendingUntil;
+					int want = (radio && !pending) ? View.INVISIBLE : View.VISIBLE;
 					if ((sv != null) && (sv.getVisibility() != want)) sv.setVisibility(want);
 				} catch (Exception ignore) {
 				}
