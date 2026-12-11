@@ -485,9 +485,19 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 	/** Şimdi çalıyor kartı: üstte simge + ad + durum, altta önceki / oynat-duraklat / sonraki. */
 	private View nowPlayingCard(Context ctx, boolean land) {
-		LinearLayout card = col(ctx);
-		card.setPadding(dp(16), dp(14), dp(16), dp(10));
-		card.setBackground(glass(22));
+		return nowPlayingCard(ctx, land, false);
+	}
+
+	/** compact: tek satır (simge, ad, önceki / oynat / sonraki yan yana) — ince oynatıcı. */
+	private View nowPlayingCard(Context ctx, boolean land, boolean compact) {
+		LinearLayout card = compact ? row(ctx) : col(ctx);
+		if (compact) {
+			card.setGravity(Gravity.CENTER_VERTICAL);
+			card.setPadding(dp(10), dp(6), dp(10), dp(6));
+		} else {
+			card.setPadding(dp(16), dp(14), dp(16), dp(10));
+		}
+		card.setBackground(glass(compact ? 18 : 22));
 
 		LinearLayout top = row(ctx);
 		top.setGravity(Gravity.CENTER_VERTICAL);
@@ -499,7 +509,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		ag.setCornerRadius(dp(14));
 		ag.setColor(0xFF26272C);
 		art.setBackground(ag);
-		top.addView(art, new LinearLayout.LayoutParams(dp(52), dp(52)));
+		if (compact) {
+			art.setPadding(dp(9), dp(9), dp(9), dp(9));
+			top.addView(art, new LinearLayout.LayoutParams(dp(40), dp(40)));
+		} else {
+			top.addView(art, new LinearLayout.LayoutParams(dp(52), dp(52)));
+		}
 
 		LinearLayout texts = col(ctx);
 		texts.setPadding(dp(12), 0, 0, 0);
@@ -516,7 +531,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		texts.addView(npTitle);
 		texts.addView(npSub);
 		top.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-		card.addView(top);
+		if (compact) card.addView(top, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		else card.addView(top);
 
 		LinearLayout ctrls = row(ctx);
 		ctrls.setGravity(Gravity.CENTER);
@@ -532,12 +548,18 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		ImageView next = plainIcon(ctx, IC_NEXT, 0xFFC9CACE, 44);
 		ctrls.addView(prev, new LinearLayout.LayoutParams(dp(44), dp(44)));
 		var pl = new LinearLayout.LayoutParams(dp(60), dp(44));
-		pl.setMargins(dp(26), 0, dp(26), 0);
+		int pm = compact ? 12 : 26;
+		pl.setMargins(dp(pm), 0, dp(pm), 0);
 		ctrls.addView(npPlay, pl);
 		ctrls.addView(next, new LinearLayout.LayoutParams(dp(44), dp(44)));
-		var clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-		clp.setMargins(0, dp(10), 0, 0);
-		card.addView(ctrls, clp);
+		if (compact) {
+			card.addView(ctrls, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+					ViewGroup.LayoutParams.WRAP_CONTENT));
+		} else {
+			var clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+			clp.setMargins(0, dp(10), 0, 0);
+			card.addView(ctrls, clp);
+		}
 
 		prev.setOnClickListener(v -> {
 			var cb = MainActivityDelegate.get(v.getContext()).getMediaSessionCallback();
@@ -1938,7 +1960,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		slp.setMargins(0, dp(8), 0, dp(8));
 		stage.addView(videoSlot, slp);
 		mid.addView(stage, h(1));
-		if (prefNowPlaying(ctx)) mid.addView(nowPlayingCard(ctx, true), new LinearLayout.LayoutParams(
+		if (prefNowPlaying(ctx)) mid.addView(nowPlayingCard(ctx, true, true), new LinearLayout.LayoutParams(
 				ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 		root.addView(mid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.46f));
 		root.addView(tileColumn(ctx, items, half, right), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.27f));
@@ -1992,7 +2014,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		var stl = h(1);
 		stl.setMargins(0, dp(12), 0, dp(12));
 		main.addView(stage, stl);
-		if (prefNowPlaying(ctx)) main.addView(nowPlayingCard(ctx, true), new LinearLayout.LayoutParams(
+		if (prefNowPlaying(ctx)) main.addView(nowPlayingCard(ctx, true, true), new LinearLayout.LayoutParams(
 				ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 		var rl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 		rl.setMargins(0, dp(10), 0, 0);
@@ -2134,7 +2156,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		var vl = new LinearLayout.LayoutParams(dp(220), dp(124));
 		vl.setMargins(0, 0, dp(12), 0);
 		bottom.addView(videoSlot, vl);
-		if (prefNowPlaying(ctx)) bottom.addView(nowPlayingCard(ctx, true), new LinearLayout.LayoutParams(0,
+		if (prefNowPlaying(ctx)) bottom.addView(nowPlayingCard(ctx, true, true), new LinearLayout.LayoutParams(0,
 				ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 		root.addView(bottom, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 		return root;
