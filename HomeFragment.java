@@ -2393,6 +2393,57 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	}
 
 	/**
+	 * Telefon uygulamasını aç. Yansıtmada (araç ekranında telefon görüntüsü) Fermata'nın kendi
+	 * başlatıcısı gibi açar; Android 14+ arka plandan açma engeline takılmasın diye izinli yoldan dener.
+	 */
+	static void launchPhoneApp(Context ctx, String pkg, String cls, String label) {
+		Context app = ctx.getApplicationContext();
+		Intent li = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+				.setClassName(pkg, cls)
+				.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+		int mode = 0;
+		try {
+			mode = me.aap.fermata.FermataApplication.get().getMirroringMode();
+		} catch (Throwable ignore) {
+		}
+		if (mode != 0) li.putExtra("fermata.mirror.mode", mode);
+		Toast.makeText(app, "Açılıyor: " + label, Toast.LENGTH_SHORT).show();
+		boolean ok = false;
+		if (android.os.Build.VERSION.SDK_INT >= 34) {
+			try {
+				var pi = android.app.PendingIntent.getActivity(app, pkg.hashCode(), li,
+						android.app.PendingIntent.FLAG_IMMUTABLE | android.app.PendingIntent.FLAG_UPDATE_CURRENT);
+				var opts = android.app.ActivityOptions.makeBasic();
+				opts.setPendingIntentBackgroundActivityStartMode(
+						android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);
+				pi.send(app, 0, null, null, null, null, opts.toBundle());
+				ok = true;
+			} catch (Throwable ignore) {
+			}
+		}
+		if (!ok) {
+			try {
+				// Etkin ekrandan (Activity) açmak arka plan engeline takılmaz
+				ctx.startActivity(li);
+				ok = true;
+			} catch (Throwable ex) {
+				try {
+					app.startActivity(li);
+					ok = true;
+				} catch (Throwable ignore) {
+				}
+			}
+		}
+		if (!ok) Toast.makeText(app, label + " açılamadı", Toast.LENGTH_LONG).show();
+		if (mode != 0) {
+			try {
+				Class.forName("me.aap.fermata.auto.MirrorDisplay").getMethod("disableAccelRotation").invoke(null);
+			} catch (Throwable ignore) {
+			}
+		}
+	}
+
+	/**
 	 * Uygulamalar kartı. Telefonda ya da yansıtma (Seyir Uygulamalar) içindeyken: seçili uygulamalar.
 	 * Android Auto'daki normal Seyir ekranındayken: yansıtma ekranına ("Seyir Uygulamalar (Tam ekran)")
 	 * geçmeyi dener; Android Auto izin vermezse nasıl açılacağını gösterir.
@@ -5171,14 +5222,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 							Toast.makeText(ctx, "Araç ekranında açmak için Android Auto menüsünden "
 									+ "\"Seyir Uygulamalar\" simgesini kullanın.", Toast.LENGTH_LONG).show();
 						} else {
-							Intent li = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-									.setClassName(ap.pkg, ap.cls)
-									.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
-							try {
-								ctx.startActivity(li);
-							} catch (Exception ex) {
-								Toast.makeText(ctx, ap.label + " açılamadı", Toast.LENGTH_SHORT).show();
-							}
+							launchPhoneApp(ctx, ap.pkg, ap.cls, ap.label);
 						}
 					});
 					if (!picker) {
