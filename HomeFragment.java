@@ -693,6 +693,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	public static void seyirPauseRequested() {
 		if (seyirEnginePause) return;
 		ytWantPlay = false;
+		Drive.userStopped();
 		// Gerçek duraklatma isteği (düğme, direksiyon, sesli komut, telefon): küçük ekranda izin ver
 		android.webkit.WebView w = (ytWebRef == null) ? null : ytWebRef.get();
 		if (w != null) w.evaluateJavascript(ALLOW_PAUSE_JS, null);
@@ -3527,6 +3528,20 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		});
 		drive.addBooleanPref(o -> {
 			o.store = store;
+			o.pref = Drive.BLANK;
+			o.ctitle = "Sürüşte sadece ses";
+			o.csubtitle = "Araç aşağıdaki hızı geçince TV ve YouTube görüntüsü kararır, ses devam eder";
+		});
+		drive.addIntPref(o -> {
+			o.store = store;
+			o.pref = Drive.BLANK_SPEED;
+			o.ctitle = "Görüntüyü karartma hızı (km/s)";
+			o.seekMin = 5;
+			o.seekMax = 60;
+			o.ems = 3;
+		});
+		drive.addBooleanPref(o -> {
+			o.store = store;
 			o.pref = Extra.SWIPE;
 			o.ctitle = "Kaydırarak kanal değiştir";
 			o.csubtitle = "Tam ekran TV / radyoda sola kaydır: sonraki, sağa kaydır: önceki";
@@ -3544,6 +3559,33 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			o.ctitle = "İş adresi";
 			o.csubtitle = "\"İşe git\" deyince buraya yol tarifi açılır";
 			o.maxLines = 2;
+		});
+
+		var conn = seyir.subSet(o -> o.ctitle = "Bağlantı ve yayınlar");
+		conn.addBooleanPref(o -> {
+			o.store = store;
+			o.pref = Drive.RECONNECT;
+			o.ctitle = "İnternet kopunca yeniden bağlan";
+			o.csubtitle = "Tünelde ya da çekmeyen yerde kesilen radyo / TV, internet gelince kendiliğinden devam eder";
+		});
+		conn.addBooleanPref(o -> {
+			o.store = store;
+			o.pref = Drive.RESUME;
+			o.ctitle = "Kaldığın yerden başla";
+			o.csubtitle = "Seyir açılınca en son dinlenen radyo ya da kanal kendiliğinden açılır";
+		});
+		conn.addBooleanPref(o -> {
+			o.store = store;
+			o.pref = Drive.DATA_SAVER;
+			o.ctitle = "İnternet tasarrufu";
+			o.csubtitle = "Mobil veride TV ve YouTube düşük kalitede (480p) açılır; Wi-Fi'da tam kalite";
+		});
+		conn.addStringPref(o -> {
+			o.store = store;
+			o.pref = Drive.CHECK_DUMMY;
+			o.ctitle = "Çalışmayan radyoları bul";
+			o.csubtitle = "Son açtığın radyonun listesindeki tüm yayınları dener; çalışanlarla yeni liste kaydedebilirsin";
+			o.clickListener = v -> Drive.checkRadios(a);
 		});
 
 		var home = seyir.subSet(o -> o.ctitle = "Ana sayfa");
@@ -4631,6 +4673,530 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	// Seyir sürüş ekleri: hız uyarısı, gece modu, hıza göre ses, kaydırarak kanal değiştirme,
 	// son açılanlar, uyku zamanlayıcı, radyo kaydı, hava durumu, pusula / rakım, yolculuk bilgisi.
 	// =====================================================================================
+	// =====================================================================================
+	// Sürüş yardımcıları: yeniden bağlanma, kaldığın yerden başlama, sürüşte sadece ses,
+	// çalışmayan radyoları bulma, internet tasarrufu, tuş kısayolları
+	// =====================================================================================
+	static final class Drive {
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> RECONNECT =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_RECONNECT", true);
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> RESUME =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_RESUME_LAST", true);
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> BLANK =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_DRIVE_BLANK", false);
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.IntSupplier> BLANK_SPEED =
+				me.aap.utils.pref.PreferenceStore.Pref.i("SEYIR_DRIVE_BLANK_SPEED", 10);
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> DATA_SAVER =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_DATA_SAVER", true);
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.Supplier<String>> CHECK_DUMMY =
+				me.aap.utils.pref.PreferenceStore.Pref.s("SEYIR_CHECK_RADIOS_DUMMY", "");
+
+		static MainActivityDelegate act;
+		private static boolean ticking, resumed, netReg;
+		private static final String BLANK_TAG = "seyir_drive_blank";
+
+		static void start(MainActivityDelegate a) {
+			act = a;
+			registerNet(a.getContext());
+			if (!ticking) {
+				ticking = true;
+				VOICE_H.postDelayed(Drive::tick, 2000);
+			}
+			if (!resumed) {
+				resumed = true;
+				VOICE_H.postDelayed(Drive::resumeLast, 2500);
+			}
+		}
+
+		private static boolean bool(me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> p) {
+			MainActivityDelegate a = act;
+			try {
+				return (a == null) ? p.getDefaultValue().getAsBoolean() : a.getPrefs().getBooleanPref(p);
+			} catch (Throwable ex) {
+				return false;
+			}
+		}
+
+		private static int num(me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.IntSupplier> p) {
+			MainActivityDelegate a = act;
+			try {
+				return (a == null) ? p.getDefaultValue().getAsInt() : a.getPrefs().getIntPref(p);
+			} catch (Throwable ex) {
+				return 0;
+			}
+		}
+
+		private static void tick() {
+			try {
+				reconnectTick();
+				blankTick();
+				dataSaverTick();
+			} catch (Throwable ignore) {
+			}
+			VOICE_H.postDelayed(Drive::tick, 2000);
+		}
+
+		private static boolean isWeb(Object eng) {
+			return (eng != null) && eng.getClass().getName().contains(".addon.web.");
+		}
+
+		// ---------------- 1) İnternet kopunca yeniden bağlanma ----------------
+
+		static volatile PlayableItem want;
+		private static PlayableItem lastRadio;
+		private static int tries;
+		private static long nextTry, bufferingSince, lostAt;
+		private static boolean offlineTold;
+
+		/** Kullanıcı duraklattı / durdurdu: yeniden bağlanmaya çalışma. */
+		static void userStopped() {
+			want = null;
+			tries = 0;
+		}
+
+		/** Fermata yayını hata yüzünden kapattı (kullanıcı değil). */
+		public static void engineFailed(PlayableItem i) {
+			if ((i == null) || !i.isStream()) return;
+			// Yalnızca daha önce çalmış (bağlantısı kopan) yayın yeniden denenir; hiç açılmayan bozuk
+			// yayın için uğraşılmaz
+			if (!i.equals(want)) want = null;
+		}
+
+		private static void reconnectTick() {
+			MainActivityDelegate a = act;
+			if (a == null) return;
+			var cb = a.getMediaSessionCallback();
+			if (cb == null) return;
+			PlayableItem cur = cb.getCurrentItem();
+			int st = cb.getPlaybackState().getState();
+			long now = SystemClock.uptimeMillis();
+			if ((cur != null) && cur.isStream() && !isWeb(cb.getEngine())) {
+				if (isRadioItem(cur)) lastRadio = cur;
+				if (st == android.support.v4.media.session.PlaybackStateCompat.STATE_PLAYING) {
+					want = cur;
+					tries = 0;
+					offlineTold = false;
+					bufferingSince = 0;
+					return;
+				}
+			}
+			PlayableItem w = want;
+			if ((w == null) || !bool(RECONNECT)) return;
+			if (st == android.support.v4.media.session.PlaybackStateCompat.STATE_PAUSED) return;
+			if ((st == android.support.v4.media.session.PlaybackStateCompat.STATE_BUFFERING)
+					|| (st == android.support.v4.media.session.PlaybackStateCompat.STATE_CONNECTING)) {
+				if (bufferingSince == 0) bufferingSince = now;
+				if (now - bufferingSince < 20000) return; // 20 sn'den uzun bekliyorsa yeniden dene
+			} else {
+				bufferingSince = 0;
+			}
+			if (!online(a.getContext())) {
+				if (!offlineTold) {
+					offlineTold = true;
+					say(a, "İnternet yok: bağlantı gelince yayın kendiliğinden devam edecek");
+				}
+				return;
+			}
+			if (now < nextTry) return;
+			if (++tries > 10) {
+				want = null;
+				say(a, "Yayın açılamadı: " + Extra.cleanName(w.getName()));
+				return;
+			}
+			nextTry = now + Math.min(30000, 3000L * tries);
+			bufferingSince = 0;
+			if ((tries == 1) || (tries % 3 == 0)) say(a, "Yeniden bağlanıyor: " + Extra.cleanName(w.getName()));
+			try {
+				a.getMediaServiceBinder().playItem(w);
+			} catch (Throwable ignore) {
+			}
+		}
+
+		static boolean online(Context ctx) {
+			try {
+				var cm = (android.net.ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+				var n = cm.getActiveNetwork();
+				var c = (n == null) ? null : cm.getNetworkCapabilities(n);
+				return (c != null) && c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
+			} catch (Throwable ex) {
+				return true;
+			}
+		}
+
+		static boolean metered(Context ctx) {
+			try {
+				var cm = (android.net.ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+				return cm.isActiveNetworkMetered();
+			} catch (Throwable ex) {
+				return false;
+			}
+		}
+
+		private static void registerNet(Context ctx) {
+			if (netReg) return;
+			try {
+				var cm = (android.net.ConnectivityManager) ctx.getApplicationContext()
+						.getSystemService(Context.CONNECTIVITY_SERVICE);
+				cm.registerDefaultNetworkCallback(new android.net.ConnectivityManager.NetworkCallback() {
+					@Override
+					public void onLost(@NonNull android.net.Network network) {
+						lostAt = SystemClock.uptimeMillis();
+					}
+
+					@Override
+					public void onAvailable(@NonNull android.net.Network network) {
+						long lost = lostAt;
+						lostAt = 0;
+						if ((lost == 0) || !bool(RECONNECT)) return;
+						// İnternet geri geldi (ör. tünel çıkışı): yayın takıldıysa yeniden başlat
+						VOICE_H.postDelayed(() -> {
+							MainActivityDelegate a = act;
+							PlayableItem w = want;
+							if ((a == null) || (w == null)) return;
+							var cb = a.getMediaSessionCallback();
+							if ((cb == null) || (cb.getPlaybackState().getState()
+									== android.support.v4.media.session.PlaybackStateCompat.STATE_PAUSED)) return;
+							if (!w.equals(cb.getCurrentItem()) && (cb.getCurrentItem() != null)) return;
+							tries = 0;
+							nextTry = 0;
+							say(a, "İnternet geldi: " + Extra.cleanName(w.getName()) + " yeniden bağlanıyor");
+							try {
+								a.getMediaServiceBinder().playItem(w);
+							} catch (Throwable ignore) {
+							}
+						}, 1500);
+					}
+				});
+				netReg = true;
+			} catch (Throwable ignore) {
+			}
+		}
+
+		// ---------------- 2) Kaldığın yerden başla ----------------
+
+		private static void resumeLast() {
+			MainActivityDelegate a = act;
+			if ((a == null) || !bool(RESUME)) return;
+			try {
+				var cb = a.getMediaSessionCallback();
+				if ((cb == null) || cb.isPlaying() || (cb.getCurrentItem() != null)) return;
+				var l = Extra.recents(a.getContext());
+				if (l.isEmpty()) return;
+				say(a, "Kaldığın yerden: " + l.get(0)[1]);
+				Extra.playRecent(a, l.get(0));
+				// Ana sayfaya geri dön: yayın küçük ekranda devam etsin
+				VOICE_H.postDelayed(() -> {
+					if (a.getActiveFragment() != null && !(a.getActiveFragment() instanceof HomeFragment)
+							&& a.getMediaSessionCallback().isPlaying()) Dock.home(a);
+				}, 4000);
+			} catch (Throwable ignore) {
+			}
+		}
+
+		// ---------------- 3) Sürüşte sadece ses ----------------
+
+		private static boolean blankOn;
+		private static long slowSince;
+
+		private static void blankTick() {
+			MainActivityDelegate a = act;
+			if (a == null) return;
+			boolean want = false;
+			if (bool(BLANK)) {
+				int lim = Math.max(1, num(BLANK_SPEED));
+				float sp = Extra.speedKmh;
+				long now = SystemClock.uptimeMillis();
+				if (sp >= lim) {
+					slowSince = 0;
+					want = videoPlaying(a);
+				} else if (blankOn) {
+					// Durunca hemen değil, 3 saniye yavaş kalınca görüntü geri gelsin (ışıkta titremesin)
+					if (slowSince == 0) slowSince = now;
+					want = (now - slowSince < 3000) && videoPlaying(a);
+				}
+			}
+			if (want != blankOn) {
+				blankOn = want;
+				if (want) say(a, "Sürüşte görüntü kapalı, ses devam ediyor");
+			}
+			applyBlank(a, blankOn);
+		}
+
+		private static boolean videoPlaying(MainActivityDelegate a) {
+			var cb = a.getMediaSessionCallback();
+			if (cb == null) return false;
+			if (isWeb(cb.getEngine())) return cb.getEngine().getClass().getSimpleName().contains("Youtube");
+			PlayableItem p = cb.getCurrentItem();
+			return (p != null) && p.isVideo() && !isRadioItem(p);
+		}
+
+		private static void applyBlank(MainActivityDelegate a, boolean on) {
+			try {
+				var b = a.getBody();
+				VideoView vv = (b == null) ? null : b.getVideoView();
+				if (vv != null) {
+					View sv = vv.getVideoSurface();
+					blankIn(vv, (sv == null) ? 0 : vv.indexOfChild(sv) + 1, on);
+				}
+				View yw = findYoutubeWeb(a);
+				if ((yw != null) && (yw.getParent() instanceof ViewGroup g)) blankIn(g, g.indexOfChild(yw) + 1, on);
+				if ((a.getActiveFragment() instanceof HomeFragment h) && (h.videoSlot != null)) {
+					blankIn(h.videoSlot, Math.min(1, h.videoSlot.getChildCount()), on && (h.videoSlot.getChildCount() > 0));
+				}
+			} catch (Throwable ignore) {
+			}
+		}
+
+		private static void blankIn(ViewGroup g, int index, boolean on) {
+			View ov = g.findViewWithTag(BLANK_TAG);
+			if (!on) {
+				if (ov != null) g.removeView(ov);
+				return;
+			}
+			if ((ov != null) && (ov.getParent() == g)) return;
+			Context ctx = g.getContext();
+			TextView t = new TextView(ctx);
+			t.setTag(BLANK_TAG);
+			t.setBackgroundColor(0xFF050506);
+			t.setTextColor(0xFFB8B8BE);
+			t.setGravity(Gravity.CENTER);
+			t.setTextSize(15);
+			t.setText("Sürüş sırasında görüntü kapalı\nSes devam ediyor");
+			t.setClickable(false);
+			t.setFocusable(false);
+			g.addView(t, Math.max(0, Math.min(index, g.getChildCount())),
+					new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+							ViewGroup.LayoutParams.MATCH_PARENT));
+		}
+
+		// ---------------- 5) İnternet tasarrufu ----------------
+
+		/** Mobil veride (kotalı bağlantı) ve ayar açıksa true. ExoPlayer ve YouTube çağırır. */
+		static boolean dataSaver() {
+			MainActivityDelegate a = act;
+			Context ctx = (a != null) ? a.getContext() : null;
+			if (ctx == null) {
+				try {
+					ctx = me.aap.utils.app.App.get();
+				} catch (Throwable ignore) {
+				}
+			}
+			return (ctx != null) && bool(DATA_SAVER) && metered(ctx);
+		}
+
+		private static long ytQualityAt;
+
+		private static void dataSaverTick() {
+			MainActivityDelegate a = act;
+			if ((a == null) || !dataSaver()) return;
+			long now = SystemClock.uptimeMillis();
+			if (now - ytQualityAt < 8000) return;
+			ytQualityAt = now;
+			View w = findYoutubeWeb(a);
+			if (w instanceof android.webkit.WebView wv) {
+				wv.evaluateJavascript("(function(){var p=document.getElementById('movie_player');" +
+						"try{if(p&&p.setPlaybackQualityRange)p.setPlaybackQualityRange('medium','medium');" +
+						"if(p&&p.setPlaybackQuality)p.setPlaybackQuality('medium');}catch(e){}})();", null);
+			}
+		}
+
+		// ---------------- 4) Çalışmayan radyoları bul ----------------
+
+		private static volatile boolean checking;
+
+		static void checkRadios(MainActivityDelegate a) {
+			if (checking) {
+				say(a, "Kontrol zaten sürüyor");
+				return;
+			}
+			PlayableItem base = lastRadio;
+			var cb = a.getMediaSessionCallback();
+			if ((cb != null) && isRadioItem(cb.getCurrentItem())) base = cb.getCurrentItem();
+			if ((base == null) || (base.getParent() == null)) {
+				say(a, "Önce radyo listesinden bir radyo açın, sonra tekrar deneyin");
+				return;
+			}
+			var parent = base.getParent();
+			checking = true;
+			say(a, "Radyolar kontrol ediliyor: " + Extra.cleanName(parent.getName()) + " (birkaç dakika sürebilir)");
+			parent.getPlayableChildren(false).main().onCompletion((list, err) -> {
+				if ((list == null) || list.isEmpty()) {
+					checking = false;
+					say(a, "Listede radyo bulunamadı");
+					return;
+				}
+				java.util.List<PlayableItem> items = new java.util.ArrayList<>(list);
+				new Thread(() -> runCheck(a, parent.getName(), items), "SeyirRadioCheck").start();
+			});
+		}
+
+		private static void runCheck(MainActivityDelegate a, String listName, java.util.List<PlayableItem> items) {
+			int n = items.size();
+			boolean[] ok = new boolean[n];
+			String[] urls = new String[n];
+			for (int i = 0; i < n; i++) {
+				try {
+					android.net.Uri u = items.get(i).getLocation();
+					urls[i] = (u == null) ? null : u.toString();
+				} catch (Throwable ignore) {
+				}
+			}
+			var pool = java.util.concurrent.Executors.newFixedThreadPool(12);
+			var done = new java.util.concurrent.atomic.AtomicInteger();
+			for (int i = 0; i < n; i++) {
+				final int k = i;
+				pool.execute(() -> {
+					ok[k] = (urls[k] != null) && streamAlive(urls[k]);
+					int d = done.incrementAndGet();
+					if (d % 100 == 0) VOICE_H.post(() -> say(a, "Radyo kontrolü: " + d + " / " + n));
+				});
+			}
+			pool.shutdown();
+			try {
+				pool.awaitTermination(15, java.util.concurrent.TimeUnit.MINUTES);
+			} catch (InterruptedException ignore) {
+			}
+			VOICE_H.post(() -> {
+				checking = false;
+				showCheckResult(a, listName, items, urls, ok);
+			});
+		}
+
+		static boolean streamAlive(String url) {
+			if (!url.startsWith("http")) return true; // yerel dosya vb.
+			java.net.HttpURLConnection c = null;
+			try {
+				c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+				c.setConnectTimeout(6000);
+				c.setReadTimeout(6000);
+				c.setInstanceFollowRedirects(true);
+				c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) Seyir");
+				c.setRequestProperty("Icy-MetaData", "0");
+				int code = c.getResponseCode();
+				if ((code < 200) || (code >= 400)) return false;
+				try (var in = c.getInputStream()) {
+					byte[] buf = new byte[512];
+					return in.read(buf) > 0;
+				}
+			} catch (Throwable ex) {
+				String m = String.valueOf(ex.getMessage());
+				return m.contains("ICY"); // eski Shoutcast sunucuları "ICY 200 OK" der: çalışıyor
+			} finally {
+				if (c != null) c.disconnect();
+			}
+		}
+
+		private static void showCheckResult(MainActivityDelegate a, String listName, java.util.List<PlayableItem> items,
+																				String[] urls, boolean[] ok) {
+			StringBuilder dead = new StringBuilder();
+			int bad = 0;
+			for (int i = 0; i < ok.length; i++) {
+				if (ok[i]) continue;
+				bad++;
+				if (bad <= 300) dead.append("• ").append(Extra.cleanName(items.get(i).getName())).append('\n');
+			}
+			if (bad == 0) {
+				say(a, "Hepsi çalışıyor: " + ok.length + " radyo");
+				return;
+			}
+			int good = ok.length - bad;
+			final int badF = bad;
+			try {
+				new android.app.AlertDialog.Builder(a.getContext())
+						.setTitle(bad + " radyo çalışmıyor (" + good + " çalışıyor)")
+						.setMessage(dead.toString())
+						.setPositiveButton("Çalışanlarla yeni liste kaydet", (d, w) ->
+								saveM3u(a, listName, items, urls, ok, badF))
+						.setNegativeButton("Kapat", null)
+						.show();
+			} catch (Throwable ex) {
+				say(a, bad + " radyo çalışmıyor, " + good + " çalışıyor");
+			}
+		}
+
+		private static void saveM3u(MainActivityDelegate a, String listName, java.util.List<PlayableItem> items,
+																String[] urls, boolean[] ok, int bad) {
+			StringBuilder b = new StringBuilder("#EXTM3U\n");
+			for (int i = 0; i < ok.length; i++) {
+				if (!ok[i] || (urls[i] == null)) continue;
+				b.append("#EXTINF:-1,").append(Extra.cleanName(items.get(i).getName())).append('\n')
+						.append(urls[i]).append('\n');
+			}
+			String file = "Seyir-" + Extra.cleanName(listName).replaceAll("[^A-Za-z0-9ÇĞİÖŞÜçğıöşü _-]", "")
+					+ "-calisanlar.m3u";
+			try {
+				var cr = a.getContext().getContentResolver();
+				var v = new android.content.ContentValues();
+				v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, file);
+				v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "audio/x-mpegurl");
+				v.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "Download/Seyir");
+				android.net.Uri u = cr.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+				if (u == null) throw new java.io.IOException("kaydedilemedi");
+				try (var out = cr.openOutputStream(u)) {
+					if (out == null) throw new java.io.IOException("kaydedilemedi");
+					out.write(b.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+				}
+				say(a, "Kaydedildi: İndirilenler/Seyir/" + file + " — Klasörlere ekleyip kullanabilirsiniz");
+			} catch (Throwable ex) {
+				say(a, "Liste kaydedilemedi: " + ex.getMessage());
+			}
+		}
+	}
+
+	// ---------------- 6) Tuş kısayolları (Fermata "Tuş atamaları" listesinden seçilir) ----------------
+
+	public static void seyirKeyHome(MainActivityDelegate a) {
+		Dock.home(a);
+	}
+
+	public static void seyirKeyTv(MainActivityDelegate a) {
+		Dock.home(a);
+		VOICE_H.postDelayed(() -> openAddonStatic(a, "tv"), 150);
+	}
+
+	public static void seyirKeyRadio(MainActivityDelegate a) {
+		Dock.home(a);
+		VOICE_H.postDelayed(() -> a.showFragment(R.id.folders_fragment), 150);
+	}
+
+	public static void seyirKeyLast(MainActivityDelegate a) {
+		var l = Extra.recents(a.getContext());
+		if (l.size() < 2) {
+			say(a, "Önceki kanal yok");
+			return;
+		}
+		say(a, "Önceki: " + l.get(1)[1]);
+		Extra.playRecent(a, l.get(1));
+	}
+
+	public static void seyirKeyClose(MainActivityDelegate a) {
+		try {
+			View w = findYoutubeWeb(a);
+			ytKeep(w, 0);
+			if (w instanceof android.webkit.WebView wv) wv.evaluateJavascript(PAUSE_ALL_JS, null);
+			a.getMediaSessionCallback().onStop();
+		} catch (Throwable ignore) {
+		}
+		say(a, "Kapatıldı");
+	}
+
+	/** ExoPlayer ve YouTube'un sorduğu: internet tasarrufu açık mı (mobil veride)? */
+	public static boolean seyirDataSaver() {
+		try {
+			return Drive.dataSaver();
+		} catch (Throwable ex) {
+			return false;
+		}
+	}
+
+	/** Fermata yayını hata yüzünden kapatırken çağırır: yeniden bağlanma için. */
+	public static void seyirEngineFailed(PlayableItem i) {
+		try {
+			Drive.engineFailed(i);
+		} catch (Throwable ignore) {
+		}
+	}
+
 	static final class Extra {
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.IntSupplier> SPEED_LIMIT =
 				me.aap.utils.pref.PreferenceStore.Pref.i("SEYIR_SPEED_LIMIT", 120);
@@ -4672,6 +5238,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		static void start(MainActivityDelegate a) {
 			act = a;
+			try {
+				Drive.start(a);
+			} catch (Throwable ignore) {
+			}
 			try {
 				loadTrip(a.getContext());
 				startGps(a.getContext());

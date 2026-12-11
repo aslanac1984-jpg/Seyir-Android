@@ -232,3 +232,73 @@ patch(YME,
       "\t\t\t" + HF + ".seyirEnginePause = false;\n\t\t}\n"
       "\t\tignorePause = false;\n",
       "seyirEnginePause")
+
+# 13) Seyir'e ozel tus atamalari: Ana sayfa, TV, Radyo, Onceki kanal, Kapat
+ACT = "fermata/src/main/java/me/aap/fermata/action/Action.java"
+patch(ACT,
+      "\tNONE(R.string.action_none, m(cb -> {})),\n\t;\n",
+      "\tNONE(R.string.action_none, m(cb -> {})),\n"
+      "\tSEYIR_HOME(R.string.seyir_action_home, a(" + HF + "::seyirKeyHome)), // seyirKeys\n"
+      "\tSEYIR_TV(R.string.seyir_action_tv, a(" + HF + "::seyirKeyTv)),\n"
+      "\tSEYIR_RADIO(R.string.seyir_action_radio, a(" + HF + "::seyirKeyRadio)),\n"
+      "\tSEYIR_LAST(R.string.seyir_action_last, a(" + HF + "::seyirKeyLast)),\n"
+      "\tSEYIR_CLOSE(R.string.seyir_action_close, a(" + HF + "::seyirKeyClose)),\n"
+      "\t;\n",
+      "seyirKeys")
+KEY_STRINGS = (
+    '    <string name="seyir_action_home">Seyir: Ana sayfa</string>\n'
+    '    <string name="seyir_action_tv">Seyir: TV’yi aç</string>\n'
+    '    <string name="seyir_action_radio">Seyir: Radyoyu aç</string>\n'
+    '    <string name="seyir_action_last">Seyir: Önceki kanala dön</string>\n'
+    '    <string name="seyir_action_close">Seyir: Çalanı kapat</string>\n'
+)
+for res in ("values", "values-tr"):
+    patch("fermata/src/main/res/" + res + "/strings.xml",
+          "</resources>",
+          "    <!-- seyirKeyStrings -->\n" + KEY_STRINGS + "</resources>",
+          "seyirKeyStrings")
+# Tus atama ekranindaki bozuk Turkce
+TRS = "fermata/src/main/res/values-tr/strings.xml"
+patch(TRS,
+      '    <string name="key_bindings">Anahtar bağlamalar</string>\n'
+      '    <string name="key_on_click">Tıklamada</string>\n'
+      '    <string name="key_on_long_click">Uzun tıklamada</string>\n'
+      '    <string name="key_on_dbl_click">Çift tıklamada</string>\n'
+      '    <string name="action_stop">Durmak</string>\n'
+      '    <string name="action_play">Oynamak</string>\n',
+      '    <string name="key_bindings">Tuş atamaları</string> <!-- seyirTrKeys -->\n'
+      '    <string name="key_on_click">Tek basınca</string>\n'
+      '    <string name="key_on_long_click">Uzun basınca</string>\n'
+      '    <string name="key_on_dbl_click">Çift basınca</string>\n'
+      '    <string name="action_stop">Durdur</string>\n'
+      '    <string name="action_play">Oynat</string>\n',
+      "seyirTrKeys")
+
+# 14) Internet tasarrufu: mobil veride ExoPlayer en fazla 480p, YouTube'da "en yuksek kalite" atlanir
+EXO = "modules/exoplayer/src/main/java/me/aap/fermata/engine/exoplayer/ExoPlayerEngine.java"
+patch(EXO,
+      "\t\tplayer.setMediaItem(m);\n\t\tplayer.prepare();\n",
+      "\t\ttry { // seyirDataSaver\n"
+      "\t\t\tvar seyirTp = player.getTrackSelectionParameters().buildUpon();\n"
+      "\t\t\tif (" + HF + ".seyirDataSaver()) seyirTp.setMaxVideoSize(854, 480).setMaxVideoBitrate(1500000);\n"
+      "\t\t\telse seyirTp.setMaxVideoSize(Integer.MAX_VALUE, Integer.MAX_VALUE).setMaxVideoBitrate(Integer.MAX_VALUE);\n"
+      "\t\t\tplayer.setTrackSelectionParameters(seyirTp.build());\n"
+      "\t\t} catch (Throwable ignore) {\n\t\t}\n"
+      "\t\tplayer.setMediaItem(m);\n\t\tplayer.prepare();\n",
+      "seyirDataSaver")
+patch(YME,
+      "\t\tif (!web.getAddon().autoHighestQuality()) {\n",
+      "\t\tif (!web.getAddon().autoHighestQuality() || " + HF + ".seyirDataSaver()) { // seyirYtSaver\n",
+      "seyirYtSaver")
+
+# 15) Yayin hata ile kapaninca: bu kullanicinin durdurmasi degil; Seyir internet gelince yeniden baglansin
+patch(MSC,
+      "\t\t\t\t.setErrorMessage(PlaybackStateCompat.ERROR_CODE_UNKNOWN_ERROR, msg).build();\n"
+      "\t\tsetPlaybackState(state);\n\t\tonStop();\n\t}\n",
+      "\t\t\t\t.setErrorMessage(PlaybackStateCompat.ERROR_CODE_UNKNOWN_ERROR, msg).build();\n"
+      "\t\tsetPlaybackState(state);\n"
+      "\t\t" + HF + ".seyirEngineFailed(i); // seyirEngineFailed\n"
+      "\t\t" + HF + ".seyirEnginePause = true;\n"
+      "\t\ttry {\n\t\t\tonStop();\n\t\t} finally {\n"
+      "\t\t\t" + HF + ".seyirEnginePause = false;\n\t\t}\n\t}\n",
+      "seyirEngineFailed")
