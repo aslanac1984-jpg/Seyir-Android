@@ -2492,6 +2492,34 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
 			Context nc = view.getContext();
 			Toast.makeText(nc.getApplicationContext(), "Navigasyon: " + dest, Toast.LENGTH_SHORT).show();
+			// Google Haritalar telefonda kapalıysa (devre dışı / yüklü değil): Waze ya da başka
+			// navigasyon uygulaması; hiçbiri yoksa Haritalar'ı açmayı anlat
+			if (!appEnabled(nc, "com.google.android.apps.maps")) {
+				Intent alt = null;
+				if (appEnabled(nc, "com.waze")) {
+					alt = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://waze.com/ul?navigate=yes&q="
+							+ android.net.Uri.encode(dest))).setPackage("com.waze");
+				} else {
+					Intent g = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("geo:0,0?q=" + android.net.Uri.encode(dest)));
+					if (g.resolveActivity(nc.getPackageManager()) != null) alt = g;
+				}
+				if (alt != null) {
+					try {
+						nc.startActivity(alt.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+						return true;
+					} catch (Exception ignore) {
+					}
+				}
+				Toast.makeText(nc.getApplicationContext(), "Google Haritalar telefonda kapalı. Telefon Ayarları > "
+						+ "Uygulamalar > Haritalar > Etkinleştir. Android Auto'da navigasyon için gerekli.",
+						Toast.LENGTH_LONG).show();
+				try {
+					nc.startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+							android.net.Uri.parse("package:com.google.android.apps.maps")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+				} catch (Exception ignore) {
+				}
+				return true;
+			}
 			try {
 				nc.startActivity(i);
 			} catch (Exception ex) {
@@ -2514,6 +2542,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			return true;
 		} catch (Exception ex) {
 			
+			return false;
+		}
+	}
+
+	static boolean appEnabled(Context ctx, String pkg) {
+		try {
+			return ctx.getPackageManager().getApplicationInfo(pkg, 0).enabled;
+		} catch (Exception ex) {
 			return false;
 		}
 	}
