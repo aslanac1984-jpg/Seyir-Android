@@ -133,21 +133,23 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	}
 	// Kart simge rengi ve simge dairesi zemini (NAMES ile aynı sırada)
 	private static final int[] TILE_FG = {0xFF6FA8DC, 0xFFA98BE0, 0xFFE07A72, 0xFF6CC49A, 0xFFE0A34A, 0xFF8FA3E8,
-			0xFF5FC3D9, 0xFFA3A5AD, 0xFFD98BC8, 0xFFE58BC0, 0xFFE07A72, 0xFF6CC49A};
+			0xFF5FC3D9, 0xFFA3A5AD, 0xFFD98BC8, 0xFFE58BC0, 0xFFE07A72, 0xFF6CC49A, 0xFFF0B04A, 0xFF7FB2F0};
 	private static final int[] TILE_BG = {0xFF1C2A38, 0xFF2A2238, 0xFF3A2222, 0xFF1E3229, 0xFF382D1C, 0xFF1F2538,
-			0xFF1A2F35, 0xFF26272C, 0xFF33202F, 0xFF352030, 0xFF3A2222, 0xFF1E3229};
+			0xFF1A2F35, 0xFF26272C, 0xFF33202F, 0xFF352030, 0xFF3A2222, 0xFF1E3229, 0xFF382D1C, 0xFF1C2A38};
 	private static final String[] NAMES =
 			{"TV", "Radyo", "YouTube", "Web", "Favoriler", "Listeler", "Asistan", "Ayarlar", "Uygulamalar",
-					"Müzik", "YouTube Müzik", "Haritalar"};
+					"Müzik", "YouTube Müzik", "Haritalar", "Benzinlik", "Arabam nerede"};
 	private static final String[] SUBS =
 			{"Canlı kanallar", "Canlı radyo", "Videolar", "İnternet", "Sevdikleriniz",
 					"Çalma listeleri", "Sesle kontrol", "Uygulama ayarları", "Telefon uygulamaları",
-					"MP3 çalar", "Şarkılar ve listeler", "Google Haritalar"};
+					"MP3 çalar", "Şarkılar ve listeler", "Google Haritalar", "En yakın istasyonlar",
+					"Park yeri"};
 	private static final int[][] COLORS = {
 			{0xFF00C6FF, 0xFF0072FF}, {0xFF8E2DE2, 0xFFB621FE}, {0xFFFF416C, 0xFFFF4B2B},
 			{0xFF11998E, 0xFF38EF7D}, {0xFFF7971E, 0xFFFFC23E}, {0xFF4568DC, 0xFFB06AB3},
 			{0xFF00B4DB, 0xFF0083B0}, {0xFF5B6573, 0xFF39424E}, {0xFFFC5C7D, 0xFF6A82FB},
-			{0xFFF953C6, 0xFFB91D73}, {0xFFFF3B30, 0xFFB3001B}, {0xFF34A853, 0xFF1A73E8}};
+			{0xFFF953C6, 0xFFB91D73}, {0xFFFF3B30, 0xFFB3001B}, {0xFF34A853, 0xFF1A73E8},
+			{0xFFF7971E, 0xFFE8501A}, {0xFF4568DC, 0xFF1A73E8}};
 
 	// Çizim ikonları (24x24 ızgarada)
 	private static final int IC_BACK = 0, IC_HOME = 1, IC_POWER = 2, IC_CHEVRON = 3,
@@ -156,10 +158,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			IC_SETTINGS = 14, IC_GRID = 15, IC_ROWS = 16, IC_APPS = 17,
 			IC_MUSIC = 18, IC_YTMUSIC = 19, IC_MAP = 20,
 			IC_PREV = 21, IC_NEXT = 22, IC_PAUSE = 23, IC_PLAY2 = 24, IC_EDIT = 25, IC_UP = 26,
-			IC_DOWN = 27, IC_CHECK = 28, IC_SPLIT = 29, IC_TIMER = 30, IC_REC = 31, IC_CLOSE = 32;
+			IC_DOWN = 27, IC_CHECK = 28, IC_SPLIT = 29, IC_TIMER = 30, IC_REC = 31, IC_CLOSE = 32,
+			IC_FUEL = 33, IC_CAR = 34;
 	// Kart simgeleri (NAMES ile aynı sırada)
 	private static final int[] CARD_ICONS =
-			{IC_TV, IC_RADIO, IC_PLAY, IC_WEB, IC_STAR, IC_LIST, IC_MIC, IC_SETTINGS, IC_APPS, IC_MUSIC, IC_YTMUSIC, IC_MAP};
+			{IC_TV, IC_RADIO, IC_PLAY, IC_WEB, IC_STAR, IC_LIST, IC_MIC, IC_SETTINGS, IC_APPS, IC_MUSIC, IC_YTMUSIC, IC_MAP, IC_FUEL, IC_CAR};
 
 	private TextView speed;
 	private GaugeView gauge;
@@ -185,7 +188,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 	// ---- Ana ekran (Tasarım B: Gün Batımı, cam kartlar) ----
 	private static final String HOME_PREFS = "seyir_home";
-	private static final int[] DEFAULT_ORDER = {0, 1, 2, 10, 11, 3, 4, 7, 5, 6, 8, 9};
+	private static final int[] DEFAULT_ORDER = {0, 1, 2, 10, 11, 3, 4, 7, 5, 6, 8, 9, 12, 13};
 	static final String[] BG_NAMES = {"Gün Batımı", "Gece", "Koyu", "Karbon"};
 	private static final int[][] BG_COLORS = {
 			{0xFF1B0B3A, 0xFF5B1B5E, 0xFFB0306F}, {0xFF071026, 0xFF0E2350, 0xFF2B1055},
@@ -1182,6 +1185,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					return true;
 				}
 			}
+		}
+
+		// --- Benzinlik / park yeri ---
+		if (has(s, "benzinlik", "benzin istasyonu", "akaryakit", "benzin al", "yakit al", "petrol ofisi")) {
+			openFuelStatic(a);
+			return true;
+		}
+		if (has(s, "arabam nerede", "arabami bul", "park yeri", "park ettigim", "nereye park")) {
+			if (has(s, "kaydet", "hatirla", "kayit")) Park.save(a.getContext(), true);
+			else Park.go(a);
+			return true;
 		}
 
 		// --- Yol tarifi ---
@@ -2496,6 +2510,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			case 9 -> a.showFragment(R.id.folders_fragment);
 			case 10 -> openWeb("https://music.youtube.com", a);
 			case 11 -> openWeb("https://www.google.com/maps", a);
+			case 12 -> openFuel(a);
+			case 13 -> Park.show(a);
 			default -> a.showFragment(R.id.settings_fragment);
 		}
 	}
@@ -5574,6 +5590,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				reconnectTick();
 				blankTick();
 				dataSaverTick();
+				Park.tick();
 			} catch (Throwable ignore) {
 			}
 			VOICE_H.postDelayed(Drive::tick, 2000);
@@ -6033,6 +6050,144 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			case "DEL": return "Sil tuşu";
 			case "MENU": return "Menü tuşu";
 			default: return (k.length() == 1) ? "Klavye " + k + " tuşu" : k.replace('_', ' ');
+		}
+	}
+
+	// ---------------- Benzinlik ve park yeri ----------------
+
+	private void openFuel(MainActivityDelegate a) {
+		openFuelStatic(a);
+	}
+
+	/** En yakın benzin istasyonları: Haritalar'da bulunduğun yerin çevresi. */
+	static void openFuelStatic(MainActivityDelegate a) {
+		double[] l = Park.here(a.getContext());
+		String u = "https://www.google.com/maps/search/benzin+istasyonu";
+		if (l != null) u += "/@" + l[0] + "," + l[1] + ",14z";
+		openWebStatic(a, u);
+		say(a, "En yakın benzin istasyonları");
+	}
+
+	/** Park yeri: araçtan inince son durduğun yer kendiliğinden kaydedilir; elle de kaydedilir. */
+	static final class Park {
+		private static long lastSave;
+		private static int still;
+
+		static double[] here(Context ctx) {
+			if (!Double.isNaN(Extra.lat)) return new double[]{Extra.lat, Extra.lon};
+			try {
+				LocationManager lm = (LocationManager) ctx.getApplicationContext()
+						.getSystemService(Context.LOCATION_SERVICE);
+				Location best = null;
+				for (String p : new String[]{LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER,
+						LocationManager.PASSIVE_PROVIDER}) {
+					try {
+						Location k = lm.getLastKnownLocation(p);
+						if ((k != null) && ((best == null) || (k.getTime() > best.getTime()))) best = k;
+					} catch (Exception ignore) {
+					}
+				}
+				if (best != null) return new double[]{best.getLatitude(), best.getLongitude()};
+			} catch (Throwable ignore) {
+			}
+			return null;
+		}
+
+		/** Araç bağlıyken durunca (hız 3 km/s altı, 6 sn) konumu park yeri olarak sakla. */
+		static void tick() {
+			MainActivityDelegate a = Drive.act;
+			if ((a == null) || !a.isCarActivity() || Double.isNaN(Extra.lat)) return;
+			if (Extra.speedKmh >= 3) {
+				still = 0;
+				return;
+			}
+			if (++still < 3) return;
+			long now = System.currentTimeMillis();
+			if (now - lastSave < 20000) return;
+			lastSave = now;
+			save(a.getContext(), false);
+		}
+
+		static void save(Context ctx, boolean manual) {
+			double[] l = here(ctx);
+			if (l == null) {
+				if (manual) toast(ctx, "Konum bulunamadı, GPS açık mı?");
+				return;
+			}
+			homePrefs(ctx).edit().putString("park_lat", String.valueOf(l[0]))
+					.putString("park_lon", String.valueOf(l[1]))
+					.putLong("park_time", System.currentTimeMillis()).apply();
+			if (manual) toast(ctx, "Park yeri kaydedildi");
+		}
+
+		static double[] saved(Context ctx) {
+			SharedPreferences p = homePrefs(ctx);
+			try {
+				String la = p.getString("park_lat", null), lo = p.getString("park_lon", null);
+				if ((la == null) || (lo == null)) return null;
+				return new double[]{Double.parseDouble(la), Double.parseDouble(lo)};
+			} catch (Exception ex) {
+				return null;
+			}
+		}
+
+		private static String when(Context ctx) {
+			long t = homePrefs(ctx).getLong("park_time", 0);
+			if (t == 0) return "";
+			long m = (System.currentTimeMillis() - t) / 60000;
+			if (m < 1) return "az önce";
+			if (m < 60) return m + " dk önce";
+			if (m < 1440) return (m / 60) + " saat önce";
+			return (m / 1440) + " gün önce";
+		}
+
+		/** Kayıtlı park yerine yürüyerek yol tarifi. */
+		static void go(MainActivityDelegate a) {
+			Context ctx = a.getContext();
+			double[] l = saved(ctx);
+			if (l == null) {
+				say(a, "Kayıtlı park yeri yok. Araçtan inince kendiliğinden kaydedilir");
+				return;
+			}
+			String ll = l[0] + "," + l[1];
+			if (!a.isCarActivity()) {
+				try {
+					Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("google.navigation:q=" + ll + "&mode=w"))
+							.setPackage("com.google.android.apps.maps").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+					ctx.startActivity(i);
+					say(a, "Arabana yol tarifi (" + when(ctx) + " park edildi)");
+					return;
+				} catch (Throwable ignore) {
+				}
+			}
+			openWebStatic(a, "https://www.google.com/maps/dir/?api=1&travelmode="
+					+ (a.isCarActivity() ? "driving" : "walking") + "&destination=" + ll);
+			say(a, "Arabana yol tarifi (" + when(ctx) + " park edildi)");
+		}
+
+		static void show(MainActivityDelegate a) {
+			Context ctx = a.getContext();
+			double[] l = saved(ctx);
+			String msg = (l == null) ? "Henüz park yeri kayıtlı değil. Araç bağlıyken durduğunuz yer "
+					+ "kendiliğinden kaydedilir." : "Park yeri " + when(ctx) + " kaydedildi.";
+			try {
+				android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(ctx)
+						.setTitle("Arabam nerede").setMessage(msg)
+						.setNeutralButton("Burayı kaydet", (d, w) -> save(ctx, true))
+						.setNegativeButton("Kapat", null);
+				if (l != null) b.setPositiveButton("Yol tarifi", (d, w) -> go(a));
+				b.show();
+			} catch (Throwable ex) {
+				if (l != null) go(a);
+				else save(ctx, true);
+			}
+		}
+
+		private static void toast(Context ctx, String m) {
+			try {
+				Toast.makeText(ctx.getApplicationContext(), m, Toast.LENGTH_SHORT).show();
+			} catch (Throwable ignore) {
+			}
 		}
 	}
 
@@ -7348,6 +7503,22 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					path.moveTo(12, 13.5f); path.lineTo(12, 9.5f);
 					path.moveTo(12, 13.5f); path.lineTo(15, 15);
 					path.moveTo(9.5f, 3); path.lineTo(14.5f, 3);
+				}
+				case IC_FUEL -> { // benzin pompası
+					path.addRoundRect(new RectF(4, 4, 13, 20), 1.5f, 1.5f, Path.Direction.CW);
+					path.moveTo(6, 8); path.lineTo(11, 8); path.lineTo(11, 11); path.lineTo(6, 11); path.close();
+					path.moveTo(13, 10); path.lineTo(16, 10); path.lineTo(16, 17);
+					path.cubicTo(16, 19, 19, 19, 19, 17); path.lineTo(19, 8); path.lineTo(16.5f, 5.5f);
+				}
+				case IC_CAR -> { // araba ve konum iğnesi
+					path.moveTo(3, 17); path.lineTo(3, 13); path.lineTo(5, 9); path.lineTo(13, 9);
+					path.lineTo(15, 13); path.lineTo(15, 17); path.close();
+					path.moveTo(3, 13); path.lineTo(15, 13);
+					path.addCircle(6, 17, 1.6f, Path.Direction.CW);
+					path.addCircle(12, 17, 1.6f, Path.Direction.CW);
+					path.moveTo(19, 11); path.cubicTo(16, 7.5f, 16.5f, 3, 19, 3);
+					path.cubicTo(21.5f, 3, 22, 7.5f, 19, 11);
+					path.addCircle(19, 5.8f, 0.9f, Path.Direction.CW);
 				}
 				case IC_CLOSE -> {
 					path.moveTo(6.5f, 6.5f); path.lineTo(17.5f, 17.5f);
