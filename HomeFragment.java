@@ -1914,6 +1914,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			HomeEditor.show(MainActivityDelegate.get(v.getContext()), this);
 			return true;
 		});
+		t.setOnTouchListener((v, e) -> { // dokununca küçülsün
+			int ac = e.getActionMasked();
+			if (ac == MotionEvent.ACTION_DOWN) v.animate().scaleX(0.9f).scaleY(0.9f).setDuration(80).start();
+			else if (ac == MotionEvent.ACTION_UP || ac == MotionEvent.ACTION_CANCEL)
+				v.animate().scaleX(1f).scaleY(1f).setDuration(140).start();
+			return false;
+		});
 		t.setOnTouchListener((v, e) -> {
 			int a = e.getActionMasked();
 			if (a == MotionEvent.ACTION_DOWN)
@@ -2040,7 +2047,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		});
 		t.setOnTouchListener((v, e) -> {
 			int a = e.getActionMasked();
-			if (a == MotionEvent.ACTION_DOWN) v.animate().scaleX(0.95f).scaleY(0.95f).setDuration(80).start();
+			if (a == MotionEvent.ACTION_DOWN) v.animate().scaleX(0.9f).scaleY(0.9f).setDuration(80).start();
 			else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL)
 				v.animate().scaleX(1f).scaleY(1f).setDuration(140).start();
 			return false;

@@ -539,3 +539,35 @@ patch("fermata/src/main/java/me/aap/fermata/FermataApplication.java",
       "\tpublic void onCreate() {\n\t\tsuper.onCreate();\n",
       "\tpublic void onCreate() {\n\t\tSeyirSeed.apply(this); // seyirSeed\n\t\tsuper.onCreate();\n",
       "seyirSeed")
+
+# 22) Dokununca kucul (ana sayfadaki gibi): kanal / klasor ogeleri, Ayarlar satirlari, menuler
+PRESS = ("\t\tsetOnTouchListener((pv, pe) -> { // seyirPress\n"
+         "\t\t\tint pa = pe.getActionMasked();\n"
+         "\t\t\tif (pa == android.view.MotionEvent.ACTION_DOWN) pv.animate().scaleX(0.9f).scaleY(0.9f).setDuration(80).start();\n"
+         "\t\t\telse if ((pa == android.view.MotionEvent.ACTION_UP) || (pa == android.view.MotionEvent.ACTION_CANCEL))\n"
+         "\t\t\t\tpv.animate().scaleX(1f).scaleY(1f).setDuration(140).start();\n"
+         "\t\t\treturn false;\n"
+         "\t\t});\n")
+MIV = "fermata/src/main/java/me/aap/fermata/ui/view/MediaItemView.java"
+patch(MIV,
+      "\t\tsetBackgroundResource(R.drawable.media_item_bg);\n\t\tsetFocusable(true);\n\t}\n",
+      "\t\tsetBackgroundResource(R.drawable.media_item_bg);\n\t\tsetFocusable(true);\n" + PRESS + "\t}\n",
+      "seyirPress")
+patch("depends/utils/src/main/java/me/aap/utils/pref/PreferenceViewAdapter.java",
+      "\t\tv.setBackgroundResource(R.drawable.box_secondary);\n",
+      "\t\tv.setBackgroundResource(R.drawable.box_secondary);\n" + PRESS.replace("\t\tsetOnTouchListener", "\t\tv.setOnTouchListener"),
+      "seyirPress")
+patch("depends/utils/src/main/java/me/aap/utils/ui/menu/OverlayMenuItemView.java",
+      "setBackgroundResource(R.drawable.box_secondary); // seyirBubbleMenu\n",
+      "setBackgroundResource(R.drawable.box_secondary); // seyirBubbleMenu\n" + PRESS,
+      "seyirPress")
+
+# 23) Radyo kanallarinda yayin adresi (http://...) yazmasin: sadece ad ve logo
+patch(MIV,
+      "\t\t\t\t\t\tgetSubtitle().setText(md.getSubtitle());\n",
+      "\t\t\t\t\t\tCharSequence seyirSub = md.getSubtitle(); // seyirNoUrl\n"
+      "\t\t\t\t\t\tif ((seyirSub != null) && (seyirSub.toString().contains(\"://\")\n"
+      "\t\t\t\t\t\t\t\t|| seyirSub.toString().startsWith(\"www.\"))) seyirSub = \"\";\n"
+      "\t\t\t\t\t\tgetSubtitle().setText(seyirSub);\n"
+      "\t\t\t\t\t\tgetSubtitle().setVisibility((seyirSub == null) || (seyirSub.length() == 0) ? GONE : VISIBLE);\n",
+      "seyirNoUrl")
