@@ -3018,11 +3018,143 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	// Alt çubuk: [Geri] Başlık [Ara] [Ekle] [Sil] [Mikrofon]   [Ana Sayfa]
 	// Fermata'nın alt menüsü ve yuvarlak düğmesi gizlenir.
 	// =====================================================================
+	// ---- Donma / çökme koruması ve raporu ----
+	static final class Guard {
+		private static boolean installed;
+		private static java.io.File dir;
+		private static volatile long pong;
+		private static final android.os.Handler MAIN = new android.os.Handler(android.os.Looper.getMainLooper());
+
+		static void install(MainActivityDelegate a) {
+			Context ctx = a.getContext();
+			if (!installed) {
+				installed = true;
+				dir = ctx.getApplicationContext().getFilesDir();
+				Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
+				Thread.setDefaultUncaughtExceptionHandler((th, ex) -> {
+					boolean main = th == android.os.Looper.getMainLooper().getThread();
+					save(main ? "ÇÖKME" : "Arka plan hatası (uygulama kapanmadı)", th.getName(), ex.getStackTrace(), ex, main);
+					// Arka plandaki bir iş (radyo kontrolü, kayıt, hava durumu...) hata verirse
+					// tüm uygulama kapanmasın; yalnız ana iş parçacığı hatası uygulamayı kapatır.
+					if (main && (prev != null)) prev.uncaughtException(th, ex);
+				});
+				watchdog();
+			}
+			showPending(a);
+		}
+
+		/** Ana iş parçacığı 6 sn yanıt vermezse (donma) o anki yerini kaydeder. */
+		private static void watchdog() {
+			Thread w = new Thread(() -> {
+				boolean reported = false;
+				while (true) {
+					long ping = SystemClock.uptimeMillis();
+					MAIN.post(() -> pong = SystemClock.uptimeMillis());
+					try {
+						Thread.sleep(6000);
+					} catch (InterruptedException ie) {
+						return;
+					}
+					if (pong < ping) {
+						if (!reported) {
+							reported = true;
+							Thread mt = android.os.Looper.getMainLooper().getThread();
+							save("DONMA (6 sn+ yanıt yok)", mt.getName(), mt.getStackTrace(), null, true);
+						}
+					} else {
+						reported = false;
+					}
+				}
+			}, "SeyirWatchdog");
+			w.setDaemon(true);
+			w.start();
+		}
+
+		static void log(String where, Throwable ex) {
+			save("Yakalanan hata: " + where + " (uygulama kapanmadı)", Thread.currentThread().getName(),
+					ex.getStackTrace(), ex, false);
+		}
+
+		private static synchronized void save(String kind, String thread, StackTraceElement[] st,
+				Throwable ex, boolean show) {
+			try {
+				if (dir == null) return;
+				StringBuilder b = new StringBuilder();
+				b.append("=== ").append(kind).append(" ===\n");
+				b.append(new java.text.SimpleDateFormat("dd.MM.yyyy HH:mm:ss", java.util.Locale.US)
+						.format(new java.util.Date())).append("  sürüm ")
+						.append(me.aap.fermata.BuildConfig.VERSION_NAME)
+						.append("  Android ").append(android.os.Build.VERSION.RELEASE)
+						.append("  ").append(android.os.Build.MODEL).append('\n');
+				b.append("İş parçacığı: ").append(thread).append('\n');
+				if (ex != null) {
+					java.io.StringWriter sw = new java.io.StringWriter();
+					ex.printStackTrace(new java.io.PrintWriter(sw));
+					String t = sw.toString();
+					b.append(t.length() > 6000 ? t.substring(0, 6000) : t);
+				} else if (st != null) {
+					for (int i = 0; (i < st.length) && (i < 40); i++) b.append("  at ").append(st[i]).append('\n');
+				}
+				b.append('\n');
+				java.io.File f = new java.io.File(dir, "seyir_rapor.txt");
+				String old = "";
+				if (f.exists()) {
+					byte[] all = java.nio.file.Files.readAllBytes(f.toPath());
+					old = new String(all, java.nio.charset.StandardCharsets.UTF_8);
+					if (old.length() > 30000) old = old.substring(old.length() - 30000);
+				}
+				java.nio.file.Files.write(f.toPath(), (old + b).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+				if (show) new java.io.File(dir, "seyir_rapor_goster").createNewFile();
+			} catch (Throwable ignore) {
+			}
+		}
+
+		/** Son açılışta çökme / donma olduysa raporu gösterir, kopyalanabilsin. */
+		private static void showPending(MainActivityDelegate a) {
+			try {
+				java.io.File flag = new java.io.File(dir, "seyir_rapor_goster");
+				java.io.File f = new java.io.File(dir, "seyir_rapor.txt");
+				if (!flag.exists() || !f.exists()) return;
+				flag.delete();
+				String txt = new String(java.nio.file.Files.readAllBytes(f.toPath()),
+						java.nio.charset.StandardCharsets.UTF_8);
+				if (txt.length() > 12000) txt = txt.substring(txt.length() - 12000);
+				String rep = txt;
+				Context ctx = a.getContext();
+				TextView tv = new TextView(ctx);
+				tv.setText(rep);
+				tv.setTextIsSelectable(true);
+				tv.setTextSize(11);
+				tv.setTextColor(0xFFE6E6E8);
+				int p = (int) (16 * ctx.getResources().getDisplayMetrics().density);
+				tv.setPadding(p, p, p, p);
+				android.widget.ScrollView sv = new android.widget.ScrollView(ctx);
+				sv.addView(tv);
+				new android.app.AlertDialog.Builder(ctx, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+						.setTitle("Seyir son açılışta dondu / kapandı")
+						.setView(sv)
+						.setPositiveButton("Kopyala", (dlg, w) -> {
+							var cm = (android.content.ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+							if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("Seyir rapor", rep));
+							Toast.makeText(ctx, "Rapor kopyalandı", Toast.LENGTH_SHORT).show();
+						})
+						.setNeutralButton("Temizle", (dlg, w) -> f.delete())
+						.setNegativeButton("Kapat", null)
+						.show();
+			} catch (Throwable ignore) {
+			}
+		}
+	}
+
 	static final class Dock {
 		private static final String TAG = "seyir_dock";
 		private static long exitTapTime;
 
 		static void install(MainActivityDelegate a) {
+			try {
+				Guard.install(a);
+			} catch (Throwable ignore) {
+			}
 			ViewGroup content = a.findViewById(android.R.id.content);
 			if (!(content instanceof FrameLayout fl) || fl.findViewWithTag(TAG) != null) return;
 			Context ctx = fl.getContext();
@@ -3534,11 +3666,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			Runnable[] lTick = new Runnable[1];
 			lTick[0] = () -> {
 				if (lbar.getVisibility() != View.VISIBLE) return;
-				lUpdate.run();
+				try {
+					lUpdate.run();
+				} catch (Throwable ex) {
+					Guard.log("oynatıcı kartı", ex);
+				}
 				lbar.postDelayed(lTick[0], 500);
 			};
 
-			ViewTreeObserver.OnGlobalLayoutListener l = () -> {
+			ViewTreeObserver.OnGlobalLayoutListener l0 = () -> {
 				menuFront(a, fl, d);
 				ActivityFragment f = a.getActiveFragment();
 				boolean home0 = f instanceof HomeFragment;
@@ -3737,6 +3873,28 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				boolean lib = f instanceof MediaLibFragment;
 				setVis(grid, lib);
 				if (lib) gridIcon.setType(a.isGridView() ? IC_ROWS : IC_GRID);
+			};
+			// Yerleşim döngüye girip ekranı dondurmasın (saniyede en çok 40 kez) ve
+			// buradaki bir hata uygulamayı kapatmasın
+			long[] lBudget = {0, 0};
+			ViewTreeObserver.OnGlobalLayoutListener l = () -> {
+				long now = SystemClock.uptimeMillis();
+				if (now - lBudget[0] > 1000) {
+					lBudget[0] = now;
+					lBudget[1] = 0;
+				}
+				if (++lBudget[1] > 40) {
+					if (lBudget[1] == 41) {
+						Guard.log("yerleşim döngüsü", new IllegalStateException("layout loop"));
+						fl.postDelayed(fl::requestLayout, 1200);
+					}
+					return;
+				}
+				try {
+					l0.onGlobalLayout();
+				} catch (Throwable ex) {
+					Guard.log("yerleşim", ex);
+				}
 			};
 			fl.getViewTreeObserver().addOnGlobalLayoutListener(l);
 			fl.requestLayout();
