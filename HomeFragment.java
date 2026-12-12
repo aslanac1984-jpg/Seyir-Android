@@ -329,7 +329,43 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		edge.setCornerRadius(dp(radiusDp));
 		edge.setColor(0);
 		edge.setStroke(dp(1), (COLORS[i][0] & 0x00FFFFFF) | 0x99000000);
-		return new LayerDrawable(new Drawable[]{glass(radiusDp), tint, edge});
+		// Boncuk gibi kabarık: üstte parlak ışık, altta gölge
+		GradientDrawable gloss = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+				new int[]{0x4DFFFFFF, 0x0DFFFFFF, 0x00000000, 0x40000000});
+		gloss.setCornerRadius(dp(radiusDp));
+		return new LayerDrawable(new Drawable[]{glass(radiusDp), tint, gloss, edge});
+	}
+
+	/** Boncuk simge: renkli küre, üstte parlama, gölgeli. */
+	private Drawable bubble(int c0, int c1) {
+		GradientDrawable ball = new GradientDrawable();
+		ball.setShape(GradientDrawable.OVAL);
+		ball.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+		ball.setGradientCenter(0.35f, 0.3f);
+		ball.setGradientRadius(dp(46));
+		ball.setColors(new int[]{mix(c0, 0xFFFFFFFF, 0.35f), c0, mix(c1, 0xFF000000, 0.25f)});
+		GradientDrawable shine = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+				new int[]{0x99FFFFFF, 0x00FFFFFF});
+		shine.setShape(GradientDrawable.OVAL);
+		GradientDrawable rim = new GradientDrawable();
+		rim.setShape(GradientDrawable.OVAL);
+		rim.setColor(0);
+		rim.setStroke(dp(1), 0x59FFFFFF);
+		LayerDrawable ld = new LayerDrawable(new Drawable[]{ball, shine, rim});
+		ld.setLayerInsetRelative(1, dp(9), dp(3), dp(9), dp(24));
+		return ld;
+	}
+
+	private void bubbleShadow(View v) {
+		v.setOutlineProvider(new android.view.ViewOutlineProvider() {
+			@Override
+			public void getOutline(View view, android.graphics.Outline o) {
+				int sz = Math.min(view.getWidth(), view.getHeight());
+				int l = (view.getWidth() - sz) / 2, t = (view.getHeight() - sz) / 2;
+				o.setOval(l, t, l + sz, t + sz);
+			}
+		});
+		v.setElevation(dp(6));
 	}
 
 	/**
@@ -337,8 +373,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	 * {@code visible} satır görünür.
 	 */
 	private View scrollRows(Context ctx, java.util.List<View> rows, int visible, int gapDp) {
+		return scrollRows(ctx, rows, visible, gapDp, 0);
+	}
+
+	private View scrollRows(Context ctx, java.util.List<View> rows, int visible, int gapDp, int minRowDp) {
 		LinearLayout c = col(ctx);
-		if (rows.size() <= visible) {
+		if ((rows.size() <= visible) && (minRowDp == 0)) {
 			for (int k = 0; k < rows.size(); k++) {
 				var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
 				lp.setMargins(0, (k == 0) ? 0 : dp(gapDp), 0, 0);
@@ -355,7 +395,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		sv.setVerticalScrollBarEnabled(false);
 		sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
 		for (int k = 0; k < rows.size(); k++) {
-			var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64));
+			var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(Math.max(64, minRowDp)));
 			lp.setMargins(0, (k == 0) ? 0 : dp(gapDp), 0, 0);
 			c.addView(rows.get(k), lp);
 		}
@@ -363,7 +403,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		sv.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
 			int hh = b - t;
 			if ((hh <= 0) || (hh == ob - ot)) return;
-			int rowH = Math.max(dp(40), (hh - dp(gapDp) * (visible - 1)) / visible);
+			int rowH = Math.max(dp(Math.max(40, minRowDp)), (hh - dp(gapDp) * (visible - 1)) / Math.max(1, visible));
 			v.post(() -> {
 				for (int k = 0; k < c.getChildCount(); k++) {
 					var lp = (LinearLayout.LayoutParams) c.getChildAt(k).getLayoutParams();
@@ -429,7 +469,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		var rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 		rlp.setMargins(0, dp(4), 0, dp(10));
 		root.addView(recentRow(ctx), rlp);
-		root.addView(grid(ctx, 3), h(1));
+		root.addView(grid(ctx, 3, 124), h(1));
 		return root;
 	}
 
@@ -1799,6 +1839,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 	/** Seçili kartlardan cam kutulu ızgara. */
 	private View grid(Context ctx, int cols) {
+		return grid(ctx, cols, 0);
+	}
+
+	/** minRowDp > 0: satırlar en az bu yükseklikte, sığmayanlar aşağı yukarı kaydırılır (dikey ekran). */
+	private View grid(Context ctx, int cols, int minRowDp) {
 		int[] order = prefOrder(ctx);
 		java.util.Set<Integer> hidden = prefHidden(ctx);
 		java.util.List<Integer> items = new java.util.ArrayList<>();
@@ -1823,7 +1868,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 			rl.add(rw);
 		}
-		return scrollRows(ctx, rl, Math.min(rows, 3), 0);
+		return scrollRows(ctx, rl, Math.min(rows, 3), 0, minRowDp);
 	}
 
 	private View glassTile(Context ctx, int i) {
@@ -1951,10 +1996,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		else circ.setShape(GradientDrawable.OVAL);
 		// Canlı: simge beyaz, zemini kartın kendi renk geçişi
 		icon.setImageDrawable(new LineIcon(CARD_ICONS[i], 0xFFFFFFFF, dp(2)));
-		circ.setColors(new int[]{COLORS[i][0], COLORS[i][1]});
-		circ.setOrientation(GradientDrawable.Orientation.TL_BR);
-		circ.setStroke(dp(1), 0x40FFFFFF);
-		icon.setBackground(circ);
+		icon.setBackground(bubble(COLORS[i][0], COLORS[i][1]));
+		icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+		bubbleShadow(icon);
 		return icon;
 	}
 
@@ -2327,7 +2371,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				t.setBackground(tileBg(i, 24));
 				ImageView ic = new ImageView(ctx);
 				ic.setImageDrawable(new LineIcon(CARD_ICONS[i], 0xFFFFFFFF, dp(3)));
-				t.addView(ic, new LinearLayout.LayoutParams(dp(60), dp(60)));
+				ic.setPadding(dp(14), dp(14), dp(14), dp(14));
+				ic.setBackground(bubble(COLORS[i][0], COLORS[i][1]));
+				bubbleShadow(ic);
+				t.addView(ic, new LinearLayout.LayoutParams(dp(76), dp(76)));
 				TextView nm = new TextView(ctx);
 				nm.setText(cardName(i));
 				nm.setTextColor(TEXT);
@@ -2374,10 +2421,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			ic.setImageDrawable(new LineIcon(CARD_ICONS[i], 0xFFFFFFFF, dp(3)));
 			int ip = dp(16);
 			ic.setPadding(ip, ip, ip, ip);
-			GradientDrawable cg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-					new int[]{COLORS[i][0], COLORS[i][1]});
-			cg.setCornerRadius(dp(20));
-			ic.setBackground(cg);
+			ic.setBackground(bubble(COLORS[i][0], COLORS[i][1]));
+			bubbleShadow(ic);
 			t.addView(ic, new LinearLayout.LayoutParams(dp(80), dp(80)));
 			t.addView(new View(ctx), h(1));
 			TextView nm = new TextView(ctx);
