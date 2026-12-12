@@ -59,7 +59,7 @@ jobs:
           grep -n "Seyir: otomatik tam ekran yok" "$YF"
           grep -n "Seyir Auto" Fermata/fermata/src/main/res/values/strings.xml | head -3
 
-      - name: Seyir Auto surumu (her derlemede artar: 2.0.1, 2.0.2 ...)
+      - name: Seyir Auto surumu (her derlemede artar 2.0.1, 2.0.2)
         run: |
           N=$(( ${{ github.run_number }} - 113 ))
           [ $N -lt 1 ] && N=1
