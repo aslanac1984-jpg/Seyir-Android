@@ -79,10 +79,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 	// ---- Temalar: renkler + ana sayfa düzeni (Ana sayfayı düzenle > TEMA) ----
 	static final String[] THEME_NAMES = {"Karbon", "Neon Gece", "Kokpit", "Okyanus", "Büyük düğmeler", "Kaydırmalı",
-			"Elektrik Mavisi", "Analog Gösterge", "Spor"};
+			"Elektrik Mavisi", "Analog Gösterge", "Spor", "Gösterge Paneli"};
 	static final String[] THEME_SUBS = {"Kartlar · altın", "Kartlar · neon", "Ortada hız göstergesi",
 			"Yan menü", "6 dev düğme", "Yana kaydırmalı kartlar", "Parçalı mavi halka", "İbreli kadran",
-			"Hız + pusula"};
+			"Hız + pusula", "Hız · harita · yolculuk"};
 	// bg, kart, çerçeve, vurgu, metin, soluk metin
 	static final int[][] THEME_COLORS = {
 			{0xFF111214, 0xFF1A1B1F, 0xFF2B2C31, 0xFFE0A34A, 0xFFE6E6E8, 0xFF9A9BA1},
@@ -93,12 +93,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			{0xFF0F0E1F, 0xFF1A1833, 0xFF2C2950, 0xFFA78BFA, 0xFFF3F1FF, 0xFFA29FC2},
 			{0xFF05080F, 0xFF0B1220, 0xFF1C2A44, 0xFF3B82F6, 0xFFEAF2FF, 0xFF8496B8},
 			{0xFF0E0D0B, 0xFF191714, 0xFF2E2A23, 0xFFD4A84B, 0xFFF4EBD9, 0xFFA89A80},
-			{0xFF0B0B0B, 0xFF161616, 0xFF2B2B2B, 0xFFF97316, 0xFFFAFAFA, 0xFF9CA3AF}};
-	static final int L_CARDS = 0, L_COCKPIT = 1, L_SIDE = 2, L_BIG = 3, L_CAROUSEL = 4;
+			{0xFF0B0B0B, 0xFF161616, 0xFF2B2B2B, 0xFFF97316, 0xFFFAFAFA, 0xFF9CA3AF},
+			{0xFF0A0F2E, 0xFF151C4A, 0xFF2E3A7A, 0xFF8B7CF6, 0xFFF4F5FF, 0xFF9AA3D0}};
+	static final int L_CARDS = 0, L_COCKPIT = 1, L_SIDE = 2, L_BIG = 3, L_CAROUSEL = 4, L_DASH = 5;
 	static final int[] THEME_LAYOUT = {L_CARDS, L_CARDS, L_COCKPIT, L_SIDE, L_BIG, L_CAROUSEL,
-			L_COCKPIT, L_COCKPIT, L_COCKPIT};
+			L_COCKPIT, L_COCKPIT, L_COCKPIT, L_DASH};
 	/** Kokpit göstergesi: 0 düz halka, 1 parçalı halka, 2 ibreli kadran, 3 halka + pusula. */
-	static final int[] THEME_GAUGE = {0, 0, 0, 0, 0, 0, 1, 2, 3};
+	static final int[] THEME_GAUGE = {0, 0, 0, 0, 0, 0, 1, 2, 3, 4};
 
 	static boolean cockpit() {
 		return THEME_LAYOUT[themeId] == L_COCKPIT;
@@ -204,6 +205,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	private View headerView;
 	private ImageView npPlay;
 	private LineIcon npPlayIcon;
+	/** Seyir dışında çalan uygulama (YouTube, Spotify...) — kartta o gösteriliyorsa. */
+	private android.media.session.MediaController npExt;
+	private Bars npBars;
+	private TextView[] dashViews;
+	private android.webkit.WebView mapWeb;
 
 	@Nullable
 	@Override
@@ -236,6 +242,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		releaseMiniVideo(null);
 		miniVideo = null;
 		headerView = null;
+		releaseMap();
+		dashViews = null;
+		npBars = null;
 		container.removeAllViews();
 		container.setBackground(((themeId == 0) || homePrefs(ctx).getBoolean("bg_all", false))
 				? homeBackground(prefBg(ctx)) : themeBackground());
@@ -246,6 +255,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		else if (lay == L_SIDE) body = buildSide(ctx);
 		else if (lay == L_BIG) body = buildBig(ctx, true);
 		else if (lay == L_CAROUSEL) body = buildCarousel(ctx);
+		else if (lay == L_DASH) body = buildDash(ctx);
 		else body = buildLandscape(ctx);
 		container.addView(body,
 				new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -728,16 +738,31 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		prev.setOnClickListener(v -> {
+			if (npExt != null) {
+				Ext.cmd(npExt, -1);
+				v.postDelayed(this::updateNowPlaying, 400);
+				return;
+			}
 			var cb = MainActivityDelegate.get(v.getContext()).getMediaSessionCallback();
 			if (cb != null) cb.onSkipToPrevious();
 			v.postDelayed(this::updateNowPlaying, 400);
 		});
 		next.setOnClickListener(v -> {
+			if (npExt != null) {
+				Ext.cmd(npExt, 1);
+				v.postDelayed(this::updateNowPlaying, 400);
+				return;
+			}
 			var cb = MainActivityDelegate.get(v.getContext()).getMediaSessionCallback();
 			if (cb != null) cb.onSkipToNext();
 			v.postDelayed(this::updateNowPlaying, 400);
 		});
 		npPlay.setOnClickListener(v -> {
+			if (npExt != null) {
+				Ext.cmd(npExt, 0);
+				v.postDelayed(this::updateNowPlaying, 400);
+				return;
+			}
 			var a0 = MainActivityDelegate.get(v.getContext());
 			var cb = a0.getMediaSessionCallback();
 			if (cb == null) return;
@@ -762,7 +787,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		card.setOnClickListener(v -> {
 			var a = MainActivityDelegate.get(v.getContext());
 			var cb = a.getMediaSessionCallback();
-			if ((cb == null) || (cb.getCurrentItem() == null)) return;
+			if (npExt != null) {
+				Ext.openApp(v.getContext(), npExt);
+				return;
+			}
+			if ((cb == null) || (cb.getCurrentItem() == null)) {
+				if ((THEME_LAYOUT[themeId] == L_DASH) && !Ext.granted(v.getContext())) Ext.askAccess(v.getContext());
+				return;
+			}
 			// YouTube çalıyorsa medya kitaplığına ("ExtRoot", TV gibi oynatıcı) değil YouTube'a dön
 			if (isYoutubePlaying(a)) {
 				restoreYoutube();
@@ -820,6 +852,23 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 		String sub = (p == null) ? "Kanal ya da radyo seçin"
 				: (playing ? (p.isStream() ? "Canlı yayın" : "Çalıyor") : "Duraklatıldı");
+		// Seyir'de bir şey çalmıyorsa başka uygulamanın (YouTube, Spotify, YT Music...) çalanı
+		npExt = null;
+		boolean own = yt || ytmPlaying || ((p != null) && hasPlayback(cb));
+		if (!own) {
+			android.media.session.MediaController ec = Ext.pick(getContext());
+			if (ec != null) {
+				npExt = ec;
+				String[] in = Ext.info(getContext(), ec);
+				t = in[0];
+				sub = in[1];
+				playing = Ext.isPlaying(ec);
+			} else if ((THEME_LAYOUT[themeId] == L_DASH) && !Ext.granted(getContext())) {
+				sub = "Diğer uygulamaların müziği için dokunun";
+			}
+		}
+		if (npBars != null) npBars.setPlaying(playing);
+		updateDash();
 		if (!t.contentEquals(npTitle.getText())) npTitle.setText(t);
 		if (!sub.contentEquals(npSub.getText())) npSub.setText(sub);
 		if (npPlayIcon != null) npPlayIcon.setType(playing ? IC_PAUSE : IC_PLAY2);
@@ -1761,6 +1810,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 	@Override
 	public void onDestroyView() {
+		releaseMap();
 		restoreYoutube();
 		releaseMiniVideo(null);
 		super.onDestroyView();
@@ -2097,6 +2147,464 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		return scrollRows(ctx, rows, 5, 8);
 	}
 
+	// =====================================================================
+	// Gösterge Paneli teması: solda kart simgeleri, hız yayı, ortada canlı harita,
+	// sağda hava durumu ve yolculuk, altta ince oynatıcı (diğer uygulamaları da gösterir).
+	// =====================================================================
+	private View buildDash(Context ctx) {
+		java.util.List<Integer> items = visibleItems(ctx);
+		LinearLayout root = row(ctx);
+		root.setPadding(dp(10), dp(10), dp(14), dp(10));
+
+		// Sol: yuvarlak kart simgeleri (kaydırılır)
+		LinearLayout rail = col(ctx);
+		rail.setGravity(Gravity.CENTER_HORIZONTAL);
+		for (int i : items) {
+			FrameLayout b = new FrameLayout(ctx);
+			ImageView ic = tileIcon(ctx, i, 10);
+			b.addView(ic, new FrameLayout.LayoutParams(dp(50), dp(50), Gravity.CENTER));
+			bindTile(b, i);
+			var lp = new LinearLayout.LayoutParams(dp(58), dp(58));
+			lp.setMargins(0, dp(3), 0, dp(3));
+			rail.addView(b, lp);
+		}
+		android.widget.ScrollView rs = new android.widget.ScrollView(ctx);
+		rs.setVerticalScrollBarEnabled(false);
+		rs.addView(rail);
+		GradientDrawable rbg = new GradientDrawable();
+		rbg.setCornerRadius(dp(22));
+		rbg.setColor(0x66000000);
+		rs.setBackground(rbg);
+		rs.setPadding(dp(4), dp(6), dp(4), dp(6));
+		root.addView(rs, new LinearLayout.LayoutParams(dp(68), ViewGroup.LayoutParams.MATCH_PARENT));
+
+		LinearLayout main = col(ctx);
+		main.setPadding(dp(12), 0, 0, 0);
+		GradientDrawable mbg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+				new int[]{0x55151C4A, 0x332E3A7A});
+		mbg.setCornerRadius(dp(26));
+		mbg.setStroke(dp(1), 0x553E4A9A);
+		main.setBackground(mbg);
+		main.setPadding(dp(16), dp(10), dp(16), dp(12));
+
+		// Üst sıra: saat · yön ............ SEYİR ............ mikrofon · çıkış
+		LinearLayout top = row(ctx);
+		top.setGravity(Gravity.CENTER_VERTICAL);
+		TextClock clk = new TextClock(ctx);
+		clk.setFormat24Hour("HH:mm");
+		clk.setFormat12Hour("HH:mm");
+		clk.setTextSize(24);
+		clk.setTypeface(Typeface.DEFAULT_BOLD);
+		clk.setTextColor(TEXT);
+		top.addView(clk);
+		TextView dir = new TextView(ctx);
+		dir.setTextSize(13);
+		dir.setTypeface(Typeface.DEFAULT_BOLD);
+		dir.setLetterSpacing(0.08f);
+		dir.setTextColor(TEXT_DIM);
+		dir.setPadding(dp(16), 0, 0, 0);
+		top.addView(dir, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		TextView brand = new TextView(ctx);
+		brand.setText("SEYİR");
+		brand.setTextSize(20);
+		brand.setLetterSpacing(0.25f);
+		brand.setTypeface(Typeface.DEFAULT_BOLD);
+		brand.setTextColor(TEXT);
+		brand.setShadowLayer(dp(10), 0, 0, AMBER);
+		top.addView(brand);
+		View spacer = new View(ctx);
+		top.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+		ImageView mic = new ImageView(ctx);
+		mic.setImageDrawable(new LineIcon(IC_MIC, 0xFF111214, dp(2)));
+		mic.setPadding(dp(10), dp(10), dp(10), dp(10));
+		GradientDrawable mg = new GradientDrawable();
+		mg.setShape(GradientDrawable.OVAL);
+		mg.setColor(AMBER);
+		mic.setBackground(mg);
+		mic.setContentDescription("Sesli asistan");
+		mic.setOnClickListener(v -> openAssistant(MainActivityDelegate.get(v.getContext())));
+		top.addView(mic, new LinearLayout.LayoutParams(dp(42), dp(42)));
+		View exit = roundIconButton(ctx, IC_POWER, dp(42));
+		exit.setContentDescription("Çıkış");
+		exit.setOnClickListener(v -> Dock.exit(MainActivityDelegate.get(v.getContext())));
+		var elp = new LinearLayout.LayoutParams(dp(42), dp(42));
+		elp.setMargins(dp(10), 0, 0, 0);
+		top.addView(exit, elp);
+		main.addView(top);
+
+		// Orta: hız · harita · bilgi
+		LinearLayout mid = row(ctx);
+		mid.setPadding(0, dp(8), 0, dp(10));
+
+		FrameLayout dial = new FrameLayout(ctx);
+		gauge = new GaugeView(ctx, 4, THEME_COLORS[themeId][0], AMBER, TEXT, TEXT_DIM);
+		dial.addView(gauge, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+		LinearLayout ring = col(ctx);
+		ring.setGravity(Gravity.CENTER);
+		speed = new TextView(ctx);
+		speed.setText("0");
+		speed.setTextSize(64);
+		speed.setTypeface(Typeface.DEFAULT_BOLD);
+		speed.setTextColor(TEXT);
+		speed.setIncludeFontPadding(false);
+		ring.addView(speed);
+		TextView unit = new TextView(ctx);
+		unit.setText("km/s");
+		unit.setTextSize(16);
+		unit.setTypeface(Typeface.DEFAULT_BOLD);
+		unit.setTextColor(TEXT_DIM);
+		ring.addView(unit);
+		gps = new TextView(ctx);
+		gps.setTextSize(10);
+		setGps("GPS", TEXT_DIM);
+		ring.addView(gps);
+		dial.addView(ring, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+		FrameLayout dialWrap = new FrameLayout(ctx);
+		dialWrap.addView(dial, new FrameLayout.LayoutParams(dp(200), dp(200), Gravity.CENTER));
+		compass = null;
+		mid.addView(dialWrap, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.27f));
+
+		// Harita kartı: canlı Google Haritalar (dokununca kaydır / yakınlaştır), köşede tam ekran
+		FrameLayout map = new FrameLayout(ctx);
+		GradientDrawable mapBg = new GradientDrawable();
+		mapBg.setCornerRadius(dp(20));
+		mapBg.setColor(0xFF10163A);
+		mapBg.setStroke(dp(1), 0x664B57B0);
+		map.setBackground(mapBg);
+		map.setClipToOutline(true);
+		map.setOutlineProvider(new android.view.ViewOutlineProvider() {
+			@Override
+			public void getOutline(View v, android.graphics.Outline o) {
+				o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(20));
+			}
+		});
+		FrameLayout mapContent = new FrameLayout(ctx);
+		map.addView(mapContent, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+		boolean live = homePrefs(ctx).getBoolean("dash_map", true);
+		if (live) {
+			mapContent.addView(mapWebView(ctx), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.MATCH_PARENT));
+		} else {
+			LinearLayout ph = col(ctx);
+			ph.setGravity(Gravity.CENTER);
+			ImageView pi = new ImageView(ctx);
+			pi.setImageDrawable(new LineIcon(IC_MAP, AMBER, dp(2)));
+			ph.addView(pi, new LinearLayout.LayoutParams(dp(46), dp(46)));
+			TextView pt = new TextView(ctx);
+			pt.setText("Haritayı aç");
+			pt.setTextSize(17);
+			pt.setTypeface(Typeface.DEFAULT_BOLD);
+			pt.setTextColor(TEXT);
+			pt.setPadding(0, dp(8), 0, 0);
+			ph.addView(pt);
+			ph.setOnClickListener(v -> open(11, MainActivityDelegate.get(v.getContext())));
+			mapContent.addView(ph, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.MATCH_PARENT));
+		}
+		View full = roundIconButton(ctx, IC_MAP, dp(40));
+		full.setContentDescription("Haritayı tam ekran aç");
+		full.setOnClickListener(v -> open(11, MainActivityDelegate.get(v.getContext())));
+		var flp = new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.TOP | Gravity.END);
+		flp.setMargins(0, dp(8), dp(8), 0);
+		map.addView(full, flp);
+		headerView = mapContent;
+		videoSlot = new FrameLayout(ctx);
+		slotKeepsSpace = true;
+		videoSlot.setVisibility(View.INVISIBLE);
+		map.addView(videoSlot, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+				ViewGroup.LayoutParams.MATCH_PARENT));
+		var mlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.48f);
+		mlp.setMargins(dp(4), 0, dp(12), 0);
+		mid.addView(map, mlp);
+
+		// Sağ: hava durumu ve yolculuk
+		LinearLayout info = col(ctx);
+		LinearLayout wc = dashCard(ctx);
+		wc.setOrientation(LinearLayout.HORIZONTAL);
+		wc.setGravity(Gravity.CENTER_VERTICAL);
+		TextView wTemp = new TextView(ctx);
+		wTemp.setTextSize(26);
+		wTemp.setTypeface(Typeface.DEFAULT_BOLD);
+		wTemp.setTextColor(TEXT);
+		TextView wCond = new TextView(ctx);
+		wCond.setTextSize(12);
+		wCond.setTextColor(TEXT_DIM);
+		wCond.setPadding(dp(10), 0, 0, 0);
+		wCond.setSingleLine(true);
+		wc.addView(wTemp);
+		wc.addView(wCond, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		info.addView(wc, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+		LinearLayout tc = dashCard(ctx);
+		TextView th = new TextView(ctx);
+		th.setText("Yolculuk");
+		th.setTextSize(15);
+		th.setTypeface(Typeface.DEFAULT_BOLD);
+		th.setTextColor(TEXT);
+		tc.addView(th);
+		TextView tTime = dashLine(ctx, tc, "Yolda");
+		TextView tKm = dashLine(ctx, tc, "Gidilen yol");
+		TextView tAvg = dashLine(ctx, tc, "Ortalama hız");
+		var tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+		tlp.setMargins(0, dp(10), 0, 0);
+		info.addView(tc, tlp);
+		mid.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.25f));
+		main.addView(mid, h(1));
+
+		dashViews = new TextView[]{dir, wTemp, wCond, tTime, tKm, tAvg};
+		Extra.refreshWeather(null); // hava durumu yoksa / eskiyse yenile
+
+		// Alt: ince oynatıcı + ses dalgası
+		if (prefNowPlaying(ctx)) {
+			View np = nowPlayingCard(ctx, true, true);
+			if (np instanceof LinearLayout nl) {
+				npBars = new Bars(ctx, AMBER);
+				var blp = new LinearLayout.LayoutParams(0, dp(30), 0.8f);
+				blp.setMargins(dp(14), 0, dp(4), 0);
+				nl.addView(npBars, blp);
+			}
+			main.addView(np, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.WRAP_CONTENT));
+		}
+		root.addView(main, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+		updateDash();
+		return root;
+	}
+
+	private LinearLayout dashCard(Context ctx) {
+		LinearLayout c = col(ctx);
+		c.setPadding(dp(14), dp(10), dp(14), dp(10));
+		GradientDrawable g = new GradientDrawable();
+		g.setCornerRadius(dp(18));
+		g.setColor(0x88151C4A);
+		g.setStroke(dp(1), 0x664B57B0);
+		c.setBackground(g);
+		return c;
+	}
+
+	private TextView dashLine(Context ctx, LinearLayout parent, String label) {
+		View sep = new View(ctx);
+		sep.setBackgroundColor(0x33FFFFFF);
+		var slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1) / 2));
+		slp.setMargins(0, dp(7), 0, dp(5));
+		parent.addView(sep, slp);
+		TextView v = new TextView(ctx);
+		v.setTextSize(16);
+		v.setTypeface(Typeface.DEFAULT_BOLD);
+		v.setTextColor(TEXT);
+		v.setSingleLine(true);
+		parent.addView(v);
+		TextView l = new TextView(ctx);
+		l.setText(label);
+		l.setTextSize(11);
+		l.setTextColor(TEXT_DIM);
+		parent.addView(l);
+		return v;
+	}
+
+	/** Gösterge Paneli: yön, hava ve yolculuk yazıları (şimdi çalıyor ile her saniye). */
+	private void updateDash() {
+		TextView[] v = dashViews;
+		if (v == null) return;
+		String dn = Extra.direction();
+		dashSet(v[0], dn.isEmpty() ? "GPS BEKLENİYOR" : "YÖN " + dn.toUpperCase(TR));
+		String w = Extra.weather;
+		int sp = w.indexOf(' ');
+		dashSet(v[1], w.isEmpty() ? "--°" : ((sp > 0) ? w.substring(0, sp) : w));
+		dashSet(v[2], w.isEmpty() ? "Hava durumu" : ((sp > 0) ? w.substring(sp + 1) : ""));
+		long min = Extra.tripMovingMs / 60000;
+		dashSet(v[3], (min < 60) ? (min + " dk") : String.format(TR, "%d:%02d sa", min / 60, min % 60));
+		dashSet(v[4], String.format(TR, "%.1f km", Extra.tripKm));
+		int avg = Extra.avgSpeed();
+		dashSet(v[5], (avg > 0) ? (avg + " km/s") : "- km/s");
+	}
+
+	private static void dashSet(TextView t, String s) {
+		if ((t != null) && !s.contentEquals(t.getText())) t.setText(s);
+	}
+
+	@android.annotation.SuppressLint("SetJavaScriptEnabled")
+	private View mapWebView(Context ctx) {
+		releaseMap();
+		android.webkit.WebView w = new android.webkit.WebView(ctx);
+		var st = w.getSettings();
+		st.setJavaScriptEnabled(true);
+		st.setDomStorageEnabled(true);
+		st.setGeolocationEnabled(true);
+		w.setBackgroundColor(0xFF10163A);
+		w.setWebViewClient(new android.webkit.WebViewClient() {
+			@Override
+			public boolean shouldOverrideUrlLoading(android.webkit.WebView v, android.webkit.WebResourceRequest r) {
+				String sc = r.getUrl().getScheme();
+				// "Uygulamada aç" gibi intent:// bağlantıları açılmasın: kart içinde kalsın
+				return !("http".equals(sc) || "https".equals(sc));
+			}
+		});
+		w.setWebChromeClient(new android.webkit.WebChromeClient() {
+			@Override
+			public void onGeolocationPermissionsShowPrompt(String origin, android.webkit.GeolocationPermissions.Callback cb) {
+				cb.invoke(origin, true, false);
+			}
+		});
+		String url = Double.isNaN(Extra.lat) ? "https://www.google.com/maps"
+				: String.format(java.util.Locale.US, "https://www.google.com/maps/@%.5f,%.5f,16z", Extra.lat, Extra.lon);
+		w.loadUrl(url);
+		mapWeb = w;
+		return w;
+	}
+
+	private void releaseMap() {
+		android.webkit.WebView w = mapWeb;
+		mapWeb = null;
+		if (w == null) return;
+		try {
+			if (w.getParent() instanceof ViewGroup g) g.removeView(w);
+			w.stopLoading();
+			w.destroy();
+		} catch (Throwable ignore) {
+		}
+	}
+
+	/** Oynatıcıdaki ses dalgası: çalarken hareket eder, durunca düz çizgi. */
+	static final class Bars extends View {
+		private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+		private boolean playing;
+		private final long t0 = SystemClock.uptimeMillis();
+
+		Bars(Context ctx, int color) {
+			super(ctx);
+			p.setColor(color);
+			p.setStrokeCap(Paint.Cap.ROUND);
+		}
+
+		void setPlaying(boolean on) {
+			if (playing == on) return;
+			playing = on;
+			invalidate();
+		}
+
+		@Override
+		protected void onDraw(@NonNull Canvas c) {
+			float w = getWidth(), h = getHeight(), d = getResources().getDisplayMetrics().density;
+			if ((w <= 0) || (h <= 0)) return;
+			float step = 5 * d;
+			int n = (int) (w / step);
+			p.setStrokeWidth(2.4f * d);
+			float t = (SystemClock.uptimeMillis() - t0) / 1000f;
+			for (int k = 0; k < n; k++) {
+				float a = playing ? (float) (0.15 + 0.85 * Math.abs(Math.sin(k * 0.55 + t * 4.2)
+						* Math.sin(k * 0.17 - t * 2.3))) : 0.08f;
+				float bh = Math.max(2 * d, a * h);
+				float x = k * step + step / 2;
+				p.setAlpha(playing ? 230 : 120);
+				c.drawLine(x, (h - bh) / 2, x, (h + bh) / 2, p);
+			}
+			if (playing && isAttachedToWindow()) postInvalidateDelayed(60);
+		}
+	}
+
+	/** Seyir dışındaki uygulamaların medyası (bildirim erişimi verildiyse). */
+	static final class Ext {
+		private static String lastPkg;
+
+		static boolean granted(Context ctx) {
+			try {
+				String s = android.provider.Settings.Secure.getString(ctx.getContentResolver(),
+						"enabled_notification_listeners");
+				return (s != null) && s.contains(ctx.getPackageName());
+			} catch (Throwable ex) {
+				return false;
+			}
+		}
+
+		static void askAccess(Context ctx) {
+			Toast.makeText(ctx, "Diğer uygulamaların müziğini göstermek için Seyir Auto'ya bildirim erişimi verin",
+					Toast.LENGTH_LONG).show();
+			try {
+				ctx.startActivity(new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+						.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+			} catch (Throwable ignore) {
+			}
+		}
+
+		static android.media.session.MediaController pick(Context ctx) {
+			if ((ctx == null) || !granted(ctx)) return null;
+			try {
+				var m = (android.media.session.MediaSessionManager) ctx.getSystemService(Context.MEDIA_SESSION_SERVICE);
+				if (m == null) return null;
+				var list = m.getActiveSessions(new android.content.ComponentName(ctx,
+						me.aap.fermata.media.service.MediaSessionListener.class));
+				android.media.session.MediaController best = null, last = null;
+				for (var c : list) {
+					if (ctx.getPackageName().equals(c.getPackageName()) || (c.getMetadata() == null)) continue;
+					if (isPlaying(c)) {
+						best = c;
+						break;
+					}
+					if (c.getPackageName().equals(lastPkg)) last = c;
+				}
+				if (best == null) best = last;
+				if (best != null) lastPkg = best.getPackageName();
+				return best;
+			} catch (Throwable ex) {
+				return null;
+			}
+		}
+
+		static boolean isPlaying(android.media.session.MediaController c) {
+			var st = c.getPlaybackState();
+			return (st != null) && (st.getState() == android.media.session.PlaybackState.STATE_PLAYING);
+		}
+
+		/** [başlık, "sanatçı · uygulama"] */
+		static String[] info(Context ctx, android.media.session.MediaController c) {
+			var md = c.getMetadata();
+			String title = null, artist = null;
+			if (md != null) {
+				title = md.getString(android.media.MediaMetadata.METADATA_KEY_TITLE);
+				if ((title == null) || title.isEmpty())
+					title = md.getString(android.media.MediaMetadata.METADATA_KEY_DISPLAY_TITLE);
+				artist = md.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST);
+				if ((artist == null) || artist.isEmpty())
+					artist = md.getString(android.media.MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE);
+			}
+			String app = c.getPackageName();
+			try {
+				var pm = ctx.getPackageManager();
+				app = String.valueOf(pm.getApplicationLabel(pm.getApplicationInfo(app, 0)));
+			} catch (Throwable ignore) {
+			}
+			if ((title == null) || title.isEmpty()) title = app;
+			String sub = ((artist == null) || artist.isEmpty()) ? app : (artist + " · " + app);
+			if (!isPlaying(c)) sub = "Duraklatıldı · " + app;
+			return new String[]{title, sub};
+		}
+
+		/** -1 önceki, 0 oynat / duraklat, 1 sonraki */
+		static void cmd(android.media.session.MediaController c, int what) {
+			try {
+				var t = c.getTransportControls();
+				if (what < 0) t.skipToPrevious();
+				else if (what > 0) t.skipToNext();
+				else if (isPlaying(c)) t.pause();
+				else t.play();
+			} catch (Throwable ignore) {
+			}
+		}
+
+		static void openApp(Context ctx, android.media.session.MediaController c) {
+			try {
+				var pi = c.getSessionActivity();
+				if (pi != null) {
+					pi.send();
+					return;
+				}
+				Intent i = ctx.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
+				if (i != null) ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+			} catch (Throwable ignore) {
+			}
+		}
+	}
+
 	/** Kokpit: iki yanda kartlar, ortada büyük hız göstergesi (TV çalınca yerine görüntü). */
 	private View buildCockpit(Context ctx) {
 		java.util.List<Integer> items = visibleItems(ctx);
@@ -2231,7 +2739,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			float d = getResources().getDisplayMetrics().density;
 			p.setStyle(Paint.Style.FILL);
 			p.setColor((style == 1) ? 0xFF070C18 : (style == 2) ? 0xFF14120F : 0xFF121212);
-			c.drawCircle(cx, cy, r - d, p);
+			if (style != 4) c.drawCircle(cx, cy, r - d, p);
 			p.setStrokeCap(Paint.Cap.ROUND);
 			switch (style) {
 				case 1 -> { // parçalı halka: 36 parça, 270°, 0-200 km/s
@@ -2278,6 +2786,19 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					c.drawLine(cx, cy, cx + nr * (float) Math.cos(na), cy + nr * (float) Math.sin(na), p);
 					p.setStyle(Paint.Style.FILL);
 					c.drawCircle(cx, cy, 7 * d, p);
+				}
+				case 4 -> { // açık yay (Gösterge Paneli): 0-200 km/s, alttan açık 270°
+					p.setStyle(Paint.Style.STROKE);
+					p.setStrokeWidth(12 * d);
+					float rr = r - 10 * d;
+					android.graphics.RectF o = new android.graphics.RectF(cx - rr, cy - rr, cx + rr, cy + rr);
+					p.setColor(0x33FFFFFF);
+					c.drawArc(o, 135, 270, false, p);
+					float sw = Math.max(4f, Math.min(1f, speed / 200f) * 270f);
+					p.setShader(new android.graphics.SweepGradient(cx, cy,
+							new int[]{0xFF6D5BF5, accent, 0xFFC4B5FD, 0xFF6D5BF5}, null));
+					c.drawArc(o, 135, sw, false, p);
+					p.setShader(null);
 				}
 				default -> { // düz halka (Kokpit, Spor)
 					p.setStyle(Paint.Style.STROKE);
@@ -5243,6 +5764,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				LinearLayout trow = new LinearLayout(ctx);
 				trow.setOrientation(LinearLayout.HORIZONTAL);
 				for (int t0 = r0; t0 < r0 + 3; t0++) {
+					if (t0 >= THEME_NAMES.length) {
+						// Son sırada boşluk: kutular aynı genişlikte kalsın
+						var fl0 = new LinearLayout.LayoutParams(0, 1, 1f);
+						fl0.setMargins((int) (6 * d), 0, 0, 0);
+						trow.addView(new View(ctx), fl0);
+						continue;
+					}
 					final int ti = t0;
 					int[] tc = THEME_COLORS[t0];
 					LinearLayout sw = new LinearLayout(ctx);
