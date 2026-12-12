@@ -237,8 +237,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		miniVideo = null;
 		headerView = null;
 		container.removeAllViews();
-		container.setBackground((themeId == 0) ? homeBackground(prefBg(ctx))
-				: new android.graphics.drawable.ColorDrawable(THEME_COLORS[themeId][0]));
+		container.setBackground((themeId == 0) ? homeBackground(prefBg(ctx)) : themeBackground());
 		View body;
 		int lay = THEME_LAYOUT[themeId];
 		if (!land) body = (lay == L_BIG) ? buildBig(ctx, false) : buildPortrait(ctx);
@@ -293,6 +292,87 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		g.setColor(CARD);
 		g.setStroke(dp(1), CARD_STROKE);
 		return g;
+	}
+
+	/** Temanın zemini: düz renk yerine vurgu rengine ve mora kayan canlı geçiş. */
+	private Drawable themeBackground() {
+		int bg = THEME_COLORS[themeId][0];
+		// Canlı zemin: vurgu renginden laciverte, oradan pembe-mora geçiş + iki renkli ışık parlaması
+		GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+				new int[]{mix(bg, AMBER, 0.55f), mix(bg, 0xFF3730A3, 0.75f), mix(bg, 0xFFDB2777, 0.6f)});
+		GradientDrawable glow1 = new GradientDrawable();
+		glow1.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+		glow1.setGradientRadius(dp(420));
+		glow1.setGradientCenter(0.15f, 0.2f);
+		glow1.setColors(new int[]{0x6622D3EE, 0x0022D3EE});
+		GradientDrawable glow2 = new GradientDrawable();
+		glow2.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+		glow2.setGradientRadius(dp(460));
+		glow2.setGradientCenter(0.85f, 0.85f);
+		glow2.setColors(new int[]{0x66F59E0B, 0x00F59E0B});
+		return new LayerDrawable(new Drawable[]{g, glow1, glow2});
+	}
+
+	static int mix(int a, int b, float t) {
+		int r = (int) (((a >> 16) & 255) * (1 - t) + ((b >> 16) & 255) * t);
+		int gg = (int) (((a >> 8) & 255) * (1 - t) + ((b >> 8) & 255) * t);
+		int bb = (int) ((a & 255) * (1 - t) + (b & 255) * t);
+		return 0xFF000000 | (r << 16) | (gg << 8) | bb;
+	}
+
+	/** Kart zemini: kartın kendi renginde canlı geçiş (cam zeminin üstünde). */
+	private Drawable tileBg(int i, int radiusDp) {
+		GradientDrawable tint = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+				new int[]{(COLORS[i][0] & 0x00FFFFFF) | 0x8C000000, (COLORS[i][1] & 0x00FFFFFF) | 0x40000000});
+		tint.setCornerRadius(dp(radiusDp));
+		GradientDrawable edge = new GradientDrawable();
+		edge.setCornerRadius(dp(radiusDp));
+		edge.setColor(0);
+		edge.setStroke(dp(1), (COLORS[i][0] & 0x00FFFFFF) | 0x99000000);
+		return new LayerDrawable(new Drawable[]{glass(radiusDp), tint, edge});
+	}
+
+	/**
+	 * Kart satırları: sığarsa eşit yükseklikte; fazlaysa aşağı yukarı kaydırılır, ekranda
+	 * {@code visible} satır görünür.
+	 */
+	private View scrollRows(Context ctx, java.util.List<View> rows, int visible, int gapDp) {
+		LinearLayout c = col(ctx);
+		if (rows.size() <= visible) {
+			for (int k = 0; k < rows.size(); k++) {
+				var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+				lp.setMargins(0, (k == 0) ? 0 : dp(gapDp), 0, 0);
+				c.addView(rows.get(k), lp);
+			}
+			for (int k = rows.size(); k < visible; k++) {
+				var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+				lp.setMargins(0, dp(gapDp), 0, 0);
+				c.addView(new View(ctx), lp);
+			}
+			return c;
+		}
+		android.widget.ScrollView sv = new android.widget.ScrollView(ctx);
+		sv.setVerticalScrollBarEnabled(false);
+		sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+		for (int k = 0; k < rows.size(); k++) {
+			var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64));
+			lp.setMargins(0, (k == 0) ? 0 : dp(gapDp), 0, 0);
+			c.addView(rows.get(k), lp);
+		}
+		sv.addView(c, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+		sv.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+			int hh = b - t;
+			if ((hh <= 0) || (hh == ob - ot)) return;
+			int rowH = Math.max(dp(40), (hh - dp(gapDp) * (visible - 1)) / visible);
+			v.post(() -> {
+				for (int k = 0; k < c.getChildCount(); k++) {
+					var lp = (LinearLayout.LayoutParams) c.getChildAt(k).getLayoutParams();
+					lp.height = rowH;
+					c.getChildAt(k).setLayoutParams(lp);
+				}
+			});
+		});
+		return sv;
 	}
 
 	private View buildLandscape(Context ctx) {
@@ -1733,6 +1813,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			return g;
 		}
 		int rows = (items.size() + cols - 1) / cols;
+		java.util.List<View> rl = new java.util.ArrayList<>();
 		for (int r = 0; r < rows; r++) {
 			LinearLayout rw = row(ctx);
 			for (int c = 0; c < cols; c++) {
@@ -1740,16 +1821,16 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if (k < items.size()) rw.addView(glassTile(ctx, items.get(k)), w(1));
 				else rw.addView(new View(ctx), w(1));
 			}
-			g.addView(rw, h(1));
+			rl.add(rw);
 		}
-		return g;
+		return scrollRows(ctx, rl, Math.min(rows, 3), 0);
 	}
 
 	private View glassTile(Context ctx, int i) {
 		LinearLayout t = col(ctx);
 		t.setGravity(Gravity.CENTER);
 		t.setPadding(dp(6), dp(8), dp(6), dp(8));
-		t.setBackground(glass(22));
+		t.setBackground(tileBg(i, 22));
 
 		t.addView(tileIcon(ctx, i, 13), new LinearLayout.LayoutParams(dp(54), dp(54)));
 
@@ -1868,8 +1949,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		GradientDrawable circ = new GradientDrawable();
 		if ((themeId == 2) || (themeId == 8)) circ.setCornerRadius(dp(8));
 		else circ.setShape(GradientDrawable.OVAL);
-		circ.setColor(bg);
-		if (stroke != 0) circ.setStroke(dp(2), stroke);
+		// Canlı: simge beyaz, zemini kartın kendi renk geçişi
+		icon.setImageDrawable(new LineIcon(CARD_ICONS[i], 0xFFFFFFFF, dp(2)));
+		circ.setColors(new int[]{COLORS[i][0], COLORS[i][1]});
+		circ.setOrientation(GradientDrawable.Orientation.TL_BR);
+		circ.setStroke(dp(1), 0x40FFFFFF);
 		icon.setBackground(circ);
 		return icon;
 	}
@@ -1910,10 +1994,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		t.setGravity(Gravity.CENTER_VERTICAL);
 		t.setPadding(dp(12), dp(6), dp(10), dp(6));
 		if (cockpit()) {
-			t.setBackground(new LayerDrawable(new Drawable[]{glass(radius),
-					new CardPattern(i, dp(radius), CARD, getResources().getDisplayMetrics().density)}));
+			t.setBackground(new LayerDrawable(new Drawable[]{tileBg(i, radius),
+					new CardPattern(i, dp(radius), 0, getResources().getDisplayMetrics().density)}));
 		} else {
-			t.setBackground(glass(radius));
+			t.setBackground(tileBg(i, radius));
 		}
 		t.addView(tileIcon(ctx, i, 9), new LinearLayout.LayoutParams(dp(42), dp(42)));
 		LinearLayout tx = col(ctx);
@@ -1941,25 +2025,16 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 	/** Dikey kart sütunu (kokpit iki yanı). */
 	private View tileColumn(Context ctx, java.util.List<Integer> items, int from, int to) {
-		LinearLayout c = col(ctx);
-		for (int k = from; k < to; k++) {
-			var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-			lp.setMargins(0, (k == from) ? 0 : dp(8), 0, 0);
-			c.addView(rowTile(ctx, items.get(k), true, 10), lp);
-		}
-		for (int k = to - from; k < 5; k++) {
-			var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-			lp.setMargins(0, dp(8), 0, 0);
-			c.addView(new View(ctx), lp);
-		}
-		return c;
+		java.util.List<View> rows = new java.util.ArrayList<>();
+		for (int k = from; k < to; k++) rows.add(rowTile(ctx, items.get(k), true, 10));
+		return scrollRows(ctx, rows, 5, 8);
 	}
 
 	/** Kokpit: iki yanda kartlar, ortada büyük hız göstergesi (TV çalınca yerine görüntü). */
 	private View buildCockpit(Context ctx) {
 		java.util.List<Integer> items = visibleItems(ctx);
-		int half = Math.min(5, (items.size() + 1) / 2);
-		int right = Math.min(items.size(), half + 5);
+		int half = (items.size() + 1) / 2; // fazlası aşağı yukarı kaydırılır
+		int right = items.size();
 		LinearLayout root = row(ctx);
 		root.setPadding(dp(16), dp(12), dp(16), dp(12));
 		root.addView(tileColumn(ctx, items, 0, half), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.27f));
@@ -2235,9 +2310,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		root.addView(top, tl);
 
 		java.util.List<Integer> items = visibleItems(ctx);
-		int n = Math.min(6, items.size());
+		int n = items.size(); // 6'dan fazlası aşağı yukarı kaydırılır
 		int cols = land ? 3 : 2;
-		LinearLayout g = col(ctx);
+		java.util.List<View> bigRows = new java.util.ArrayList<>();
 		for (int r = 0; r < (n + cols - 1) / cols; r++) {
 			LinearLayout rw = row(ctx);
 			for (int c = 0; c < cols; c++) {
@@ -2249,9 +2324,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				int i = items.get(k);
 				LinearLayout t = col(ctx);
 				t.setGravity(Gravity.CENTER);
-				t.setBackground(glass(24));
+				t.setBackground(tileBg(i, 24));
 				ImageView ic = new ImageView(ctx);
-				ic.setImageDrawable(new LineIcon(CARD_ICONS[i], TILE_FG[i], dp(3)));
+				ic.setImageDrawable(new LineIcon(CARD_ICONS[i], 0xFFFFFFFF, dp(3)));
 				t.addView(ic, new LinearLayout.LayoutParams(dp(60), dp(60)));
 				TextView nm = new TextView(ctx);
 				nm.setText(cardName(i));
@@ -2265,9 +2340,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				bindTile(t, i);
 				rw.addView(gap(t), w(1));
 			}
-			g.addView(rw, h(1));
+			bigRows.add(rw);
 		}
-		root.addView(g, h(1));
+		root.addView(scrollRows(ctx, bigRows, Math.min(bigRows.size(), land ? 2 : 3), 0), h(1));
 		return root;
 	}
 
@@ -2294,14 +2369,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			int i = items.get(k);
 			LinearLayout t = col(ctx);
 			t.setPadding(dp(20), dp(20), dp(20), dp(20));
-			t.setBackground(glass(26));
+			t.setBackground(tileBg(i, 26));
 			ImageView ic = new ImageView(ctx);
-			ic.setImageDrawable(new LineIcon(CARD_ICONS[i], TILE_FG[i], dp(3)));
+			ic.setImageDrawable(new LineIcon(CARD_ICONS[i], 0xFFFFFFFF, dp(3)));
 			int ip = dp(16);
 			ic.setPadding(ip, ip, ip, ip);
-			GradientDrawable cg = new GradientDrawable();
+			GradientDrawable cg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+					new int[]{COLORS[i][0], COLORS[i][1]});
 			cg.setCornerRadius(dp(20));
-			cg.setColor((TILE_FG[i] & 0x00FFFFFF) | 0x26000000);
 			ic.setBackground(cg);
 			t.addView(ic, new LinearLayout.LayoutParams(dp(80), dp(80)));
 			t.addView(new View(ctx), h(1));
