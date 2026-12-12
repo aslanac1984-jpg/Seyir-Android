@@ -411,3 +411,74 @@ patch(MILV,
       "\t}\n\n"
       "\tprivate void seyirFixSpan(int w) {\n",
       "seyirGridSync")
+
+# 20) Boncuk gorunum: TV / radyo kanal listeleri, Ayarlar satirlari ve acilan menuler
+#     kabarik, parlak kartlar olsun (ana sayfadaki gibi). Uygulamanin kendi kaynaklari
+#     kutuphanedeki ayni adli cizimlerin yerine gecer.
+def bubble_xml(c0, c1, c2, edge):
+    return f'''<?xml version="1.0" encoding="UTF-8"?>
+<!-- seyirBubble -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="?attr/rippleColor">
+    <item android:id="@android:id/mask">
+        <shape android:shape="rectangle">
+            <solid android:color="?attr/rippleColor" />
+            <corners android:radius="?attr/cornerRadius" />
+        </shape>
+    </item>
+    <item android:id="@android:id/background">
+        <layer-list>
+            <item>
+                <shape>
+                    <gradient android:angle="315" android:startColor="{c0}"
+                        android:centerColor="{c1}" android:endColor="{c2}" />
+                    <corners android:radius="?attr/cornerRadius" />
+                </shape>
+            </item>
+            <item>
+                <shape>
+                    <gradient android:angle="270" android:centerY="0.45"
+                        android:startColor="#73FFFFFF" android:centerColor="#14FFFFFF"
+                        android:endColor="#00FFFFFF" />
+                    <corners android:radius="?attr/cornerRadius" />
+                </shape>
+            </item>
+            <item>
+                <shape>
+                    <gradient android:angle="270" android:centerY="0.6"
+                        android:startColor="#00000000" android:centerColor="#00000000"
+                        android:endColor="#73000000" />
+                    <corners android:radius="?attr/cornerRadius" />
+                </shape>
+            </item>
+            <item>
+                <shape>
+                    <solid android:color="#00000000" />
+                    <stroke android:width="1.5dp" android:color="{edge}" />
+                    <corners android:radius="?attr/cornerRadius" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+</ripple>
+'''
+
+DR = f"{root}/fermata/src/main/res/drawable"
+# Kanal listeleri (TV, radyo, klasorler): mor-mavi
+open(f"{DR}/media_item_bg.xml", "w", encoding="utf-8").write(
+    bubble_xml("#FF4C3A8C", "#FF262A55", "#FF14162A", "#B3A78BFA"))
+# Ayarlar satirlari ve menuler: mavi-turkuaz, altin kenar
+open(f"{DR}/box_secondary.xml", "w", encoding="utf-8").write(
+    bubble_xml("#FF1F4E79", "#FF1B2A48", "#FF12151F", "#B3D9B25E"))
+print("Uygulandi: seyirBubble")
+patch("depends/utils/src/main/java/me/aap/utils/ui/menu/OverlayMenuItemView.java",
+      "setBackgroundResource(R.drawable.focusable_shape_transparent);",
+      "setBackgroundResource(R.drawable.box_secondary); // seyirBubbleMenu\n"
+      "\t\tpost(() -> { // boncuklar birbirine yapismasin\n"
+      "\t\t\tif (getLayoutParams() instanceof android.view.ViewGroup.MarginLayoutParams m) {\n"
+      "\t\t\t\tint g = (int) (4 * getResources().getDisplayMetrics().density);\n"
+      "\t\t\t\tm.setMargins(g, g, g, g);\n"
+      "\t\t\t\tsetLayoutParams(m);\n"
+      "\t\t\t}\n"
+      "\t\t});",
+      "seyirBubbleMenu")
