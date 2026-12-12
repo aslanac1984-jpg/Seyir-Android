@@ -331,7 +331,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		edge.setStroke(dp(1), (COLORS[i][0] & 0x00FFFFFF) | 0x99000000);
 		// Boncuk gibi kabarık: üstte parlak ışık, altta gölge
 		GradientDrawable gloss = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-				new int[]{0x4DFFFFFF, 0x0DFFFFFF, 0x00000000, 0x40000000});
+				new int[]{0x80FFFFFF, 0x26FFFFFF, 0x00000000, 0x14000000, 0x66000000});
 		gloss.setCornerRadius(dp(radiusDp));
 		return new LayerDrawable(new Drawable[]{glass(radiusDp), tint, gloss, edge});
 	}
@@ -343,16 +343,21 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		ball.setGradientType(GradientDrawable.RADIAL_GRADIENT);
 		ball.setGradientCenter(0.35f, 0.3f);
 		ball.setGradientRadius(dp(46));
-		ball.setColors(new int[]{mix(c0, 0xFFFFFFFF, 0.35f), c0, mix(c1, 0xFF000000, 0.25f)});
+		ball.setColors(new int[]{mix(c0, 0xFFFFFFFF, 0.55f), c0, mix(c1, 0xFF000000, 0.45f)});
 		GradientDrawable shine = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-				new int[]{0x99FFFFFF, 0x00FFFFFF});
+				new int[]{0xCCFFFFFF, 0x00FFFFFF});
 		shine.setShape(GradientDrawable.OVAL);
 		GradientDrawable rim = new GradientDrawable();
 		rim.setShape(GradientDrawable.OVAL);
 		rim.setColor(0);
-		rim.setStroke(dp(1), 0x59FFFFFF);
-		LayerDrawable ld = new LayerDrawable(new Drawable[]{ball, shine, rim});
-		ld.setLayerInsetRelative(1, dp(9), dp(3), dp(9), dp(24));
+		rim.setStroke(dp(1), 0x80FFFFFF);
+		// alttan yansıyan ışık: küre daha yuvarlak görünsün
+		GradientDrawable under = new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
+				new int[]{0x40FFFFFF, 0x00FFFFFF});
+		under.setShape(GradientDrawable.OVAL);
+		LayerDrawable ld = new LayerDrawable(new Drawable[]{ball, under, shine, rim});
+		ld.setLayerInsetRelative(1, dp(10), dp(26), dp(10), dp(2));
+		ld.setLayerInsetRelative(2, dp(8), dp(2), dp(8), dp(22));
 		return ld;
 	}
 
@@ -365,7 +370,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				o.setOval(l, t, l + sz, t + sz);
 			}
 		});
-		v.setElevation(dp(6));
+		v.setElevation(dp(10));
+		v.setTranslationZ(dp(2));
 	}
 
 	/**
@@ -4264,11 +4270,22 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	// =====================================================================================
 	// Fermata Ayarlar > "Seyir" bölümü (SettingsFragment buradan ekler)
 	// =====================================================================================
+	static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.Supplier<String>> VERSION_DUMMY =
+			me.aap.utils.pref.PreferenceStore.Pref.s("SEYIR_VERSION_DUMMY", "");
+
 	public static void addSeyirSettings(MainActivityDelegate a, me.aap.utils.pref.PreferenceSet set) {
 		var store = a.getPrefs();
 		var seyir = set.subSet(o -> {
 			o.ctitle = "Seyir";
 			o.csubtitle = "Sürüş, sesli asistan, karşılama, Hey Seyir, Gemini, ana sayfa";
+		});
+
+		set.addStringPref(o -> { // Seyir Auto sürümü (her güncellemede artar)
+			o.store = store;
+			o.pref = VERSION_DUMMY;
+			o.ctitle = "Seyir Auto sürümü";
+			o.csubtitle = "Sürüm " + me.aap.fermata.BuildConfig.VERSION_NAME;
+			o.clickListener = v -> say(a, "Seyir Auto " + me.aap.fermata.BuildConfig.VERSION_NAME);
 		});
 
 		var ai = seyir.subSet(o -> o.ctitle = "Sesli asistan ve Gemini");

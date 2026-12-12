@@ -59,6 +59,15 @@ jobs:
           grep -n "Seyir: otomatik tam ekran yok" "$YF"
           grep -n "Seyir Auto" Fermata/fermata/src/main/res/values/strings.xml | head -3
 
+      - name: Seyir Auto surumu (her derlemede artar: 2.0.1, 2.0.2 ...)
+        run: |
+          N=$(( ${{ github.run_number }} - 113 ))
+          [ $N -lt 1 ] && N=1
+          CODE=$(( 269 + N ))
+          T=Fermata/gradle/libs.versions.toml
+          sed -i "s|^appVersionName = .*|appVersionName = \"2.0.$N\"|; s|^appVersionCode = .*|appVersionCode = \"$CODE\"|" "$T"
+          grep -n "appVersion" "$T"
+
       - name: Fermata duzeltmeleri (guncelleme penceresi yok, canli TV duraklatinca cikmasin)
         run: python3 seyir/.github/seyir/fermata_patches.py Fermata
 
