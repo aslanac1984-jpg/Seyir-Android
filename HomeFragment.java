@@ -237,7 +237,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		miniVideo = null;
 		headerView = null;
 		container.removeAllViews();
-		container.setBackground((themeId == 0) ? homeBackground(prefBg(ctx)) : themeBackground());
+		container.setBackground(((themeId == 0) || homePrefs(ctx).getBoolean("bg_all", false))
+				? homeBackground(prefBg(ctx)) : themeBackground());
 		View body;
 		int lay = THEME_LAYOUT[themeId];
 		if (!land) body = (lay == L_BIG) ? buildBig(ctx, false) : buildPortrait(ctx);
@@ -5301,12 +5302,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			colorPicker(ctx, d, body, "ARKA PLAN RENGİ", "bg_tint");
 			levelPicker(ctx, d, body);
 
-			// Arka plan seçimi (yalnız Karbon temasında)
-			body.addView(section(ctx, d, "ARKA PLAN (Karbon teması)"));
+			// Arka plan seçimi: her temada geçerli. "Tema" = seçili temanın kendi zemini
+			// (renk / canlılık ayarları buna uygulanır). Karbon temasının kendi zemini zaten bu seçim.
+			body.addView(section(ctx, d, "ARKA PLAN"));
 			LinearLayout bgRow = new LinearLayout(ctx);
 			bgRow.setOrientation(LinearLayout.HORIZONTAL);
-			int cur = prefBg(ctx);
-			for (int b = 0; b < BG_NAMES.length; b++) {
+			boolean karbon = prefTheme(ctx) == 0;
+			int cur = (!karbon && !homePrefs(ctx).getBoolean("bg_all", false)) ? -1 : prefBg(ctx);
+			for (int b = karbon ? 0 : -1; b < BG_NAMES.length; b++) {
 				final int bi = b;
 				LinearLayout sw = new LinearLayout(ctx);
 				sw.setOrientation(LinearLayout.VERTICAL);
@@ -5314,23 +5317,26 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				sw.setPadding((int) (8 * d), (int) (8 * d), (int) (8 * d), (int) (8 * d));
 				sw.setBackground(rowBg(d, b == cur));
 				View swatch = new View(ctx);
-				GradientDrawable sg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, BG_COLORS[b]);
+				int[] sc = (b < 0) ? new int[]{THEME_COLORS[prefTheme(ctx)][0], mix(THEME_COLORS[prefTheme(ctx)][0],
+						THEME_COLORS[prefTheme(ctx)][3], 0.45f), 0xFF3730A3} : BG_COLORS[b];
+				GradientDrawable sg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, sc);
 				sg.setCornerRadius(12 * d);
 				swatch.setBackground(sg);
 				sw.addView(swatch, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (56 * d)));
 				TextView n = new TextView(ctx);
-				n.setText(BG_NAMES[b]);
+				n.setText((b < 0) ? "Tema" : BG_NAMES[b]);
 				n.setTextSize(13);
 				n.setGravity(Gravity.CENTER);
 				n.setTextColor(b == cur ? GOLD : 0xFFFFFFFF);
 				n.setPadding(0, (int) (6 * d), 0, 0);
 				sw.addView(n);
 				sw.setOnClickListener(v -> {
-					homePrefs(ctx).edit().putInt("bg", bi).apply();
+					if (bi < 0) homePrefs(ctx).edit().putBoolean("bg_all", false).apply();
+					else homePrefs(ctx).edit().putInt("bg", bi).putBoolean("bg_all", true).apply();
 					fillBody(ctx, d, body);
 				});
 				var lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-				lp.setMargins(b == 0 ? 0 : (int) (6 * d), 0, b == BG_NAMES.length - 1 ? 0 : (int) (6 * d), 0);
+				lp.setMargins(b == (karbon ? 0 : -1) ? 0 : (int) (6 * d), 0, b == BG_NAMES.length - 1 ? 0 : (int) (6 * d), 0);
 				bgRow.addView(sw, lp);
 			}
 			body.addView(bgRow);
