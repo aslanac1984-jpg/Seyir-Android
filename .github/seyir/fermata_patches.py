@@ -374,3 +374,19 @@ patch("fermata/src/main/AndroidManifest.xml",
       "            android:permission=\"android.permission.INTERACT_ACROSS_USERS_FULL\" />\n"
       "    </application>",
       "seyirShizukuProvider")
+
+# 18) Tus atamalari: tus adlari Turkce (MEDIA_PLAY -> Oynat tuşu ...) ve kalan eylem adlari
+patch("fermata/src/main/java/me/aap/fermata/ui/fragment/SettingsFragment.java",
+      "sub2 = sub1.subSet(o -> o.ctitle = k.name());",
+      "sub2 = sub1.subSet(o -> o.ctitle = HomeFragment.seyirKeyName(k.name())); // seyirKeyNames",
+      "seyirKeyNames")
+for name, old, new in (("action_prev", "Öncekini oynat", "Önceki"), ("action_next", "Sonrakini çal", "Sonraki"),
+                       ("action_play_pause", "Oynat durdur", "Oynat / Duraklat"), ("action_rw", "Geri sarma", "Geri sar"),
+                       ("action_vol_mute_unmute", "Sesi Kapat/Sesi Aç", "Sesi kapat / aç"),
+                       ("action_activate_voice_ctrl", "Ses kontrolünü etkinleştir", "Sesli asistan"),
+                       ("action_exit", "çıkış", "Çıkış")):
+    patch(TRS, f'name="{name}">{old}<', f'name="{name}">{new}<', f'name="{name}">{new}<')
+patch(TRS, "</resources>",
+      '    <string name="action_prev_folder">Önceki klasör</string> <!-- seyirTrFolder -->\n'
+      '    <string name="action_next_folder">Sonraki klasör</string>\n</resources>',
+      "seyirTrFolder")

@@ -6013,6 +6013,29 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 	}
 
+	/** Tuş atamaları listesinde tuşların Türkçe adı. */
+	public static String seyirKeyName(String k) {
+		switch (k) {
+			case "MEDIA_STOP": return "Durdur tuşu";
+			case "MEDIA_PLAY": return "Oynat tuşu";
+			case "MEDIA_PAUSE": return "Duraklat tuşu";
+			case "MEDIA_PLAY_PAUSE": return "Oynat / Duraklat tuşu";
+			case "MEDIA_PREVIOUS": return "Önceki tuşu";
+			case "MEDIA_NEXT": return "Sonraki tuşu";
+			case "MEDIA_REWIND": return "Geri sar tuşu";
+			case "MEDIA_FAST_FORWARD": return "İleri sar tuşu";
+			case "VOLUME_UP": return "Ses açma tuşu";
+			case "VOLUME_DOWN": return "Ses kısma tuşu";
+			case "HEADSETHOOK": return "Kulaklık / direksiyon tuşu";
+			case "SEARCH": return "Arama tuşu";
+			case "BACK": return "Geri tuşu";
+			case "ESCAPE": return "Esc tuşu";
+			case "DEL": return "Sil tuşu";
+			case "MENU": return "Menü tuşu";
+			default: return (k.length() == 1) ? "Klavye " + k + " tuşu" : k.replace('_', ' ');
+		}
+	}
+
 	// ---------------- Shizuku: telefon uygulamaları için kalıcı izin ----------------
 
 	/** Shizuku çalışıyor ve Seyir'e izin verilmiş mi. */
