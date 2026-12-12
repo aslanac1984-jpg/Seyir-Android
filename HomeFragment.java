@@ -297,19 +297,28 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	/** Temanın zemini: düz renk yerine vurgu rengine ve mora kayan canlı geçiş. */
 	private Drawable themeBackground() {
 		int bg = THEME_COLORS[themeId][0];
-		// Canlı zemin: vurgu renginden laciverte, oradan pembe-mora geçiş + iki renkli ışık parlaması
+		SharedPreferences hp = homePrefs(requireContext());
+		int tint = hp.getInt("bg_tint", 0);
+		int acc = (tint != 0) ? tint : AMBER;
+		// Canlılık: 0 Canlı, 1 Orta, 2 Sade, 3 Koyu (göz yormasın diye kullanıcı seçer)
+		float f = new float[]{1f, 0.6f, 0.3f, 0f}[Math.max(0, Math.min(3, hp.getInt("bg_level", 0)))];
+		int c2 = (tint != 0) ? mix(tint, 0xFF1E1B4B, 0.5f) : 0xFF3730A3;
+		int c3 = (tint != 0) ? mix(tint, 0xFF000000, 0.35f) : 0xFFDB2777;
+		// Zemin: vurgu renginden laciverte, oradan pembe-mora geçiş + iki renkli ışık parlaması
 		GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-				new int[]{mix(bg, AMBER, 0.55f), mix(bg, 0xFF3730A3, 0.75f), mix(bg, 0xFFDB2777, 0.6f)});
+				new int[]{mix(bg, acc, 0.55f * f), mix(bg, c2, 0.75f * f), mix(bg, c3, 0.6f * f)});
+		if (f == 0f) return g;
+		int ga = (int) (0x66 * f) << 24;
 		GradientDrawable glow1 = new GradientDrawable();
 		glow1.setGradientType(GradientDrawable.RADIAL_GRADIENT);
 		glow1.setGradientRadius(dp(420));
 		glow1.setGradientCenter(0.15f, 0.2f);
-		glow1.setColors(new int[]{0x6622D3EE, 0x0022D3EE});
+		glow1.setColors(new int[]{ga | ((tint != 0) ? (mix(tint, 0xFFFFFFFF, 0.3f) & 0xFFFFFF) : 0x22D3EE), 0});
 		GradientDrawable glow2 = new GradientDrawable();
 		glow2.setGradientType(GradientDrawable.RADIAL_GRADIENT);
 		glow2.setGradientRadius(dp(460));
 		glow2.setGradientCenter(0.85f, 0.85f);
-		glow2.setColors(new int[]{0x66F59E0B, 0x00F59E0B});
+		glow2.setColors(new int[]{ga | ((tint != 0) ? (tint & 0xFFFFFF) : 0xF59E0B), 0});
 		return new LayerDrawable(new Drawable[]{g, glow1, glow2});
 	}
 
@@ -4980,6 +4989,39 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			body.addView(hs);
 		}
 
+		/** Arka planın canlılığı: göz yormasın diye Canlı / Orta / Sade / Koyu. */
+		private static void levelPicker(Context ctx, float d, LinearLayout body) {
+			body.addView(section(ctx, d, "ARKA PLAN CANLILIĞI"));
+			String[] names = {"Canlı", "Orta", "Sade", "Koyu"};
+			int cur = homePrefs(ctx).getInt("bg_level", 0);
+			LinearLayout r = new LinearLayout(ctx);
+			r.setOrientation(LinearLayout.HORIZONTAL);
+			for (int k = 0; k < names.length; k++) {
+				final int lv = k;
+				TextView b = new TextView(ctx);
+				b.setText(names[k]);
+				b.setTextSize(15);
+				b.setGravity(Gravity.CENTER);
+				boolean on = (k == cur);
+				b.setTextColor(on ? 0xFF111111 : 0xFFE6E6E8);
+				GradientDrawable g = new GradientDrawable();
+				g.setCornerRadius(22 * d);
+				g.setColor(on ? THEME_COLORS[prefTheme(ctx)][3] : 0xFF1F2024);
+				g.setStroke((int) d, 0xFF3A3B40);
+				b.setBackground(g);
+				b.setContentDescription("Arka plan canlılığı: " + names[k]);
+				b.setOnClickListener(v -> {
+					homePrefs(ctx).edit().putInt("bg_level", lv).apply();
+					applyTheme(ctx);
+					fillBody(ctx, d, body);
+				});
+				var lp = new LinearLayout.LayoutParams(0, (int) (44 * d), 1f);
+				lp.setMargins(0, (int) (6 * d), (k == names.length - 1) ? 0 : (int) (6 * d), 0);
+				r.addView(b, lp);
+			}
+			body.addView(r);
+		}
+
 		private static TextView section(Context ctx, float d, String t) {
 			TextView s = new TextView(ctx);
 			s.setText(t);
@@ -5065,6 +5107,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			// Kenarlık ve oynatıcı rengi
 			colorPicker(ctx, d, body, "KART KENARLIĞI RENGİ", "border_color");
 			colorPicker(ctx, d, body, "OYNATICI RENGİ", "player_color");
+			colorPicker(ctx, d, body, "ARKA PLAN RENGİ", "bg_tint");
+			levelPicker(ctx, d, body);
 
 			// Arka plan seçimi (yalnız Karbon temasında)
 			body.addView(section(ctx, d, "ARKA PLAN (Karbon teması)"));
