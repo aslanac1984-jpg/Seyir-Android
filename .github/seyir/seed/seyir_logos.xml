@@ -1,0 +1,711 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <long name="spacetoonturkey#t" value="1796610966633" />
+    <string name="dinamofmcaffe">https://www.dinamo.fm/favicons/dinamo-caffe-favicon.jpg</string>
+    <string name="powerpop">https://www.powerapp.com.tr/i/favicov2/apple-icon-120x120.png?v=817</string>
+    <long name="gimsaradyo#t" value="1796611000605" />
+    <string name="dost">https://dosttv.com/wp-content/uploads/2022/02/dost_logo.png</string>
+    <string name="erzincanfm"></string>
+    <long name="radyoa#t" value="1796982885206" />
+    <long name="halkinsesiradyo#t" value="1796934981716" />
+    <string name="barisfm1032">https://www.barisfm.com/uploads/logo/ustdeneme.png</string>
+    <string name="powergoldtr"></string>
+    <string name="enradio">https://enradio.tr/wp-content/uploads/2026/07/enradio-favicon.png</string>
+    <string name="radyoenergy"></string>
+    <long name="brtk#t" value="1796611151537" />
+    <string name="dostradyo"></string>
+    <string name="houselandturkey"></string>
+    <string name="powerturkrbhiphop">https://www.powerapp.com.tr/i/favicov2/apple-icon-120x120.png?v=843</string>
+    <long name="radyoalevicanlar#t" value="1796982886377" />
+    <long name="radyofenomendans#t" value="1796982897714" />
+    <long name="acsradyo#t" value="1796611110298" />
+    <long name="azadifm#t" value="1796611119281" />
+    <string name="showtv">https://i.imgur.com/1l7SCCu.png</string>
+    <string name="ekerradyo">https://ui-avatars.com/api/?name=Eker+Radyo&amp;background=1d4f91&amp;color=fff&amp;size=128&amp;format=png&amp;rounded=true&amp;bold=true</string>
+    <string name="hayatmix">https://ui-avatars.com/api/?name=HAYATMiX&amp;background=1d4f91&amp;color=fff&amp;size=128&amp;format=png&amp;rounded=true&amp;bold=true</string>
+    <string name="espiyefm">https://www.espiyeninsesi.com.tr/uploads/logo/radyo_logosu2.png</string>
+    <long name="powerturkdansturkiye#t" value="1796982862585" />
+    <long name="radyoesenler#t" value="1796982896532" />
+    <string name="radyoegehavalari"></string>
+    <long name="radyo71#t" value="1796982883832" />
+    <string name="radyodevrek">https://radyodevrek.com.tr/uploads/logom/xlogo_1.png</string>
+    <long name="devafmoyunhavasi#t" value="1796611158632" />
+    <string name="bogazfm"></string>
+    <long name="dinamofmlegacy#t" value="1796934966306" />
+    <string name="bizimfmsile">https://www.bizimfmsile.com/u/i/logo3.png</string>
+    <long name="kupefm#t" value="1796902531805" />
+    <string name="radyodenge">https://ui-avatars.com/api/?name=Radyo+Denge&amp;background=1d4f91&amp;color=fff&amp;size=128&amp;format=png&amp;rounded=true&amp;bold=true</string>
+    <long name="httpsturkmedyaliveercdnnettv24tv24m3u8#t" value="1796934983904" />
+    <string name="besthit">https://coolfm.hu/radio/wp-content/uploads/2021/01/best-hits-ever.jpg</string>
+    <string name="radyo68"></string>
+    <string name="1temporadyohatay">https://hatayradyosu.com/resgenel/radyo/tempo.jpg</string>
+    <string name="ktu">https://www.ktu.edu.tr/image/tr_bg.png</string>
+    <long name="cagrifmdiyarbakir#t" value="1796611152152" />
+    <string name="adanafm"></string>
+    <long name="afraradyo#t" value="1796611111569" />
+    <string name="cagrifmdiyarbakir"></string>
+    <string name="bestslow"></string>
+    <long name="askfm#t" value="1796611118678" />
+    <string name="radyofenomendans"></string>
+    <string name="radyo2000">https://ui-avatars.com/api/?name=Radyo+2000&amp;background=1d4f91&amp;color=fff&amp;size=128&amp;format=png&amp;rounded=true&amp;bold=true</string>
+    <long name="radyo08#t" value="1796982866572" />
+    <string name="radyobir"></string>
+    <string name="fenomenpop256"></string>
+    <long name="bogazliyanfm#t" value="1796611151252" />
+    <string name="radyo37">http://www.radyo37.com.tr/wp-content/uploads/2024/10/logooo.png</string>
+    <long name="tlc#t" value="1797058733627" />
+    <string name="kentfmkirsehir">https://ui-avatars.com/api/?name=Kent+fm+Kirsehir&amp;background=1d4f91&amp;color=fff&amp;size=128&amp;format=png&amp;rounded=true&amp;bold=true</string>
+    <string name="radyo35">https://www.radyo35.com/img/logo.png</string>
+    <string name="radioglamorize">https://radioglamorize.com/wp-content/uploads/2020/05/cropped-sdiavatar2-180x180.png</string>
+    <string name="cartoonnetwork">https://upload.wikimedia.org/wikipedia/commons/thumb/8/80/Cartoon_Network_2010_logo.svg/960px-Cartoon_Network_2010_logo.svg.png</string>
+    <long name="a2#t" value="1797058732935" />
+    <string name="asporradyo">https://ui-avatars.com/api/?name=A+Spor+Radyo&amp;background=1d4f91&amp;color=fff&amp;size=128&amp;format=png&amp;rounded=true&amp;bold=true</string>
+    <long name="bogazfm#t" value="1796611151440" />
+    <string name="igdirfm">https://www.radyodinle.one/img/205x205/igdir-fm.jpg</string>
+    <long name="ahaber#t" value="1796611108693" />
+    <long name="dengegundeme#t" value="1796611158302" />
+    <string name="90larturkey">https://onlineradio.com.tr/images/50_radio.png</string>
+    <long name="adanafm#t" value="1796611111249" />
+    <long name="axarojava#t" value="1796611119008" />
+    <string name="fenomenturk"></string>
+    <long name="powerlove#t" value="1796982861418" />
+    <string name="radioline">https://radioline.fm/wp-content/uploads/2020/05/radioline_logo.png</string>
+    <long name="radyo7ankara#t" value="1796982882085" />
+    <long name="davetradyo#t" value="1796611157187" />
+    <string name="erkamradyo">https://play-lh.googleusercontent.com/Hf0NtOQoXmIPWe2Hz8C5nptvA6Hx4QOvPmuE1bOkDhjcV6bJgRZBWAXS3Cjtf64QvD0</string>
+    <long name="kentfm#t" value="1796875151763" />
+    <long name="findacutie3#t" value="1796934976925" />
+    <string name="erkamradyo2ndstream">https://play-lh.googleusercontent.com/Hf0NtOQoXmIPWe2Hz8C5nptvA6Hx4QOvPmuE1bOkDhjcV6bJgRZBWAXS3Cjtf64QvD0</string>
+    <long name="radyofenomen2010lar#t" value="1796982897697" />
+    <long name="jazzland#t" value="1796934984876" />
+    <string name="gozdefm">https://ui-avatars.com/api/?name=G%C3%B6zde+FM&amp;background=1d4f91&amp;color=fff&amp;size=128&amp;format=png&amp;rounded=true&amp;bold=true</string>
+    <string name="radyodurak">https://radyodurak.net/wp-content/uploads/2025/06/002-Yatay-RADYO-DURAK-92-0.png</string>
+    <string name="radyodoksanlar"></string>
+    <string name="radyo44"></string>
+    <long name="fenomen256#t" value="1796934974256" />
+    <string name="ertelazig"></string>
+    <string name="fenomenakustik"></string>
+    <string name="fenomendans256"></string>
+    <long name="radyo2000erzincan#t" value="1796982867712" />
+    <long name="canliradyotrcanliradyomacdinle#t" value="1796611152413" />
+    <long name="dijitalslow#t" value="1796611160292" />
+    <string name="4radiovoyage">https://www.radyovoyage.com/media/rdwlpzdt/voyage_dunya-poz.png</string>
+    <long name="90larturkcepop#t" value="1796611107724" />
+    <long name="dinamofmsmog#t" value="1796934966715" />
+    <long name="ihyafm#t" value="1796934984066" />
+    <string name="radyoeksen"></string>
+    <long name="arazaman#t" value="1796611118661" />
+    <string name="damarturkfm">https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSAlkZWbK47GUO6iQFP2yohP0z_5X3WpdjdMQ&amp;amp;s</string>
+    <long name="gevassesiradyosu#t" value="1796934979254" />
+    <long name="1temporadyohatay#t" value="1796611108780" />
+    <long name="ertelazig#t" value="1796934972611" />
+    <long name="efsane4luturkey#t" value="1796934970328" />
+    <long name="imbatfm#t" value="1796934984227" />
+    <string name="klasikhome"></string>
+    <string name="radyofresh">https://ui-avatars.com/api/?name=Radyo+Fresh&amp;background=1d4f91&amp;color=fff&amp;size=128&amp;format=png&amp;rounded=true&amp;bold=true</string>
+    <string name="dadaradyo"></string>
+    <long name="aspor#t" value="1796610999963" />
+    <string name="datelineip"></string>
+    <string name="radyo13">https://www.radyo13.com.tr/wp-content/uploads/2022/10/WhatsApp_Image_2022-10-11_at_15.27.31-removebg-preview.png</string>
+    <string name="askfm">https://www.radyoreklamankara.com/wp-content/uploads/2016/05/aşk-fm-300x300.png</string>
+    <long name="datelineip#t" value="1796611157090" />
+    <string name="bestefm">https://bestefm.com/assets/favicon.ico</string>
+    <string name="pazarcik"></string>
+    <string name="powerturk">https://i.imgur.com/9OPoXQG.png</string>
+    <long name="enradyo#t" value="1796934971302" />
+    <string name="radyoavare"></string>
+    <string name="radyo16"></string>
+    <long name="genckralfm#t" value="1796934978544" />
+    <long name="erzincancemradyo#t" value="1796934972792" />
+    <string name="httpsturkmedyaliveercdnnettv24tv24m3u8"></string>
+    <long name="radyodenge#t" value="1796982893024" />
+    <string name="radyo23"></string>
+    <long name="radyocagdas#t" value="1796982889800" />
+    <string name="bestfm">https://www.bestfm.com.tr/wp-content/uploads/2024/12/LOGOWHITE-2-1.png</string>
+    <string name="radyo24"></string>
+    <long name="kralturkfm#t" value="1796902525974" />
+    <string name="erzincancemradyo"></string>
+    <string name="engellilerradyo"></string>
+    <string name="jazzland">https://ui-avatars.com/api/?name=Jazzland&amp;background=1d4f91&amp;color=fff&amp;size=128&amp;format=png&amp;rounded=true&amp;bold=true</string>
+    <string name="dancelandanthems">https://like.radio/favicon.ico</string>
+    <long name="avrasyaturkradyo#t" value="1796611119347" />
+    <string name="danceland">https://like.radio/favicon.ico</string>
+    <long name="dogan21#t" value="1796934968219" />
+    <string name="kanal7">https://i.imgur.com/0gq9xOm.png</string>
+    <string name="radyo13fm96">https://www.radyo13.com.tr/wp-content/uploads/2022/10/WhatsApp_Image_2022-10-11_at_15.27.31-removebg-preview.png</string>
+    <string name="bestrap"></string>
+    <long name="arabeskfm#t" value="1796611117613" />
+    <long name="egehavalariturkey#t" value="1796934970789" />
+    <string name="hatayasyaradyo">https://ui-avatars.com/api/?name=Hatay+Asya+Radyo&amp;background=1d4f91&amp;color=fff&amp;size=128&amp;format=png&amp;rounded=true&amp;bold=true</string>
+    <string name="radyocagdas">https://ui-avatars.com/api/?name=Radyo+%C3%87a%C4%9Fda%C5%9F&amp;background=1d4f91&amp;color=fff&amp;size=128&amp;format=png&amp;rounded=true&amp;bold=true</string>
+    <long name="dedeminradyosu#t" value="1796611157796" />
+    <long name="karadutfm#t" value="1796875151328" />
+    <string name="24radyo"></string>
+    <long name="bestkina#t" value="1796611147500" />
+    <string name="radyobanko"></string>
+    <long name="cartoonnetwork#t" value="1796610966643" />
+    <long name="canradyo#t" value="1796611152580" />
+    <string name="bursafm"></string>
+    <string name="dinamofmdeep">https://www.dinamo.fm/favicons/dinamo-deep-favicon.jpg</string>
+    <long name="durakturkradyotv#t" value="1796934969804" />
+    <string name="radyoesenler"></string>
+    <string name="efsane4luturkey"></string>
+    <string name="radyodrk"></string>
+    <long name="teve2#t" value="1797058733640" />
+    <string name="kupefm"></string>
+    <long name="kralpopalternatif2#t" value="1796902525723" />
+    <string name="powerturkdansturkiye"></string>
+    <long name="radyo70#t" value="1796982883395" />
+    <string name="fenomenclubbin256"></string>
+    <string name="kanald">https://i.imgur.com/9o1atM6.png</string>
+    <long name="bloomberghtradyo#t" value="1796611150977" />
+    <long name="radyoahenk#t" value="1796982885341" />
+    <long name="radyodurak#t" value="1796982894859" />
+    <string name="tlc"></string>
+    <string name="radyoduet"></string>
+    <long name="showtv#t" value="1796611010206" />
+    <string name="radyo7nostalji">https://cdn.kanal7.com/radyo7/newsite/big/2022/49/3a2c2bbdc46a926181522e058e48481a3ad7f480.png</string>
+    <long name="kalpfm#t" value="1796875118790" />
+    <long name="dwgradio#t" value="1796934969782" />
+    <string name="radyodelal"></string>
+    <string name="powerearth"></string>
+    <long name="bestrap#t" value="1796611148029" />
+    <long name="devrekfm#t" value="1796611158728" />
+    <string name="radyo08"></string>
+    <long name="kalbedokunansarkilar#t" value="1796875118825" />
+    <string name="liderfm875aleminlideri">https://liderfm.net/public/images/1.png</string>
+    <long name="damarturkfm#t" value="1796611154769" />
+    <long name="parkfm#t" value="1796982859675" />
+    <long name="bizimradyo#t" value="1796611150833" />
+    <string name="palnostalji">https://ik.imagekit.io/eywz9hvpg/pal/media/site_settings/favicon.ico</string>
+    <string name="ereglifm">https://ereglifm.com.tr/assets/imgs/logo.svg</string>
+    <long name="homeklasikturkey#t" value="1796934983431" />
+    <string name="spacetoonturkey">https://upload.wikimedia.org/wikipedia/tr/2/2b/Spacetoon_logo.png</string>
+    <long name="powerturkrbhiphop#t" value="1796982863377" />
+    <string name="trt2">https://i.imgur.com/iOCQdyD.png</string>
+    <string name="trt1">https://upload.wikimedia.org/wikipedia/commons/thumb/8/85/TRT_1_logo_%282021-%29.svg/960px-TRT_1_logo_%282021-%29.svg.png</string>
+    <string name="farkradyo"></string>
+    <string name="harbidamarfm">https://resmim.net/cdn/2026/12/08/HsgGnh.png</string>
+    <long name="radyo75#t" value="1796982884110" />
+    <string name="arabeskradyoturkiyeninenkoyuarabeskradyosu"></string>
+    <string name="kralfm">https://www.kralmuzik.com.tr/app/themes/kral/assets/images/kralmuzik_logo.png?v=2</string>
+    <long name="radyo7kuranarapcaturkcemeal#t" value="1796982882534" />
+    <string name="radyo7turku"></string>
+    <long name="radyodoksanlar#t" value="1796982893964" />
+    <string name="powerdeep">https://cdn.powergroup.com.tr/image/300x300/powerapp/channels/v3/logo_637.png</string>
+    <long name="arabeskturkiye#t" value="1796611117974" />
+    <long name="fg938mp3128k#t" value="1796934976860" />
+    <long name="classiclandturkey#t" value="1796611154209" />
+    <long name="dadaradyo#t" value="1796611154730" />
+    <string name="fenomenkarisik"></string>
+    <string name="gevassesiradyosu"></string>
+    <string name="hedefradyo">https://ik.imagekit.io/eywz9hvpg/pal/media/media/18/files/media_hedef-radyo-default-image_15042026044308_69df95eccf956.jpg</string>
+    <long name="hayatmixslow#t" value="1796934982559" />
+    <long name="radyoart#t" value="1796982886902" />
+    <long name="dost#t" value="1796934968231" />
+    <string name="hayalfm"></string>
+    <string name="radyoekin">https://www.radyoekin.net/favicon.ico</string>
+    <string name="radyoakdeniz">https://www.radyoakdeniz.com/wp-content/uploads/2024/03/cropped-radyoakdeniz-180x180.png</string>
+    <string name="radyobasaksehir"></string>
+    <long name="asporradyo#t" value="1796611109554" />
+    <string name="kentfm">https://static.wixstatic.com/media/9477e9_5d00a2e59e4d4bada251627401f75c91~mv2.png/v1/fill/w_150,h_114,al_c,q_85,usm_0.66_1.00_0.01/KENT_FM_LOGO.webp</string>
+    <string name="bizimillerradyo">https://www.canliradyolardinle.com/img/205x205/bizim-iller-radyo.jpg</string>
+    <string name="powerturktaptaze">https://i.imgur.com/a5nW3HU.png</string>
+    <string name="beyaztv">https://i.imgur.com/uykIdML.png</string>
+    <string name="cgtnturkradyo">https://cgtnturkcom.teimg.com/cgtnturk-com/uploads/2024/07/cgtn-turk-favicon-altin-1.png</string>
+    <long name="erkamradyo2ndstream#t" value="1796934972357" />
+    <long name="kiyiturkce#t" value="1796875151143" />
+    <long name="heyradyo#t" value="1796934983064" />
+    <string name="biberfm">https://ui-avatars.com/api/?name=Biber+FM&amp;background=1d4f91&amp;color=fff&amp;size=128&amp;format=png&amp;rounded=true&amp;bold=true</string>
+    <string name="babaradyo">https://www.babaradyo.com/wp-content/uploads/2025/01/cropped-baba-radyo-23-180x180.png</string>
+    <string name="evrenselfm">https://ui-avatars.com/api/?name=Evrensel+FM&amp;background=1d4f91&amp;color=fff&amp;size=128&amp;format=png&amp;rounded=true&amp;bold=true</string>
+    <long name="radyod#t" value="1796982890651" />
+    <string name="bayramfmturkey"></string>
+    <long name="bilwebradyo#t" value="1796611149306" />
+    <long name="kentfmkirsehir#t" value="1796875151958" />
+    <long name="gencradyo#t" value="1796934978755" />
+    <long name="dijitalradyo#t" value="1796611160129" />
+    <string name="hosmix">https://www.hosmix.com/wp-content/uploads/2025/12/logoh200-200.png</string>
+    <long name="powerturk#t" value="1796982862585" />
+    <string name="arabeskinmerkezifm">https://ui-avatars.com/api/?name=Arabeskin+Merkezi+FM&amp;background=1d4f91&amp;color=fff&amp;size=128&amp;format=png&amp;rounded=true&amp;bold=true</string>
+    <long name="fenomenkarisik#t" value="1796934975579" />
+    <string name="canradyo"></string>
+    <long name="radyofresh#t" value="1796982898681" />
+    <long name="bilecikfmturkey#t" value="1796611149977" />
+    <long name="palnostalji#t" value="1796982859957" />
+    <string name="ezgiradyo"></string>
+    <string name="adafm985">https://www.adafm.com.tr/favicon.png</string>
+    <long name="radioavaturkiye#t" value="1796982863855" />
+    <long name="hemdemradyo#t" value="1796934982921" />
+    <string name="radiolight">https://radiolighthouse.org/wp-content/uploads/2018/12/CRL_blue.jpg</string>
+    <long name="radyoakdeniz#t" value="1796982885612" />
+    <long name="fenomenpop#t" value="1796934976113" />
+    <string name="8istanbulunsesi">https://www.istanbulunsesi.com.tr/images/favicon.ico</string>
+    <string name="incitekfm"></string>
+    <string name="aspor">https://i.imgur.com/ZhkZzLf.png</string>
+    <long name="radiohayal#t" value="1796982863990" />
+    <string name="dreamturk">https://i.imgur.com/vJ8VaZi.png</string>
+    <string name="afraradyo">https://dl.dropboxusercontent.com/scl/fi/nlyieny7k39k6wtp1uh8e/afraradyo.png?rlkey=7em43zu5qe3lj8zrc52sr64ae&amp;st=q7hyjkw2</string>
+    <long name="dogan22#t" value="1796934968231" />
+    <long name="besthit#t" value="1796611147457" />
+    <long name="bigafm#t" value="1796611149376" />
+    <string name="fg938mp3128k">https://i1.sndcdn.com/avatars-6lAdUGxB5DjlvwWt-6IBY7g-t200x200.jpg</string>
+    <string name="powerturkakustik">https://i.imgur.com/driabBO.png</string>
+    <string name="dreamturkradyo">https://ui-avatars.com/api/?name=Dream+T%C3%BCrk+Radyo&amp;background=1d4f91&amp;color=fff&amp;size=128&amp;format=png&amp;rounded=true&amp;bold=true</string>
+    <string name="arabeskturkiye">https://ui-avatars.com/api/?name=Arabesk+T%C3%BCrkiye&amp;background=1d4f91&amp;color=fff&amp;size=128&amp;format=png&amp;rounded=true&amp;bold=true</string>
+    <long name="houselandturkey#t" value="1796934983826" />
+    <string name="arabeskvadisi">https://ui-avatars.com/api/?name=Arabesk+Vadisi&amp;background=1d4f91&amp;color=fff&amp;size=128&amp;format=png&amp;rounded=true&amp;bold=true</string>
+    <long name="hatayasyaradyo#t" value="1796934982062" />
+    <long name="arabeskland#t" value="1796611118421" />
+    <long name="radyodedebilisimtestyayini#t" value="1796982891012" />
+    <string name="avrasyaturkradyo"></string>
+    <long name="karadenizakustik#t" value="1796875118516" />
+    <long name="garajradyo#t" value="1796934977940" />
+    <string name="radioavaturkiye"></string>
+    <string name="egehavalariturkey"></string>
+    <long name="radioteduenergize#t" value="1796982865732" />
+    <string name="radyo45likyeni"></string>
+    <long name="bestefmmix#t" value="1796611148712" />
+    <long name="hayatmix#t" value="1796934982674" />
+    <long name="efsanehome#t" value="1796934970648" />
+    <long name="dostradyo#t" value="1796934968839" />
+    <string name="genckralfm"></string>
+    <string name="radyoarmoni"></string>
+    <long name="nowtv#t" value="1796611010214" />
+    <string name="efsanehome"></string>
+    <long name="powerdeep#t" value="1796982860938" />
+    <string name="karadutfm">https://www.karadutfm.com/resimler/sistem/20571KARADUT%20FM%20LOGO.png</string>
+    <string name="firatfm"></string>
+    <string name="fakirfm">https://www.fakirfm.com/favicon.ico</string>
+    <long name="fullfm#t" value="1796934978054" />
+    <string name="nowtv">https://i.imgur.com/5EYjWK7.png</string>
+    <long name="hayalfm#t" value="1796934982418" />
+    <string name="radyoestu"></string>
+    <long name="radyobir#t" value="1796982888648" />
+    <string name="radyofenomen2010lar"></string>
+    <string name="kralpopalternatif2"></string>
+    <string name="radyo7kuranarapcaturkcemeal">https://cdn.kanal7.com/radyo7/newsite/big/2022/15/c5d82f7c43d89fd9674405e7fb9e669739c7193d.jpg</string>
+    <string name="deryafm"></string>
+    <string name="radyofitrat"></string>
+    <long name="alanyafm#t" value="1796611116622" />
+    <long name="powerturkakustik#t" value="1796982862586" />
+    <long name="4hataytempofm#t" value="1796611000927" />
+    <long name="emekradyo#t" value="1796934971468" />
+    <long name="radyobora#t" value="1796982889511" />
+    <long name="liderfm875aleminlideri#t" value="1796611000487" />
+    <string name="hayatmixslow"></string>
+    <long name="powerxlturkey#t" value="1796982863101" />
+    <long name="radyoduet#t" value="1796982894578" />
+    <string name="findacutie3">https://stream.zeno.fm/lyl2uv7fcvovv</string>
+    <long name="radyo7arabesk#t" value="1796982882254" />
+    <string name="halkinsesiradyo">https://halkinsesiradyo.org/wp-content/uploads/2024/12/WhatsApp-Image-2023-06-02-at-18.26.17.webp</string>
+    <string name="dinamofmsleep">https://www.dinamo.fm/favicons/dinamo-sleep-favicon.jpg</string>
+    <string name="alemfm">https://www.alemfm.com/assets/img/alemfm-apple-touch-icon.png</string>
+    <long name="damlachatfmdamlachatradyo#t" value="1796611156025" />
+    <string name="teve2"></string>
+    <long name="arabeskinmerkezifm#t" value="1796611118261" />
+    <long name="radyoblack#t" value="1796982889218" />
+    <long name="incitekfm#t" value="1796934984585" />
+    <string name="damlachatfmdamlachatradyo"></string>
+    <long name="beyaztv#t" value="1796611148690" />
+    <long name="elazigmaviradyo#t" value="1796934971022" />
+    <long name="radyob#t" value="1796982887526" />
+    <string name="radyoalaturka">https://radyoalaturka.com.tr/site/assets/img/alaturkaLogo.png</string>
+    <string name="radiotedurock">https://radiotedu.com/wp-content/uploads/2026/08/radiotedu-station-logos-v2/radiotedu-rock.png</string>
+    <long name="radyobu#t" value="1796982889896" />
+    <string name="devafmoyunhavasi">https://cdn-profiles.tunein.com/s345234/images/logoq.png</string>
+    <long name="trtturk#t" value="1796611301554" />
+    <long name="gonulfm973#t" value="1796934979704" />
+    <string name="radyo7ferdimuslumorhan">https://cdn.kanal7.com/radyo7/newsite/big/2023/21/9ea1a9fba685ca23aaab7a4bed2c8d5d5eb48ed5.png</string>
+    <string name="gimsaradyo">https://www.gimsa.com.tr/images/apple-touch-icon.png</string>
+    <string name="radyodogubayazitfm1044">https://www.radyodogubayazit.com/img/logo7.png</string>
+    <long name="flowradyo#t" value="1796934977464" />
+    <long name="radyoextra#t" value="1796982897144" />
+    <string name="garajradyo"></string>
+    <long name="igdirfm#t" value="1796611000928" />
+    <string name="fenomenpop"></string>
+    <long name="istanbulfm#t" value="1796934984740" />
+    <long name="palstation#t" value="1796982859656" />
+    <string name="fenomen256">https://cdn.radyofenomen.com/image/200x200/u/Channels/v2/logo_20.png?v=</string>
+    <long name="easyland#t" value="1796934970268" />
+    <long name="radiotedu#t" value="1796982865206" />
+    <long name="batiradyo#t" value="1796611120845" />
+    <string name="radyodejavu"></string>
+    <long name="radyoantalya#t" value="1796982886625" />
+    <string name="dinamofmlegacy">https://www.dinamo.fm/favicons/dinamo-legacy-favicon.jpg</string>
+    <string name="radyo7arabesk">https://cdn.kanal7.com/radyo7/newsite/big/2022/49/5e8e797be5576d018ed5ff3057338f33cd3aad70.png</string>
+    <string name="radyocukur"></string>
+    <string name="tv8">https://upload.wikimedia.org/wikipedia/tr/thumb/6/68/Tv8_Yeni_Logo.png/960px-Tv8_Yeni_Logo.png</string>
+    <long name="anewsradio#t" value="1796611108978" />
+    <long name="doufm#t" value="1796934967735" />
+    <long name="radyofitrat#t" value="1796982898296" />
+    <long name="diyanetkuranradyo#t" value="1796934967175" />
+    <string name="akrafm">https://akra.media/apple-touch-icon.png</string>
+    <long name="radyoflas#t" value="1796982898296" />
+    <long name="karadenizfm#t" value="1796875118508" />
+    <string name="homeklasikturkey"></string>
+    <long name="firatfm#t" value="1796934977444" />
+    <string name="radyodingil">https://r.resimlink.com/CfF49Nv.jpeg</string>
+    <long name="fakirfm#t" value="1796934973738" />
+    <long name="radyoen#t" value="1796982895619" />
+    <long name="gundifm#t" value="1796934981178" />
+    <long name="aktiffm#t" value="1796611116299" />
+    <long name="radioteduclassicflac#t" value="1796982865484" />
+    <string name="radyoalevicanlar"></string>
+    <long name="giresunfm#t" value="1796934979477" />
+    <long name="powerturktaptaze#t" value="1796982863377" />
+    <string name="radyoahenk"></string>
+    <long name="joyturkturkey#t" value="1796934985238" />
+    <long name="radyobanko#t" value="1796982887949" />
+    <string name="radioteduclassicflac">https://radiotedu.com/wp-content/uploads/2026/08/radiotedu-station-logos-v2/radiotedu-classic.png</string>
+    <string name="radyoen">https://www.radyoen.com.tr/images/radyo-en-logo.png</string>
+    <long name="afn360incirlik#t" value="1796611111334" />
+    <string name="bestefmmix">https://bestefm.com/assets/favicon.ico</string>
+    <string name="enradyo">https://ui-avatars.com/api/?name=En+Radyo&amp;background=1d4f91&amp;color=fff&amp;size=128&amp;format=png&amp;rounded=true&amp;bold=true</string>
+    <string name="dengegundeme"></string>
+    <long name="danceland#t" value="1796611156266" />
+    <long name="biberfm#t" value="1796611149026" />
+    <long name="4radiovoyage#t" value="1796611001128" />
+    <string name="bitlisfm988">https://www.bitlisfm.com.tr/wp-content/uploads/2024/12/bitlisfm_logo.png</string>
+    <long name="bursafm#t" value="1796611151974" />
+    <long name="90larturkey#t" value="1796611108438" />
+    <string name="barisfm"></string>
+    <string name="kralturkfm"></string>
+    <string name="doufm"></string>
+    <long name="powerturkrap#t" value="1796982863419" />
+    <long name="erzincannostaljiradyo#t" value="1796934973281" />
+    <long name="discoland#t" value="1796934967150" />
+    <string name="90larradyohome"></string>
+    <long name="dinamofmlocodyno#t" value="1796934966554" />
+    <string name="hemdemradyo">https://hemdemradyo.com/favicon.ico</string>
+    <string name="bilecikfmturkey"></string>
+    <string name="dinamofmlivefromminimuzikhol">https://www.dinamo.fm/favicons/dinamo-mmradyo-favicon.jpg</string>
+    <long name="radyo2000#t" value="1796982867064" />
+    <string name="arabeskland">https://ui-avatars.com/api/?name=Arabeskland&amp;background=1d4f91&amp;color=fff&amp;size=128&amp;format=png&amp;rounded=true&amp;bold=true</string>
+    <long name="babylandturkey#t" value="1796611119938" />
+    <long name="gokkusagiradyoturkey#t" value="1796934979764" />
+    <long name="radyo68#t" value="1796982881837" />
+    <long name="radyo7turku#t" value="1796982883547" />
+    <long name="dreamturkradyo#t" value="1796934969056" />
+    <string name="genclikradyosu"></string>
+    <string name="radyobankofm"></string>
+    <string name="dijitalslow"></string>
+    <long name="koroglufm#t" value="1796875150564" />
+    <long name="ezgiradyo#t" value="1796934973788" />
+    <string name="arabeskfm">https://images.zeno.fm/kYv17oRTpTiaLU9XEU6GlRjghJXGtVyJlk63noxalGM/rs:fit:170:170/g:ce:0:0/aHR0cHM6Ly9zdHJlYW0tdG9vbHMuemVub21lZGlhLmNvbS9jb250ZW50L3N0YXRpb25zLzAyZTA5ODMxLTc2MTQtNGQ1NS05OWRmLTNmYTdkZWMxNGNlNi9pbWFnZS8_dT0xNzk0MzY1NDA5NzE3.webp</string>
+    <long name="bestfm#t" value="1796611146356" />
+    <string name="trtturk">https://upload.wikimedia.org/wikipedia/commons/thumb/d/d2/TRT_T%C3%BCrk_logo.svg/960px-TRT_T%C3%BCrk_logo.svg.png</string>
+    <string name="bloomberghtradyo"></string>
+    <long name="espiyefm#t" value="1796934973258" />
+    <long name="radyoclubbin#t" value="1796982890411" />
+    <string name="apara">https://i.imgur.com/GjHnq0c.png</string>
+    <long name="powerplus#t" value="1796982862043" />
+    <string name="radyo7pop">https://cdn.kanal7.com/radyo7/newsite/big/2022/49/24f8365b7f8c86c1e111f4738794f095a629664f.png</string>
+    <long name="popland#t" value="1796982860513" />
+    <long name="radyo7slow#t" value="1796982883042" />
+    <string name="haberturkradyo"></string>
+    <string name="ahaber">https://upload.wikimedia.org/wikipedia/commons/7/7c/Ahaber_Logo.png</string>
+    <string name="alanyafm"></string>
+    <string name="istanbulfm">https://www.istanbulfm.com.tr/assets/logo.png</string>
+    <string name="piryolu">http://radyopiryolu.canliyayinda.com:8165/favicon.ico</string>
+    <long name="radyo7#t" value="1796982881978" />
+    <string name="kayserigozdefm">https://bestefm.com/assets/favicon-32x32.png&quot; type=&quot;image/x-icon</string>
+    <string name="radyoflas"></string>
+    <string name="bogazliyanfm">https://ui-avatars.com/api/?name=Bogazliyan+FM&amp;background=1d4f91&amp;color=fff&amp;size=128&amp;format=png&amp;rounded=true&amp;bold=true</string>
+    <string name="diyanetradyo"></string>
+    <long name="radyoalaturka#t" value="1796982885816" />
+    <long name="antakyarenkfmhatay#t" value="1796611117258" />
+    <string name="radioruby">https://ui-avatars.com/api/?name=radio-ruby&amp;background=1d4f91&amp;color=fff&amp;size=128&amp;format=png&amp;rounded=true&amp;bold=true</string>
+    <long name="klasikhome#t" value="1796875151171" />
+    <long name="bayramfmturkey#t" value="1796611146520" />
+    <string name="ihyafm">https://ihyafm.com.tr/public/logo.png</string>
+    <long name="piryolu#t" value="1796982858989" />
+    <string name="powerplus"></string>
+    <long name="radyobankofm#t" value="1796982888121" />
+    <long name="pophome#t" value="1796982859994" />
+    <long name="radyo23#t" value="1796982867616" />
+    <string name="powerrbhiphop">https://cdn.powergroup.com.tr/image/100x100/powerapp/channels/v3/inverse/logo_57.png?v=716</string>
+    <long name="startv#t" value="1796611010208" />
+    <long name="radiowanderlust#t" value="1796982864936" />
+    <string name="dinamofmfluent">https://www.dinamo.fm/favicons/dinamo-fluent-favicon.jpg</string>
+    <string name="powerturkdans"></string>
+    <string name="joyturkturkey"></string>
+    <string name="radiotedujazzflac">https://radiotedu.com/wp-content/uploads/2026/08/radiotedu-station-logos-v2/radiotedu-jazz.png</string>
+    <long name="erzincanfm#t" value="1796934973059" />
+    <long name="gunfm#t" value="1796934980555" />
+    <string name="gonulfm973">https://www.radyogonul.com.tr/radyo-gonul-osmaniye.png</string>
+    <string name="powerturkrap">https://cdn.powergroup.com.tr/image/90x90/powerapp/channels/v3/logo_1403.png</string>
+    <string name="radyoantalya"></string>
+    <string name="kalbedokunansarkilar">https://kalbedokunansarkilar.com.tr/uploads/logom/xlogo_1.png</string>
+    <long name="trt2#t" value="1797058733627" />
+    <long name="radyoblacklove#t" value="1796982889320" />
+    <long name="bizimillerradio#t" value="1796611150261" />
+    <long name="radyo42fmmedyakonyaprmusicturkiye#t" value="1796982880865" />
+    <long name="radyodrk#t" value="1796982894048" />
+    <long name="gozdefm#t" value="1796934980063" />
+    <long name="cinarfm#t" value="1796611154042" />
+    <long name="gencfm#t" value="1796934978194" />
+    <long name="radyo45likyeni#t" value="1796982881688" />
+    <string name="radiozetzet">https://radyozetzet.com/wp-content/uploads/2022/01/logo.png</string>
+    <long name="radiotedujazzflac#t" value="1796982866016" />
+    <string name="radyoak">https://www.radyoakdeniz.com/wp-content/uploads/2024/03/cropped-radyoakdeniz-180x180.png</string>
+    <string name="radyoduble"></string>
+    <string name="startv">https://i.imgur.com/9O3DHRB.png</string>
+    <string name="parkfm">https://parkfm.hu/wp-content/themes/park-fm/apple-touch-icon.png</string>
+    <string name="radiowanderlust"></string>
+    <string name="radiotedujazz">https://radiotedu.com/wp-content/uploads/2026/08/radiotedu-station-logos-v2/radiotedu-jazz.png</string>
+    <string name="gencfm">https://www.gencfm.com.tr/static/2022/05/18/logo1234-1652884523-699.png</string>
+    <long name="powergoldtr#t" value="1796982861502" />
+    <long name="radioglamorize#t" value="1796982863715" />
+    <string name="radyoblack"></string>
+    <string name="atv">https://i.imgur.com/HyVUwFC.png</string>
+    <long name="enradio#t" value="1796934971816" />
+    <long name="dinamofmdiscotheque#t" value="1796934966083" />
+    <string name="discoland"></string>
+    <long name="erkamradyo#t" value="1796934972064" />
+    <long name="fenomenturk#t" value="1796934976587" />
+    <long name="konyaisrafm#t" value="1796875150783" />
+    <string name="radyo45lik"></string>
+    <string name="antakyarenkfmhatay"></string>
+    <long name="kanald#t" value="1796611010211" />
+    <string name="barisradyo1048">https://www.canliradyodinle.fm/wp-content/uploads/barisr-adyo.jpg</string>
+    <string name="demokratfm">https://ui-avatars.com/api/?name=Demokrat+FM&amp;background=1d4f91&amp;color=fff&amp;size=128&amp;format=png&amp;rounded=true&amp;bold=true</string>
+    <long name="bestslow#t" value="1796611148689" />
+    <string name="powerturkfm"></string>
+    <long name="barisradyo1048#t" value="1796611120491" />
+    <long name="fenomenturk256#t" value="1796934976686" />
+    <string name="bestkina"></string>
+    <string name="dmax">https://upload.wikimedia.org/wikipedia/commons/thumb/9/98/DMAX_BLACK.svg/960px-DMAX_BLACK.svg.png</string>
+    <string name="radyoesme"></string>
+    <string name="bizimradyo"></string>
+    <long name="dancelandanthems#t" value="1796611156536" />
+    <long name="fenomendans#t" value="1796934975154" />
+    <long name="adafm985#t" value="1796611110755" />
+    <string name="radyobu">https://bomboradyo.com/wp-images/default-banner-butuan.jpg</string>
+    <long name="radioline#t" value="1796982864240" />
+    <long name="radiolight#t" value="1796982864658" />
+    <string name="easyland"></string>
+    <long name="bestofnumber1#t" value="1796611148101" />
+    <long name="haberturkradyo#t" value="1796934981386" />
+    <string name="konyaisrafm">https://www.canliradyodinle.fm/wp-content/uploads/isra-fm.jpg</string>
+    <string name="fenomenturk256"></string>
+    <string name="powerxlturkey"></string>
+    <long name="israfm#t" value="1796934984469" />
+    <long name="radyoestu#t" value="1796982897044" />
+    <string name="canliradyotrcanliradyomacdinle">https://canliradyo.tr/favicon.ico</string>
+    <long name="powerturkdans#t" value="1796982863130" />
+    <long name="dinamofmdeep#t" value="1796611160570" />
+    <long name="dinamofmfluent#t" value="1796934966132" />
+    <string name="pophome">https://ui-avatars.com/api/?name=Radyo+Home+-+Pop+Home&amp;background=1d4f91&amp;color=fff&amp;size=128&amp;format=png&amp;rounded=true&amp;bold=true</string>
+    <string name="giresunfm"></string>
+    <long name="radyo7tasavvuf#t" value="1796982883137" />
+    <string name="israfm">https://www.canliradyodinle.fm/wp-content/uploads/isra-fm.jpg</string>
+    <string name="radyobora">https://ui-avatars.com/api/?name=Radyo+Bora&amp;background=1d4f91&amp;color=fff&amp;size=128&amp;format=png&amp;rounded=true&amp;bold=true</string>
+    <string name="bigafm"></string>
+    <long name="dinamofmsleep#t" value="1796934966640" />
+    <long name="halkradyo#t" value="1796934981619" />
+    <long name="gurbetcifm#t" value="1796934980906" />
+    <string name="afn360incirlik"></string>
+    <string name="emekradyo"></string>
+    <long name="engellilerradyo#t" value="1796934971824" />
+    <string name="90larturkcepop">https://onlineradio.com.tr/images/50_radio.png</string>
+    <string name="erzincannostaljiradyo"></string>
+    <string name="axarojava">http://zeno.fm/favicon.ico</string>
+    <string name="flowradyo"></string>
+    <string name="brtk">https://brtk.net/wp-content/uploads/2024/11/28/cropped-brt-icon-180x180.png?ver=ebc4c4ff24f512d1ba2ae8331bfa527d</string>
+    <string name="dedeminradyosu"></string>
+    <long name="kafaradyo#t" value="1796875119279" />
+    <long name="dinamofmlivefromminimuzikhol#t" value="1796934966404" />
+    <string name="radyodedebilisimtestyayini">https://dedebilisim.com.tr/uploads/settings/1779818800_DedeBili%C5%9Fim%20logo%20yaz%C4%B1-crop.png</string>
+    <long name="genclikradyosu#t" value="1796934979080" />
+    <long name="altinsarkilar#t" value="1796611117285" />
+    <long name="90larradyohome#t" value="1796611108417" />
+    <long name="babaradyo#t" value="1796611119588" />
+    <long name="powerearth#t" value="1796982861418" />
+    <long name="radyo44#t" value="1796982881142" />
+    <string name="radyo7ankara">https://cdn.kanal7.com/radyo7/newsite/big/2023/21/3f6dd0947d67221e72701c5c0681327dbedbf360.png</string>
+    <string name="devrekfm">https://radyodevrek.com.tr/public/favicon.png</string>
+    <string name="halkradyo"></string>
+    <long name="hamsifm#t" value="1796934981841" />
+    <string name="imbatfm">https://www.imbatfm.com/wp-content/uploads/2021/04/imbat-fm-logo.png](https://www.imbatfm.com/wp-content/uploads/2021/04/imbat-fm-logo.png</string>
+    <long name="hosmix#t" value="1796934983341" />
+    <long name="dunyadanseslerradio#t" value="1796934969552" />
+    <long name="powerdance#t" value="1796982860626" />
+    <string name="radiotedu">https://radiotedu.com/wp-content/uploads/2026/08/radiotedu-station-logos-v2/radiotedu-classic.png</string>
+    <long name="bizimfmsile#t" value="1796611149978" />
+    <string name="cesmevikingradyo"></string>
+    <long name="deryafm#t" value="1796611158487" />
+    <string name="gencradyo"></string>
+    <long name="barisfm#t" value="1796611120209" />
+    <string name="dtnostalji"></string>
+    <string name="anewsradio">https://www.turkuvazradyolar.com/icon-512.png</string>
+    <string name="batiradyo"></string>
+    <long name="8istanbulunsesi#t" value="1796611108692" />
+    <long name="pazarcik#t" value="1796982859390" />
+    <long name="radyoavrasyaturk#t" value="1796982887253" />
+    <string name="4hataytempofm">http://hatayradyosu.com/resgenel/radyo/tempo.png</string>
+    <long name="radyo90#t" value="1796982884843" />
+    <long name="atv#t" value="1796611010196" />
+    <long name="radyocem955mhz#t" value="1796982890064" />
+    <long name="canturkradyo#t" value="1796611153049" />
+    <string name="fenomenkarisik256"></string>
+    <long name="bestefm#t" value="1796611148398" />
+    <string name="karadenizfm">https://static.wixstatic.com/media/9477e9_88c8630d8926464eac285c1df9d8ce54~mv2.png/v1/fill/w_350,h_350,al_c,q_85,usm_0.66_1.00_0.01,enc_auto/karadeniz-fm-logopng.png</string>
+    <string name="dinamofmdiscotheque">https://www.dinamo.fm/favicons/dinamo-disco-favicon.jpg</string>
+    <long name="radyoarmoni#t" value="1796982886900" />
+    <string name="fullfm">https://radioarg.net/storage/radios/22675/62990/conversions/5xg4OA8gKoJyiI9DRJOxpMWRIubZd5-metaZnVsbC1mbS05NC45LnBuZw==--lg.webp</string>
+    <string name="radyoclubbin"></string>
+    <long name="fenomenkarisik256#t" value="1796934975666" />
+    <string name="radioteduclassic">https://radiotedu.com/wp-content/uploads/2026/08/radiotedu-station-logos-v2/radiotedu-classic.png</string>
+    <string name="radyo7kuranmeal">https://cdn.kanal7.com/radyo7/newsite/big/2022/15/9f246853bd42ec25efc1dd169830a6d0a165a98a.jpg</string>
+    <long name="arabeskvadisi#t" value="1796611118107" />
+    <long name="radyoesme#t" value="1796982896894" />
+    <string name="bizimillerradio">https://www.canliradyolardinle.com/img/205x205/bizim-iller-radyo.jpg</string>
+    <string name="classiclandturkey"></string>
+    <long name="radiotedulofi#t" value="1796982865936" />
+    <long name="radyo7kuranmeal#t" value="1796982882584" />
+    <long name="radyoavare#t" value="1796982887413" />
+    <string name="radyoavrasyaturk">https://ui-avatars.com/api/?name=Radyo+Avrasya+T%C3%BCrk&amp;background=1d4f91&amp;color=fff&amp;size=128&amp;format=png&amp;rounded=true&amp;bold=true</string>
+    <long name="demokratfm#t" value="1796611157516" />
+    <string name="govendradyo"></string>
+    <string name="popland"></string>
+    <string name="radyobitliseren">https://radyo.beu.edu.tr/assets/custom/image/logo_beu_turkuaz.png</string>
+    <long name="fenomen2010lar256#t" value="1796934974088" />
+    <long name="trt1#t" value="1796611010194" />
+    <long name="greekland#t" value="1796934980689" />
+    <long name="radyocukur#t" value="1796982890690" />
+    <string name="davetradyo">https://ui-avatars.com/api/?name=Davet+Radyo&amp;background=1d4f91&amp;color=fff&amp;size=128&amp;format=png&amp;rounded=true&amp;bold=true</string>
+    <string name="aktiffm"></string>
+    <string name="powerdance">https://i.imgur.com/QpPteBO.png</string>
+    <string name="radioteduenergize">https://radiotedu.com/wp-content/uploads/2026/08/radiotedu-station-logos-v2/radiotedu-energize.png</string>
+    <long name="ekerradyo#t" value="1796934970862" />
+    <string name="durakturkradyotv">https://yt3.googleusercontent.com/m2Q9zw0GTzCIFQ0EFx994BpjHIee2M86gaI3M9dYDslqyCTTsoOYhDiQ3T32N9Hxs9Iv-DgYWe4=s900-c-k-c0x00ffffff-no-rj</string>
+    <string name="diyanetkuranradyo"></string>
+    <string name="fenomen2010lar256">https://cdn.radyofenomen.com/image/200x200/u/Channels/v2/logo_67.png?v=</string>
+    <string name="radyoblacklove"></string>
+    <long name="radyo45lik#t" value="1796982881360" />
+    <long name="evrenselfm#t" value="1796934973530" />
+    <string name="kafaradyo"></string>
+    <string name="dogan21"></string>
+    <long name="powerrbhiphop#t" value="1796982862037" />
+    <string name="dogan22"></string>
+    <long name="fenomenclubbin256#t" value="1796934974710" />
+    <string name="radyoakustikland"></string>
+    <long name="fenomendans256#t" value="1796934975100" />
+    <long name="fenomenakustik#t" value="1796934974700" />
+    <long name="hedefradyo#t" value="1796934982877" />
+    <long name="cesmevikingradyo#t" value="1796611153128" />
+    <string name="altinsarkilar"></string>
+    <long name="radyo16#t" value="1796982867064" />
+    <long name="radioteduclassic#t" value="1796982865473" />
+    <long name="radiotedurock#t" value="1796982866236" />
+    <long name="bizimillerradyo#t" value="1796611150250" />
+    <long name="radyodogubayazitfm1044#t" value="1796982893416" />
+    <string name="heyradyo">http://www.heyradyo.com/assets/favicon.png</string>
+    <long name="radyo7ferdimuslumorhan#t" value="1796982882291" />
+    <long name="dinamofmcaffe#t" value="1796611160422" />
+    <string name="dwgradio">https://ui-avatars.com/api/?name=DWG+Radio&amp;background=1d4f91&amp;color=fff&amp;size=128&amp;format=png&amp;rounded=true&amp;bold=true</string>
+    <string name="hamsifm">https://ui-avatars.com/api/?name=Hamsi+FM&amp;background=1d4f91&amp;color=fff&amp;size=128&amp;format=png&amp;rounded=true&amp;bold=true</string>
+    <string name="pop90">http://23613.live.streamtheworld.com/POP90AAC_SC</string>
+    <string name="babylandturkey"></string>
+    <long name="radyo7pop#t" value="1796982882842" />
+    <long name="farkradyo#t" value="1796934974142" />
+    <string name="elazigmaviradyo">https://maviradyo.net/assets/images/logo2.png</string>
+    <string name="radyo7tasavvuf">https://cdn.kanal7.com/radyo7/newsite/big/2022/49/af0612f1e6c644476608d5ca37c7e6f9e092616a.png</string>
+    <long name="radioruby#t" value="1796982865203" />
+    <long name="radyo80#t" value="1796982884389" />
+    <string name="dijitalradyo"></string>
+    <string name="kalpfm">https://kalpfm.com/favicon.ico</string>
+    <long name="radyoeksen#t" value="1796982895919" />
+    <long name="karmaturk#t" value="1796875151713" />
+    <string name="radyo90"></string>
+    <string name="bestofnumber1"></string>
+    <string name="canturkradyo"></string>
+    <long name="radyodejavu#t" value="1796982891601" />
+    <string name="dinamofmlocodyno">https://www.dinamo.fm/favicons/dinamo-locodyno-favicon.jpg</string>
+    <long name="radyodelal#t" value="1796982892239" />
+    <long name="radyoduble#t" value="1796982894578" />
+    <long name="akrafm#t" value="1796611115972" />
+    <string name="doluradyo"></string>
+    <long name="radyoegehavalari#t" value="1796982895311" />
+    <long name="radyobitliseren#t" value="1796982888733" />
+    <long name="dreamturk#t" value="1796934968839" />
+    <long name="radyo35#t" value="1796982868007" />
+    <string name="karadenizakustik">https://ui-avatars.com/api/?name=Karadeniz+Akustik&amp;background=1d4f91&amp;color=fff&amp;size=128&amp;format=png&amp;rounded=true&amp;bold=true</string>
+    <string name="dunyadanseslerradio"></string>
+    <long name="radyoakustikland#t" value="1796982886096" />
+    <string name="radyo42fmmedyakonyaprmusicturkiye">https://www.radio.net/300/radio-42-fm-medya-konya-pr-music.png</string>
+    <string name="powerlove">https://i.imgur.com/0RzUswR.png</string>
+    <string name="radyoart">https://ui-avatars.com/api/?name=Radyo+Art&amp;background=1d4f91&amp;color=fff&amp;size=128&amp;format=png&amp;rounded=true&amp;bold=true</string>
+    <string name="radyoextra">https://ui-avatars.com/api/?name=Radyo+Extra&amp;background=1d4f91&amp;color=fff&amp;size=128&amp;format=png&amp;rounded=true&amp;bold=true</string>
+    <string name="radyo2000erzincan"></string>
+    <string name="radyo9">http://www.magnum999.com/Magnum.jpg</string>
+    <string name="radyo7">https://cdn.kanal7.com/radyo7//application/assets/home/common/images/apple-touch-icon-114x114.png</string>
+    <string name="azadifm">http://canlikurtceradyodinle.com/favicon.ico</string>
+    <string name="bilwebradyo">https://bilebilirsin.com/img/billogo.png</string>
+    <long name="dtnostalji#t" value="1796934969589" />
+    <long name="ereglifm#t" value="1796934972062" />
+    <long name="radyodingil#t" value="1796982893419" />
+    <string name="radiotedulofi">https://radiotedu.com/wp-content/uploads/2026/08/radiotedu-station-logos-v2/radiotedu-lo-fi.png</string>
+    <long name="bitlisfm988#t" value="1796611149698" />
+    <long name="pop90#t" value="1796611000697" />
+    <long name="doluradyo#t" value="1796934968870" />
+    <string name="dinamofmsmog">https://www.dinamo.fm/favicons/dinamo-smog-favicon.jpg</string>
+    <long name="barisfm1032#t" value="1796611120210" />
+    <long name="radyo24#t" value="1796982868202" />
+    <long name="alemfm#t" value="1796611116621" />
+    <long name="radyoak#t" value="1796982885510" />
+    <long name="24radyo#t" value="1796611108108" />
+    <string name="halktv">https://i.imgur.com/xM0HA30.png</string>
+    <string name="radyo7slow">https://cdn.kanal7.com/radyo7/newsite/big/2022/49/afb82901f62a01013ac97db348c84ad2adb3059d.png</string>
+    <long name="tv8#t" value="1796611010216" />
+    <string name="arazaman">https://ui-avatars.com/api/?name=Arazaman&amp;background=1d4f91&amp;color=fff&amp;size=128&amp;format=png&amp;rounded=true&amp;bold=true</string>
+    <long name="kayserigozdefm#t" value="1796875151529" />
+    <string name="radyo70">https://ui-avatars.com/api/?name=Radyo+70&amp;background=1d4f91&amp;color=fff&amp;size=128&amp;format=png&amp;rounded=true&amp;bold=true</string>
+    <long name="radyodevrek#t" value="1796982893039" />
+    <string name="palstation">https://palstation106.com/img/logo/pal-station.ico</string>
+    <string name="radyo71"></string>
+    <long name="kralfm#t" value="1796875150691" />
+    <long name="ktu#t" value="1796902531538" />
+    <string name="gundifm"></string>
+    <long name="radiozetzet#t" value="1796982864937" />
+    <string name="gokkusagiradyoturkey"></string>
+    <long name="harbidamarfm#t" value="1796934981927" />
+    <long name="powerturkfm#t" value="1796982862536" />
+    <string name="radyo75"></string>
+    <long name="radyoenergy#t" value="1796982896250" />
+    <long name="apara#t" value="1796611108780" />
+    <long name="radyo13#t" value="1796982866514" />
+    <string name="radyod">https://www.radyodogubayazit.com/img/logo7.png</string>
+    <string name="fenomendans"></string>
+    <string name="radyoa"></string>
+    <long name="radyo7nostalji#t" value="1796982882807" />
+    <string name="radyob">https://ui-avatars.com/api/?name=Radyo+Bora&amp;background=1d4f91&amp;color=fff&amp;size=128&amp;format=png&amp;rounded=true&amp;bold=true</string>
+    <string name="radyocem955mhz">https://ui-avatars.com/api/?name=Radyo+Cem+95.5+Mhz.&amp;background=1d4f91&amp;color=fff&amp;size=128&amp;format=png&amp;rounded=true&amp;bold=true</string>
+    <string name="gurbetcifm">https://gurbetcifm.com/panel/uploads/reference_v/555x343/gurbetci-logo.jpg</string>
+    <long name="radyo9#t" value="1796982884680" />
+    <long name="kanal7#t" value="1796611010218" />
+    <long name="arabeskradyoturkiyeninenkoyuarabeskradyosu#t" value="1796611117810" />
+    <long name="cgtnturkradyo#t" value="1796611153652" />
+    <long name="radyo13fm96#t" value="1796982866777" />
+    <long name="dmax#t" value="1797058733057" />
+    <string name="gunfm">https://ui-avatars.com/api/?name=Gun+FM&amp;background=1d4f91&amp;color=fff&amp;size=128&amp;format=png&amp;rounded=true&amp;bold=true</string>
+    <string name="radyo80"></string>
+    <string name="radiohayal">https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQM2Zs0Z4mz2ITq-L7o2mYtKqDNDp0z8fDeaQ&amp;s</string>
+    <long name="powerpop#t" value="1796982861801" />
+    <long name="radyo37#t" value="1796982868269" />
+    <string name="karmaturk"></string>
+    <long name="govendradyo#t" value="1796934980359" />
+    <long name="diyanetradyo#t" value="1796934967709" />
+    <long name="radyoekin#t" value="1796982895312" />
+    <string name="cinarfm"></string>
+    <string name="a2">https://iatv.tmgrup.com.tr/site/v2/a2tv/i/a2tv-logo.png</string>
+    <string name="kiyiturkce"></string>
+    <string name="acsradyo"></string>
+    <long name="halktv#t" value="1796934981386" />
+    <long name="fenomenpop256#t" value="1796934976112" />
+    <string name="greekland"></string>
+    <long name="radyobasaksehir#t" value="1796982888512" />
+    <string name="koroglufm">https://www.canliradyodinle.fm/wp-content/uploads/koroglu-fm.jpg</string>
+    <long name="radiotedujazz#t" value="1796982865716" />
+</map>

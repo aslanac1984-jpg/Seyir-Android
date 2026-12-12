@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <boolean name="radio_init" value="true" />
+    <set name="radio_rids">
+        <string>m3u://2</string>
+    </set>
+</map>

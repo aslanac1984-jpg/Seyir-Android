@@ -1,0 +1,27 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <boolean name="HIDE_BARS_AA" value="true" />
+    <int name="SEYIR_DRIVE_BLANK_SPEED" value="60" />
+    <int name="KEY_ACTION_LONG_MEDIA_STOP" value="13" />
+    <boolean name="GRID_VIEW" value="true" />
+    <int name="METADATA_VERSION" value="269" />
+    <boolean name="FULLSCREEN" value="true" />
+    <boolean name="GRID_VIEW_AA" value="true" />
+    <set name="AA_LAUNCHER_APPS">
+        <string>8 com.sunargames.belestivi#com.sunargames.canlitv.MainActivity</string>
+        <string>11 com.fcg.bakery.stack.maker.game#com.unity3d.player.UnityPlayerActivity</string>
+        <string>1 com.android.chrome#com.google.android.apps.chrome.Main</string>
+        <string>9 com.whatsapp#com.whatsapp.Main</string>
+        <string>7 com.sectv.plus#com.sectv.plus.MainActivity</string>
+        <string>3 com.google.android.apps.maps#com.google.android.maps.MapsActivity</string>
+        <string>12 tr.seyir.auto#add</string>
+        <string>4 com.google.android.youtube#com.google.android.youtube.app.honeycomb.Shell$HomeActivity</string>
+        <string>10 com.android.settings#com.android.settings.Settings</string>
+        <string>5 com.aksacli.netplayerpro#com.aksacli.netplayerpro.MainActivity</string>
+        <string>6 com.rectv.shot#com.rectv.shot.MainActivity</string>
+        <string>2 com.google.android.gm#com.google.android.gm.ConversationListActivityGmail</string>
+        <string>0 tr.seyir.auto#me.aap.fermata.ui.activity.MainActivity</string>
+    </set>
+    <int name="SEYIR_SPEED_LIMIT" value="130" />
+    <boolean name="HIDE_BARS" value="true" />
+</map>

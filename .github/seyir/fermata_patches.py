@@ -482,3 +482,60 @@ patch("depends/utils/src/main/java/me/aap/utils/ui/menu/OverlayMenuItemView.java
       "\t\t\t}\n"
       "\t\t});",
       "seyirBubbleMenu")
+
+# 21) Hazir kanallar: TV / radyo listeleri, favoriler ve ana sayfa duzeni uygulamayla gelsin.
+#     Yalnizca ILK kurulumda (hic ayar yokken) bir kez yuklenir; kullanici silerse geri gelmez.
+import os, shutil
+SEED_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "seed")
+SEED_DST = f"{root}/fermata/src/main/assets/seyir_seed"
+os.makedirs(SEED_DST, exist_ok=True)
+for f in os.listdir(SEED_SRC):
+    if f.endswith(".xml"):
+        shutil.copy(os.path.join(SEED_SRC, f), os.path.join(SEED_DST, f))
+open(f"{root}/fermata/src/main/java/me/aap/fermata/SeyirSeed.java", "w", encoding="utf-8").write('''package me.aap.fermata;
+
+import android.content.Context;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+
+/** Seyir: ilk kurulumda hazir kanal listelerini ve ayarlari yukler (bir kez). */
+public final class SeyirSeed {
+	public static void apply(Context ctx) {
+		try {
+			File dir = new File(ctx.getApplicationInfo().dataDir, "shared_prefs");
+			File marker = new File(dir, "seyir_seed_done.xml");
+			if (marker.exists()) return;
+			// Daha once kullanilmis (ayarlari olan) uygulamaya dokunma
+			boolean fresh = !new File(dir, "fermata.xml").exists() && !new File(dir, "tvm3u.xml").exists()
+					&& !new File(dir, "m3u.xml").exists();
+			if (!dir.exists()) dir.mkdirs();
+			if (fresh) {
+				String[] names = ctx.getAssets().list("seyir_seed");
+				if (names != null) {
+					for (String n : names) {
+						File out = new File(dir, n);
+						if (out.exists()) continue;
+						try (InputStream in = ctx.getAssets().open("seyir_seed/" + n);
+								 OutputStream os = new FileOutputStream(out)) {
+							byte[] b = new byte[8192];
+							for (int r; (r = in.read(b)) > 0; ) os.write(b, 0, r);
+						}
+					}
+				}
+			}
+			try (OutputStream os = new FileOutputStream(marker)) {
+				os.write("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\\n<map />\\n".getBytes("UTF-8"));
+			}
+		} catch (Throwable ignore) {
+		}
+	}
+}
+''')
+print("Uygulandi: seyirSeedFiles")
+patch("fermata/src/main/java/me/aap/fermata/FermataApplication.java",
+      "\tpublic void onCreate() {\n\t\tsuper.onCreate();\n",
+      "\tpublic void onCreate() {\n\t\tSeyirSeed.apply(this); // seyirSeed\n\t\tsuper.onCreate();\n",
+      "seyirSeed")

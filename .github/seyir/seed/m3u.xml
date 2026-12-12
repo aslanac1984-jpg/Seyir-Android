@@ -1,0 +1,13 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <string name="3#URL">https://de1.api.radio-browser.info/m3u/stations/bycountrycodeexact/TR</string>
+    <string name="3#NAME">RADYOLARIM</string>
+    <int name="2#MAX_AGE" value="86400" />
+    <int name="ID_COUNTER" value="4" />
+    <int name="4#MAX_AGE" value="86400" />
+    <string name="4#URL">https://de1.api.radio-browser.info/m3u/stations/bycountrycodeexact/TR</string>
+    <int name="3#MAX_AGE" value="86400" />
+    <string name="2#URL">https://de1.api.radio-browser.info/m3u/stations/bycountrycodeexact/TR</string>
+    <string name="4#NAME">RADYOLARIM</string>
+    <string name="2#NAME">RADYOLARIM</string>
+</map>
