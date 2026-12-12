@@ -390,3 +390,24 @@ patch(TRS, "</resources>",
       '    <string name="action_prev_folder">Önceki klasör</string> <!-- seyirTrFolder -->\n'
       '    <string name="action_next_folder">Sonraki klasör</string>\n</resources>',
       "seyirTrFolder")
+
+# 19) Liste ana sayfadayken olusunca "liste" duzeni aliyor, simgeler ise "izgara" geliyor:
+#     her satirda tek dev simge. Duzen, aktif sayfanin izgara ayariyla uyusmuyorsa hemen duzelt.
+patch(MILV,
+      "\tprivate void seyirFixSpan(int w) {\n",
+      "\t@Override\n"
+      "\tprotected void onLayout(boolean changed, int l, int t, int r, int b) { // seyirGridSync\n"
+      "\t\tsuper.onLayout(changed, l, t, r, b);\n"
+      "\t\tMainActivityDelegate.getActivityDelegate(getContext()).onSuccess(a -> {\n"
+      "\t\t\tif (a.isGridView() == (getLayoutManager() instanceof GridLayoutManager)) return;\n"
+      "\t\t\tpost(() -> {\n"
+      "\t\t\t\tboolean g = a.isGridView();\n"
+      "\t\t\t\tif (g == (getLayoutManager() instanceof GridLayoutManager)) return;\n"
+      "\t\t\t\tContext c = getContext();\n"
+      "\t\t\t\tconfigure(c.getResources().getConfiguration());\n"
+      "\t\t\t\tgetRecycledViewPool().clear(); // eski dev simgeler yeniden kullanilmasin\n"
+      "\t\t\t});\n"
+      "\t\t});\n"
+      "\t}\n\n"
+      "\tprivate void seyirFixSpan(int w) {\n",
+      "seyirGridSync")
