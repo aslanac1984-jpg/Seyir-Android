@@ -3684,6 +3684,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	public static boolean seyirBack(MainActivityDelegate a) {
 		if (a.getActiveMenu() != null) return false;
 		if (HomeEditor.hide(a)) return true;
+		if (Perms.hide(a)) return true;
 		if (AppsPanel.back(a)) return true;
 		ActivityFragment f = a.getActiveFragment();
 		if (f == null) return false;
@@ -5242,8 +5243,242 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	// =====================================================================================
 	// Fermata Ayarlar > "Seyir" bölümü (SettingsFragment buradan ekler)
 	// =====================================================================================
+	static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.Supplier<String>> PERMS_DUMMY =
+			me.aap.utils.pref.PreferenceStore.Pref.s("SEYIR_PERMS_DUMMY", "");
 	static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.Supplier<String>> VERSION_DUMMY =
 			me.aap.utils.pref.PreferenceStore.Pref.s("SEYIR_VERSION_DUMMY", "");
+
+	// ---- Seyir izinleri: hepsi tek ekranda ----
+	static final class Perms {
+		private static final String TAG = "seyir_perms";
+
+		static void show(MainActivityDelegate a) {
+			ViewGroup c = a.findViewById(android.R.id.content);
+			if (!(c instanceof FrameLayout fl)) return;
+			View old = fl.findViewWithTag(TAG);
+			if (old != null) fl.removeView(old);
+			Context ctx = fl.getContext();
+			float d = ctx.getResources().getDisplayMetrics().density;
+			int p16 = (int) (16 * d);
+			LinearLayout panel = new LinearLayout(ctx);
+			panel.setTag(TAG);
+			panel.setOrientation(LinearLayout.VERTICAL);
+			panel.setPadding(p16, p16, p16, 0);
+			panel.setBackgroundColor(0xF70B0B0C);
+			panel.setClickable(true);
+			panel.setElevation(30 * d);
+			LinearLayout head = new LinearLayout(ctx);
+			head.setOrientation(LinearLayout.HORIZONTAL);
+			head.setGravity(Gravity.CENTER_VERTICAL);
+			head.addView(Dock.circle(ctx, d, IC_BACK, 48, GOLD, 0xFF2A2418, GOLD, 2, v -> fl.removeView(panel)));
+			TextView title = new TextView(ctx);
+			title.setText("Seyir izinleri");
+			title.setTextSize(22);
+			title.setTypeface(Typeface.DEFAULT_BOLD);
+			title.setTextColor(0xFFFFFFFF);
+			title.setPadding((int) (14 * d), 0, 0, 0);
+			head.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+			panel.addView(head);
+			android.widget.ScrollView sv = new android.widget.ScrollView(ctx);
+			LinearLayout body = new LinearLayout(ctx);
+			body.setOrientation(LinearLayout.VERTICAL);
+			body.setPadding(0, (int) (8 * d), 0, (int) (100 * d));
+			sv.addView(body);
+			panel.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+			fl.addView(panel, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.MATCH_PARENT));
+			// Ayarlardan dönünce durumlar yenilensin
+			Runnable[] tick = new Runnable[1];
+			String[] sig = {null};
+			tick[0] = () -> {
+				if (!panel.isAttachedToWindow()) return;
+				String now = sig(ctx);
+				if (!now.equals(sig[0])) {
+					sig[0] = now;
+					fill(a, ctx, d, body);
+				}
+				panel.postDelayed(tick[0], 1500);
+			};
+			fill(a, ctx, d, body);
+			sig[0] = sig(ctx);
+			panel.postDelayed(tick[0], 1500);
+		}
+
+		static boolean hide(MainActivityDelegate a) {
+			ViewGroup c = a.findViewById(android.R.id.content);
+			View v = (c == null) ? null : c.findViewWithTag(TAG);
+			if (v == null) return false;
+			c.removeView(v);
+			return true;
+		}
+
+		private static String sig(Context ctx) {
+			boolean shz = false;
+			try {
+				shz = seyirShizukuReady();
+			} catch (Throwable ignore) {
+			}
+			return "" + granted(ctx, android.Manifest.permission.ACCESS_FINE_LOCATION)
+					+ granted(ctx, android.Manifest.permission.RECORD_AUDIO)
+					+ ((android.os.Build.VERSION.SDK_INT < 33) || granted(ctx, "android.permission.POST_NOTIFICATIONS"))
+					+ batteryOk(ctx) + android.provider.Settings.canDrawOverlays(ctx) + Ext.granted(ctx)
+					+ accessibilityOn(ctx) + android.provider.Settings.System.canWrite(ctx)
+					+ appEnabled(ctx, "com.google.android.apps.maps") + shz;
+		}
+
+		private static void fill(MainActivityDelegate a, Context ctx, float d, LinearLayout body) {
+			body.removeAllViews();
+			String pkg = ctx.getPackageName();
+			android.net.Uri app = android.net.Uri.parse("package:" + pkg);
+			Intent details = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app);
+			int sdk = android.os.Build.VERSION.SDK_INT;
+			header(ctx, d, body, "GEREKLİ");
+			row(ctx, d, body, "Konum", "Hız göstergesi, yön, hava durumu ve yolculuk bilgisi için. "
+					+ "\"Uygulamayı kullanırken\" ve \"Tam konum\" seçin.",
+					granted(ctx, android.Manifest.permission.ACCESS_FINE_LOCATION), details);
+			row(ctx, d, body, "Bildirimler", "Oynatma denetimleri ve uyarılar için.",
+					(sdk < 33) || granted(ctx, "android.permission.POST_NOTIFICATIONS"), details);
+			row(ctx, d, body, "Pil kısıtlaması yok", "Yayın sürerken telefon Seyir'i arka planda durdurmasın. "
+					+ "Listede Seyir Auto'yu bulup \"Kısıtlama yok\" / \"Optimize etme\" seçin.",
+					batteryOk(ctx), new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+			row(ctx, d, body, "Diğer uygulamaların üzerinde göster", "Android Auto'dayken Google Haritalar'ı ve "
+					+ "ekran paylaşımını açabilmek için.",
+					android.provider.Settings.canDrawOverlays(ctx),
+					new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, app));
+
+			header(ctx, d, body, "SESLİ ASİSTAN");
+			row(ctx, d, body, "Mikrofon", "Sesli komutlar ve \"Hey Seyir\" için.",
+					granted(ctx, android.Manifest.permission.RECORD_AUDIO), details);
+
+			header(ctx, d, body, "DİĞER UYGULAMALARIN MÜZİĞİ");
+			row(ctx, d, body, "Bildirim erişimi", "YouTube, Spotify, YT Music gibi uygulamalarda çalanı "
+					+ "oynatıcıda göstermek ve kontrol etmek için.",
+					Ext.granted(ctx), new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+
+			header(ctx, d, body, "HARİTA KARTINDA TELEFON EKRANI");
+			row(ctx, d, body, "Erişilebilirlik", "Karta dokununca dokunuşu telefona iletmek için. Kilitliyse: "
+					+ "aşağıdaki \"Uygulama bilgisi\" > sağ üst ⋮ > \"Kısıtlanmış ayarlara izin ver\", sonra tekrar deneyin.",
+					accessibilityOn(ctx), new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));
+			row(ctx, d, body, "Sistem ayarlarını değiştir", "Yansıtma sırasında telefonu yan çevirmek için (isteğe bağlı).",
+					android.provider.Settings.System.canWrite(ctx),
+					new Intent(android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS, app));
+			row(ctx, d, body, "Google Haritalar", "Navigasyon ve kartta telefon ekranı için uygulama etkin olmalı.",
+					appEnabled(ctx, "com.google.android.apps.maps"),
+					new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+							android.net.Uri.parse("package:com.google.android.apps.maps")));
+			row(ctx, d, body, "Uygulama bilgisi", "Kısıtlanmış ayarlar, izinler, pil: Seyir Auto'nun ayar sayfası.",
+					null, details);
+
+			header(ctx, d, body, "İSTEĞE BAĞLI");
+			boolean shz = false;
+			try {
+				shz = seyirShizukuReady();
+			} catch (Throwable ignore) {
+			}
+			row(ctx, d, body, "Shizuku", "Telefon uygulamalarını araçta açmanın izin sormayan yolu (ayrı uygulama).",
+					shz, null, () -> seyirShizukuSetup(a));
+			TextView note = new TextView(ctx);
+			note.setText("Ekran paylaşımı izni kalıcı verilemez: harita kartında telefon ekranı her açıldığında "
+					+ "telefonda \"Başlat\"a dokunun (Android'in kuralı).");
+			note.setTextSize(13);
+			note.setTextColor(0xFF9A9BA1);
+			note.setPadding(0, (int) (18 * d), 0, 0);
+			body.addView(note);
+		}
+
+		private static boolean granted(Context ctx, String perm) {
+			return ctx.checkSelfPermission(perm) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+		}
+
+		private static boolean batteryOk(Context ctx) {
+			try {
+				var pm = (android.os.PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+				return pm.isIgnoringBatteryOptimizations(ctx.getPackageName());
+			} catch (Throwable ex) {
+				return false;
+			}
+		}
+
+		private static void header(Context ctx, float d, LinearLayout body, String t) {
+			TextView s = new TextView(ctx);
+			s.setText(t);
+			s.setTextSize(13);
+			s.setLetterSpacing(0.06f);
+			s.setTypeface(Typeface.DEFAULT_BOLD);
+			s.setTextColor(GOLD);
+			s.setPadding(0, (int) (18 * d), 0, (int) (6 * d));
+			body.addView(s);
+		}
+
+		private static void row(Context ctx, float d, LinearLayout body, String name, String desc, Boolean ok,
+				Intent open) {
+			row(ctx, d, body, name, desc, ok, open, null);
+		}
+
+		private static void row(Context ctx, float d, LinearLayout body, String name, String desc, Boolean ok,
+				Intent open, Runnable action) {
+			LinearLayout r = new LinearLayout(ctx);
+			r.setOrientation(LinearLayout.HORIZONTAL);
+			r.setGravity(Gravity.CENTER_VERTICAL);
+			r.setPadding((int) (14 * d), (int) (12 * d), (int) (12 * d), (int) (12 * d));
+			GradientDrawable g = new GradientDrawable();
+			g.setCornerRadius(16 * d);
+			g.setColor(0xFF17181D);
+			g.setStroke((int) d, (ok == null) ? 0xFF23252B : ok ? 0xFF2E5E3E : 0xFF6B2A2A);
+			r.setBackground(g);
+			LinearLayout tx = new LinearLayout(ctx);
+			tx.setOrientation(LinearLayout.VERTICAL);
+			TextView n = new TextView(ctx);
+			n.setText(name);
+			n.setTextSize(16);
+			n.setTypeface(Typeface.DEFAULT_BOLD);
+			n.setTextColor(0xFFFFFFFF);
+			tx.addView(n);
+			TextView ds = new TextView(ctx);
+			ds.setText(desc);
+			ds.setTextSize(12);
+			ds.setTextColor(0xFF9A9BA1);
+			tx.addView(ds);
+			if (ok != null) {
+				TextView st = new TextView(ctx);
+				st.setText(ok ? "✓ Verildi" : "✗ Verilmedi");
+				st.setTextSize(13);
+				st.setTypeface(Typeface.DEFAULT_BOLD);
+				st.setTextColor(ok ? 0xFF3DDC84 : 0xFFFF6B6B);
+				st.setPadding(0, (int) (4 * d), 0, 0);
+				tx.addView(st);
+			}
+			r.addView(tx, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+			TextView b = new TextView(ctx);
+			b.setText((ok != null && ok) ? "Ayar" : "Aç");
+			b.setTextSize(14);
+			b.setTypeface(Typeface.DEFAULT_BOLD);
+			b.setGravity(Gravity.CENTER);
+			b.setTextColor((ok != null && ok) ? 0xFFE6E6E8 : 0xFF111111);
+			GradientDrawable bg = new GradientDrawable();
+			bg.setCornerRadius(20 * d);
+			bg.setColor((ok != null && ok) ? 0xFF26272C : GOLD);
+			b.setBackground(bg);
+			b.setOnClickListener(v -> {
+				try {
+					if (action != null) action.run();
+					else if (open != null) ctx.startActivity(open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+				} catch (Throwable ex) {
+					try {
+						ctx.startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+								android.net.Uri.parse("package:" + ctx.getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+					} catch (Throwable ignore) {
+					}
+				}
+			});
+			var blp = new LinearLayout.LayoutParams((int) (76 * d), (int) (40 * d));
+			blp.setMargins((int) (10 * d), 0, 0, 0);
+			r.addView(b, blp);
+			var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+			lp.setMargins(0, (int) (5 * d), 0, (int) (5 * d));
+			body.addView(r, lp);
+		}
+	}
 
 	public static void addSeyirSettings(MainActivityDelegate a, me.aap.utils.pref.PreferenceSet set) {
 		var store = a.getPrefs();
@@ -5258,6 +5493,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			o.ctitle = "Seyir Auto sürümü";
 			o.csubtitle = "Sürüm " + me.aap.fermata.BuildConfig.VERSION_NAME;
 			o.clickListener = v -> say(a, "Seyir Auto " + me.aap.fermata.BuildConfig.VERSION_NAME);
+		});
+
+		set.addStringPref(o -> { // Tüm izinler tek ekranda (durumları ve açma düğmeleri)
+			o.store = store;
+			o.pref = PERMS_DUMMY;
+			o.ctitle = "Seyir izinleri";
+			o.csubtitle = "Hangi izin verildi, hangisi eksik: tek dokunuşla aç";
+			o.clickListener = v -> Perms.show(a);
 		});
 
 		var ai = seyir.subSet(o -> o.ctitle = "Sesli asistan ve Gemini");
