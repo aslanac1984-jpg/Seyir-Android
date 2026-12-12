@@ -2281,7 +2281,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		FrameLayout mapContent = new FrameLayout(ctx);
 		map.addView(mapContent, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 		boolean live = homePrefs(ctx).getBoolean("dash_map", true);
-		if (live) {
+		boolean mirror = homePrefs(ctx).getBoolean("dash_mirror", false);
+		if (mirror) {
+			mapContent.addView(mirrorView(ctx), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.MATCH_PARENT));
+		} else if (live) {
 			mapContent.addView(mapWebView(ctx), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 					ViewGroup.LayoutParams.MATCH_PARENT));
 		} else {
@@ -2307,6 +2311,30 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		var flp = new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.TOP | Gravity.END);
 		flp.setMargins(0, dp(8), dp(8), 0);
 		map.addView(full, flp);
+		// Harita / telefon ekranı geçişi: telefon ekranında Google Haritalar navigasyonu kartta görünür
+		TextView sw = new TextView(ctx);
+		sw.setText(mirror ? "HARİTA" : "TELEFON");
+		sw.setTextSize(11);
+		sw.setTypeface(Typeface.DEFAULT_BOLD);
+		sw.setLetterSpacing(0.08f);
+		sw.setTextColor(0xFF111214);
+		sw.setGravity(Gravity.CENTER);
+		sw.setPadding(dp(12), 0, dp(12), 0);
+		GradientDrawable swg = new GradientDrawable();
+		swg.setCornerRadius(dp(16));
+		swg.setColor(AMBER);
+		sw.setBackground(swg);
+		sw.setContentDescription(mirror ? "Haritaya dön" : "Telefon ekranını kartta göster");
+		sw.setOnClickListener(v -> {
+			boolean on = !homePrefs(v.getContext()).getBoolean("dash_mirror", false);
+			homePrefs(v.getContext()).edit().putBoolean("dash_mirror", on).apply();
+			if (on) openMapsApp(v.getContext());
+			else mirrorStop();
+			rebuild();
+		});
+		var swlp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32), Gravity.TOP | Gravity.START);
+		swlp.setMargins(dp(8), dp(10), 0, 0);
+		map.addView(sw, swlp);
 		headerView = mapContent;
 		videoSlot = new FrameLayout(ctx);
 		slotKeepsSpace = true;
@@ -2582,6 +2610,96 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (seg.get(k).equals("place") && (k + 1 < seg.size())) return seg.get(k + 1).replace('+', ' ');
 		}
 		return null;
+	}
+
+	/** Telefon ekranının yansıması (Fermata Mirror altyapısı): dokunuşlar telefona iletilir. */
+	private View mirrorView(Context ctx) {
+		FrameLayout f = new FrameLayout(ctx);
+		android.view.TextureView tv = new android.view.TextureView(ctx);
+		f.addView(tv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+		TextView msg = new TextView(ctx);
+		msg.setTextColor(TEXT);
+		msg.setTextSize(14);
+		msg.setGravity(Gravity.CENTER);
+		msg.setPadding(dp(20), dp(20), dp(20), dp(20));
+		f.addView(msg, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+		Runnable state = () -> f.post(() -> {
+			boolean run = me.aap.fermata.auto.SeyirMirror.isRunning();
+			msg.setVisibility(run ? View.GONE : View.VISIBLE);
+			msg.setText(me.aap.fermata.auto.SeyirMirror.isStarting()
+					? "Telefonda izinleri verin ve ekran paylaşımında \"Başlat\"a dokunun (tüm ekran)"
+					: "Telefon ekranı kapalı. Göstermek için dokunun.");
+		});
+		me.aap.fermata.auto.SeyirMirror.setListener(state);
+		state.run();
+		msg.setOnClickListener(v -> {
+			if (tv.isAvailable() && (mirrorSurface != null))
+				me.aap.fermata.auto.SeyirMirror.attach(mirrorSurface, tv.getWidth(), tv.getHeight(),
+						getResources().getDisplayMetrics().densityDpi);
+		});
+		tv.setSurfaceTextureListener(new android.view.TextureView.SurfaceTextureListener() {
+			@Override
+			public void onSurfaceTextureAvailable(@NonNull android.graphics.SurfaceTexture st, int w, int h) {
+				mirrorSurface = new android.view.Surface(st);
+				me.aap.fermata.auto.SeyirMirror.attach(mirrorSurface, w, h, getResources().getDisplayMetrics().densityDpi);
+			}
+
+			@Override
+			public void onSurfaceTextureSizeChanged(@NonNull android.graphics.SurfaceTexture st, int w, int h) {
+				if (mirrorSurface != null)
+					me.aap.fermata.auto.SeyirMirror.attach(mirrorSurface, w, h, getResources().getDisplayMetrics().densityDpi);
+			}
+
+			@Override
+			public boolean onSurfaceTextureDestroyed(@NonNull android.graphics.SurfaceTexture st) {
+				android.view.Surface s = mirrorSurface;
+				mirrorSurface = null;
+				if (s != null) {
+					me.aap.fermata.auto.SeyirMirror.detach(s);
+					s.release();
+				}
+				return true;
+			}
+
+			@Override
+			public void onSurfaceTextureUpdated(@NonNull android.graphics.SurfaceTexture st) {
+			}
+		});
+		tv.setOnTouchListener((v, e) -> {
+			boolean ok = me.aap.fermata.auto.SeyirMirror.touch(e);
+			if (!ok && (e.getActionMasked() == MotionEvent.ACTION_UP) && me.aap.fermata.auto.SeyirMirror.isRunning()
+					&& !accessibilityOn(v.getContext())) {
+				Toast.makeText(v.getContext(), "Karta dokunabilmek için telefonda Erişilebilirlik > Seyir Auto'yu açın",
+						Toast.LENGTH_LONG).show();
+			}
+			return true;
+		});
+		return f;
+	}
+
+	private android.view.Surface mirrorSurface;
+
+	private static void mirrorStop() {
+		try {
+			me.aap.fermata.auto.SeyirMirror.setListener(null);
+			me.aap.fermata.auto.SeyirMirror.stop();
+		} catch (Throwable ignore) {
+		}
+	}
+
+	private static boolean accessibilityOn(Context ctx) {
+		String s = android.provider.Settings.Secure.getString(ctx.getContentResolver(),
+				android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+		return (s != null) && s.contains(ctx.getPackageName());
+	}
+
+	/** Google Haritalar'ı telefonda öne getirir (kartta onun ekranı görünsün). */
+	static void openMapsApp(Context ctx) {
+		try {
+			Intent i = ctx.getPackageManager().getLaunchIntentForPackage("com.google.android.apps.maps");
+			if (i != null) ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+		} catch (Throwable ignore) {
+		}
 	}
 
 	private void releaseMap() {

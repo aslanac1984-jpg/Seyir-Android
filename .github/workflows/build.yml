@@ -48,6 +48,9 @@ jobs:
             cp seyir/HomeFragment.java Fermata/fermata/src/main/java/me/aap/fermata/ui/fragment/HomeFragment.java
           fi
           ls -l Fermata/fermata/src/main/java/me/aap/fermata/ui/fragment/HomeFragment.java
+          # Seyir'in Android Auto (auto) kaynakları: harita kartında telefon ekranı
+          cp seyir/.github/seyir/auto/*.java Fermata/fermata/src/auto/java/me/aap/fermata/auto/
+          ls Fermata/fermata/src/auto/java/me/aap/fermata/auto/SeyirMirror.java
           if [ -f seyir/FermataWebClient.java ]; then
             echo "Yeni FermataWebClient.java kullaniliyor"
             cp seyir/FermataWebClient.java Fermata/modules/web/src/main/java/me/aap/fermata/addon/web/FermataWebClient.java
