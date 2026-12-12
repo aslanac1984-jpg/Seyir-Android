@@ -571,3 +571,30 @@ patch(MIV,
       "\t\t\t\t\t\tgetSubtitle().setText(seyirSub);\n"
       "\t\t\t\t\t\tgetSubtitle().setVisibility((seyirSub == null) || (seyirSub.length() == 0) ? GONE : VISIBLE);\n",
       "seyirNoUrl")
+
+# 24) Liste gorunumunde bazi kanallar dev (izgara) kutu gibi gorunuyordu: izgara <-> liste
+#     degisince yalniz ekrandaki ogeler yenileniyor, geri donusum havuzundaki eski ogeler
+#     izgara duzeninde kalip listede tekrar kullaniliyordu. Oge baglanirken duzeni kontrol et.
+patch(MIV,
+      "\tpublic void applyLayout(Context ctx, boolean grid, float size) {\n\t\tremoveAllViews();\n",
+      "\tpublic boolean seyirGrid; // seyirLayoutFix\n\n"
+      "\tpublic void applyLayout(Context ctx, boolean grid, float size) {\n\t\tseyirGrid = grid;\n\t\tremoveAllViews();\n",
+      "seyirLayoutFix")
+patch(MILV,
+      "\tpublic boolean isSelectionActive() {\n",
+      "\tpublic boolean seyirIsGrid() { // seyirLayoutFix\n\t\treturn grid;\n\t}\n\n"
+      "\tpublic boolean isSelectionActive() {\n",
+      "seyirLayoutFix")
+patch("fermata/src/main/java/me/aap/fermata/ui/view/MediaItemViewHolder.java",
+      "\t\twrapper.setViewHolder(this);\n\t\tgetItemView().rebind(old, wrapper);\n",
+      "\t\twrapper.setViewHolder(this);\n"
+      "\t\tMediaItemView seyirV = getItemView(); // seyirLayoutFix\n"
+      "\t\tMediaItemListView seyirL = getListView();\n"
+      "\t\tif ((seyirL != null) && (seyirV.seyirGrid != seyirL.seyirIsGrid())) {\n"
+      "\t\t\tme.aap.fermata.ui.activity.MainActivityDelegate seyirA =\n"
+      "\t\t\t\t\tme.aap.fermata.ui.activity.MainActivityDelegate.get(seyirV.getContext());\n"
+      "\t\t\tseyirV.applyLayout(seyirV.getContext(), seyirL.seyirIsGrid(), seyirA.getPrefs().getTextIconSizePref(seyirA));\n"
+      "\t\t\tif (old == wrapper) old = null;\n"
+      "\t\t}\n"
+      "\t\tseyirV.rebind(old, wrapper);\n",
+      "seyirLayoutFix")
