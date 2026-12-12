@@ -3539,6 +3539,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			};
 
 			ViewTreeObserver.OnGlobalLayoutListener l = () -> {
+				menuFront(a, fl, d);
 				ActivityFragment f = a.getActiveFragment();
 				boolean home0 = f instanceof HomeFragment;
 				boolean video = a.isVideoMode();
@@ -3796,6 +3797,31 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		 * açıldıysa yatayda da dar kalıyor, sağdaki ayar düğmesi kenara sıkışıyordu.
 		 * Her yerleşimde ekran genişliğine göre yeniden ayarla; dar ekranda düğmeleri küçült.
 		 */
+		/**
+		 * Fermata'nın menüleri (uzun basma menüsü, araç / kontrol menüleri, asistan penceresi)
+		 * açıkken Seyir'in oynatıcı kartı ve düğmeleri menünün önüne geçmesin: menü açıkken
+		 * Fermata ekranını tümüyle öne alır, kapanınca eski yerine bırakır.
+		 */
+		private static void menuFront(MainActivityDelegate a, FrameLayout fl, float d) {
+			try {
+				View root = a.findViewById(R.id.main_activity);
+				if (root == null) return;
+				View top = root;
+				while ((top.getParent() instanceof View pv) && (pv != fl)) top = pv;
+				if (top.getParent() != fl) return;
+				boolean open = menuOpen(a, R.id.context_menu) || menuOpen(a, R.id.tool_menu)
+						|| menuOpen(a, R.id.control_menu) || menuOpen(a, R.id.nav_menu_view);
+				float z = open ? (200 * d) : 0f;
+				if (top.getTranslationZ() != z) top.setTranslationZ(z);
+			} catch (Throwable ignore) {
+			}
+		}
+
+		private static boolean menuOpen(MainActivityDelegate a, int id) {
+			View m = a.findViewById(id);
+			return (m != null) && (m.getVisibility() == View.VISIBLE);
+		}
+
 		private static void fitPlayerBar(LinearLayout pbar, FrameLayout fl, float d) {
 			int w = fl.getWidth(), h = fl.getHeight();
 			if ((w <= 0) || (h <= 0)) return;
