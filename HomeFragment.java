@@ -2434,6 +2434,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		w.setWebViewClient(new android.webkit.WebViewClient() {
 			@Override
 			public boolean shouldOverrideUrlLoading(android.webkit.WebView v, android.webkit.WebResourceRequest r) {
+				if (seyirNav(v, r.getUrl())) return true;
 				String sc = r.getUrl().getScheme();
 				// "Uygulamada aç" gibi intent:// bağlantıları açılmasın: kart içinde kalsın
 				return !("http".equals(sc) || "https".equals(sc));
@@ -2450,6 +2451,81 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		w.loadUrl(url);
 		mapWeb = w;
 		return w;
+	}
+
+	/** Navigasyon bağlantısıysa Google Haritalar navigasyonunu başlatır. */
+	public static boolean seyirNav(android.webkit.WebView view, android.net.Uri u) {
+		try {
+			if (u == null) return false;
+			String url = u.toString();
+			String host = (u.getHost() == null) ? "" : u.getHost();
+			boolean nav = url.startsWith("google.navigation:")
+					|| (host.equals("maps.app.goo.gl") && url.contains("navnp"))
+					|| url.contains("dir_action=navigate")
+					|| (url.startsWith("intent:") && url.contains("google.navigation"));
+			if (!nav) return false;
+			String dest = null;
+			if (url.startsWith("google.navigation:")) {
+				dest = android.net.Uri.parse(url.replace("google.navigation:", "google.navigation://x?")).getQueryParameter("q");
+			} else if (url.startsWith("intent:")) {
+				int k = url.indexOf("google.navigation:q=");
+				if (k >= 0) {
+					String q = url.substring(k + 20);
+					int e = q.indexOf('#');
+					if (e < 0) e = q.indexOf(';');
+					dest = android.net.Uri.decode((e > 0) ? q.substring(0, e) : q);
+				}
+			}
+			if (dest == null) {
+				String link = null;
+				try {
+					link = u.getQueryParameter("link");
+				} catch (Exception ignore) {
+				}
+				if (link != null) dest = destOf(android.net.Uri.parse(link));
+			}
+			if (dest == null) dest = destOf(u);
+			if ((dest == null) && (view != null) && (view.getUrl() != null)) dest = destOf(android.net.Uri.parse(view.getUrl()));
+			if (dest == null) return false;
+			Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("google.navigation:q=" + android.net.Uri.encode(dest)));
+			i.setPackage("com.google.android.apps.maps");
+			i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+			view.getContext().startActivity(i);
+			return true;
+		} catch (Exception ex) {
+			
+			return false;
+		}
+	}
+
+	/** Haritalar adresinden hedef: koordinat (!3d..!4d..), destination=, daddr=, /dir/../HEDEF, /place/AD */
+	private static String destOf(android.net.Uri u) {
+		if (u == null) return null;
+		String s = u.toString();
+		java.util.regex.Matcher m = java.util.regex.Pattern.compile("!3d(-?[0-9.]+)!4d(-?[0-9.]+)").matcher(s);
+		String coord = null;
+		while (m.find()) coord = m.group(1) + "," + m.group(2);
+		try {
+			String q = u.getQueryParameter("destination");
+			if (q == null) q = u.getQueryParameter("daddr");
+			if ((q != null) && !q.isEmpty()) return q;
+		} catch (Exception ignore) {
+		}
+		if (coord != null) return coord;
+		java.util.List<String> seg = u.getPathSegments();
+		for (int k = 0; k < seg.size(); k++) {
+			if (seg.get(k).equals("dir")) {
+				String last = null;
+				for (int j = k + 1; j < seg.size(); j++) {
+					String x = seg.get(j);
+					if (x.startsWith("@") || x.startsWith("data=") || x.startsWith("am=")) break;
+					if (!x.isEmpty()) last = x;
+				}
+				if (last != null) return last.replace('+', ' ');
+			}
+			if (seg.get(k).equals("place") && (k + 1 < seg.size())) return seg.get(k + 1).replace('+', ' ');
+		}
+		return null;
 	}
 
 	private void releaseMap() {

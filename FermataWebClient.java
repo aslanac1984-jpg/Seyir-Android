@@ -88,6 +88,9 @@ public class FermataWebClient extends WebViewClientCompat {
 	@Override
 	public boolean shouldOverrideUrlLoading(@NonNull WebView view,
 																					@NonNull WebResourceRequest request) {
+		// Seyir: Haritalar'da "Başlat" / "Yol tarifi" navigasyonu web'de yapılamıyor:
+		// gerçek Google Haritalar navigasyonunu (Android Auto'da kendi ekranı) aç
+		if (me.aap.fermata.ui.fragment.HomeFragment.seyirNav(view, request.getUrl())) return true;
 		// Seyir: intent://, tel:, market: gibi adresleri uygulamada ac
 		String scheme = request.getUrl().getScheme();
 		if (scheme != null && !scheme.equals("http") && !scheme.equals("https")) {
