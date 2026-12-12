@@ -2490,7 +2490,27 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("google.navigation:q=" + android.net.Uri.encode(dest)));
 			i.setPackage("com.google.android.apps.maps");
 			i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-			view.getContext().startActivity(i);
+			Context nc = view.getContext();
+			Toast.makeText(nc.getApplicationContext(), "Navigasyon: " + dest, Toast.LENGTH_SHORT).show();
+			try {
+				nc.startActivity(i);
+			} catch (Exception ex) {
+				Guard.log("navigasyon", ex);
+				Toast.makeText(nc.getApplicationContext(), "Google Haritalar açılamadı: " + ex.getMessage(),
+						Toast.LENGTH_LONG).show();
+				return true;
+			}
+			// Android, arka plandaki uygulamanın başka uygulama açmasını engelliyor; "Diğer
+			// uygulamaların üzerinde göster" izni varsa engel kalkar
+			if ((android.os.Build.VERSION.SDK_INT >= 23) && !android.provider.Settings.canDrawOverlays(nc)) {
+				Toast.makeText(nc.getApplicationContext(), "Açılmadıysa: telefonda Seyir Auto'ya "
+						+ "\"Diğer uygulamaların üzerinde göster\" iznini verin", Toast.LENGTH_LONG).show();
+				try {
+					nc.startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+							android.net.Uri.parse("package:" + nc.getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+				} catch (Exception ignore) {
+				}
+			}
 			return true;
 		} catch (Exception ex) {
 			
