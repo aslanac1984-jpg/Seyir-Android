@@ -4239,6 +4239,111 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			var pmlp = new FrameLayout.LayoutParams((int) (50 * d), (int) (50 * d), Gravity.BOTTOM | Gravity.END);
 			pmlp.setMargins(0, 0, (int) (16 * d), (int) (16 * d));
 			fl.addView(pMenu, pmlp);
+
+			// Tam ekran videoda altta süre çubuğu: geçen süre — kaydırılabilir çubuk — toplam süre
+			// (canlı yayında görünmez)
+			LinearLayout vSeek = new LinearLayout(ctx) {
+				@Override
+				public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+					keepCp(a);
+					return super.dispatchTouchEvent(e);
+				}
+			};
+			vSeek.setOrientation(LinearLayout.HORIZONTAL);
+			vSeek.setGravity(Gravity.CENTER_VERTICAL);
+			vSeek.setPadding((int) (16 * d), 0, (int) (16 * d), 0);
+			GradientDrawable vsbg = new GradientDrawable();
+			vsbg.setCornerRadius(24 * d);
+			vsbg.setColor(0xCC0B0B0C);
+			vsbg.setStroke((int) d, 0x33FFFFFF);
+			vSeek.setBackground(vsbg);
+			vSeek.setElevation(18 * d);
+			vSeek.setVisibility(View.GONE);
+			TextView vsPos = new TextView(ctx);
+			vsPos.setTextColor(0xFFFFFFFF);
+			vsPos.setTextSize(15);
+			vsPos.setTypeface(Typeface.DEFAULT_BOLD);
+			vsPos.setText("0:00");
+			TextView vsDur = new TextView(ctx);
+			vsDur.setTextColor(0xFFB8B9BF);
+			vsDur.setTextSize(15);
+			vsDur.setTypeface(Typeface.DEFAULT_BOLD);
+			vsDur.setText("0:00");
+			android.widget.SeekBar vsBar = new android.widget.SeekBar(ctx);
+			vsBar.setMax(1000);
+			vsBar.setProgressTintList(android.content.res.ColorStateList.valueOf(AMBER));
+			vsBar.setThumbTintList(android.content.res.ColorStateList.valueOf(AMBER));
+			vsBar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0x55FFFFFF));
+			vsBar.setPadding((int) (14 * d), (int) (10 * d), (int) (14 * d), (int) (10 * d));
+			long[] vsDurMs = {0};
+			boolean[] vsDrag = {false};
+			vsBar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+				@Override
+				public void onProgressChanged(android.widget.SeekBar sb, int p, boolean user) {
+					if (user && (vsDurMs[0] > 0)) vsPos.setText(fmtTime(vsDurMs[0] * p / 1000));
+				}
+
+				@Override
+				public void onStartTrackingTouch(android.widget.SeekBar sb) {
+					vsDrag[0] = true;
+				}
+
+				@Override
+				public void onStopTrackingTouch(android.widget.SeekBar sb) {
+					vsDrag[0] = false;
+					var cb = a.getMediaSessionCallback();
+					if ((cb != null) && (vsDurMs[0] > 0)) cb.onSeekTo(vsDurMs[0] * sb.getProgress() / 1000);
+				}
+			});
+			vSeek.addView(vsPos);
+			vSeek.addView(vsBar, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+			vSeek.addView(vsDur);
+			var vsklp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (50 * d),
+					Gravity.BOTTOM);
+			vsklp.setMargins((int) (88 * d), 0, (int) (82 * d), (int) (18 * d));
+			fl.addView(vSeek, vsklp);
+			boolean[] vsOn = {false};
+			Runnable[] vsTick = new Runnable[1];
+			vsTick[0] = () -> {
+				if (!vsOn[0]) {
+					setVis(vSeek, false);
+					return;
+				}
+				long pos = 0, dur = 0;
+				boolean live = true;
+				try {
+					var cb = a.getMediaSessionCallback();
+					PlayableItem cur = a.getCurrentPlayable();
+					if ((cb != null) && (cur != null) && !cur.isStream()) {
+						live = false;
+						var st = cb.getPlaybackState();
+						if (st != null) {
+							pos = st.getPosition();
+							if (cb.isPlaying() && (st.getLastPositionUpdateTime() > 0))
+								pos += (long) ((SystemClock.elapsedRealtime() - st.getLastPositionUpdateTime())
+										* st.getPlaybackSpeed());
+						}
+						var md = cb.getSession().getController().getMetadata();
+						if (md != null) dur = md.getLong(android.support.v4.media.MediaMetadataCompat.METADATA_KEY_DURATION);
+					}
+				} catch (Exception ignore) {
+				}
+				boolean show = !live && (dur > 0);
+				setVis(vSeek, show);
+				if (show) {
+					vsDurMs[0] = dur;
+					pos = Math.max(0, Math.min(pos, dur));
+					if (!vsDrag[0]) {
+						vsBar.setProgress((int) (pos * 1000 / dur));
+						String ps = fmtTime(pos);
+						if (!ps.contentEquals(vsPos.getText())) vsPos.setText(ps);
+					}
+					String ds = fmtTime(dur);
+					if (!ds.contentEquals(vsDur.getText())) vsDur.setText(ds);
+				}
+				vSeek.postDelayed(vsTick[0], 500);
+			};
+
 			View tvBack = circle(ctx, d, IC_BACK, 56, AMBER, 0xCC0B0B0C, 0x66D9B25E, 1,
 					v -> { if (!seyirBack(a)) a.onBackPressed(); });
 			tvBack.setContentDescription("Geri");
@@ -4562,6 +4667,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				setVis(pbar, vbShow);
 				setVis(scrim, vbShow);
 				setVis(pMenu, vbShow);
+				if (vbShow != vsOn[0]) {
+					vsOn[0] = vbShow;
+					vSeek.removeCallbacks(vsTick[0]);
+					vsTick[0].run();
+				}
 				setVis(tvBack, vbShow);
 				setVis(tvHome, vbShow);
 				setVis(tvMic, vbShow);
