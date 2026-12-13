@@ -89,6 +89,27 @@
   #bThen { display:none; align-items:center; gap:8px; padding:6px 18px; background:rgba(0,0,0,.22); font-size:14px; }
   #bThen svg { width:22px; height:22px; stroke:#fff; fill:none; stroke-width:3.4; stroke-linecap:round; stroke-linejoin:round; }
 
+  /* Şeritler */
+  #lanes { display:none; gap:4px; padding:6px 14px 8px; background:rgba(0,0,0,.22); justify-content:center; }
+  .ln { width:34px; height:34px; border-radius:6px; display:flex; align-items:center; justify-content:center; opacity:.35; }
+  .ln.ok { opacity:1; background:rgba(255,255,255,.14); }
+  .ln svg { width:28px; height:28px; stroke:#fff; fill:none; stroke-width:3; stroke-linecap:round; stroke-linejoin:round; }
+  /* Yer kartı (uzun basınca) */
+  #sheet { position:absolute; z-index:9; right:10px; bottom:10px; display:none; flex-direction:column; gap:10px;
+           background:var(--card); box-shadow:var(--sh); border-radius:18px; padding:14px 16px; }
+  body.car #sheet { left:76px; max-width:520px; }
+  body.phone #sheet { left:10px; bottom:74px; max-width:520px; }
+  #shName { font-size:18px; font-weight:700; } #shSub { font-size:13px; color:var(--dim); margin-top:2px; }
+  #shBtns { display:flex; gap:8px; flex-wrap:wrap; }
+  #shBtns button { height:46px; padding:0 18px; border-radius:23px; border:0; font-size:15px; font-weight:700;
+                   background:var(--chip); color:var(--txt); }
+  #shBtns button.pri { background:var(--blue); color:#fff; }
+  body.night #shBtns button.pri { color:#202124; }
+  .del { font-style:normal; width:36px; height:36px; display:flex; align-items:center; justify-content:center;
+         border-radius:50%; color:var(--dim); font-size:18px; flex:none; }
+  .via div { width:20px; height:20px; border-radius:50%; background:#f29900; border:3px solid #fff; box-shadow:0 1px 4px rgba(0,0,0,.4); }
+  #stop { width:50px; padding:0; background:var(--chip); color:var(--txt); font-size:26px; display:none; }
+
   /* Alt kart */
   #card { position:absolute; z-index:6; right:10px; bottom:10px; display:none; align-items:center; gap:12px;
           background:var(--card); box-shadow:var(--sh); border-radius:18px; padding:12px 12px 12px 20px; }
@@ -177,10 +198,12 @@
     </div>
   </div>
   <div id="bThen"><span>Ardından</span><span id="thenIc"></span></div>
+  <div id="lanes"></div>
 </div>
 
 <div id="card">
   <div id="cInfo"><div id="cTime"></div><div id="cSub"></div></div>
+  <button class="cb" id="stop" title="Durak ekle">+</button>
   <button class="cb" id="go">Başlat</button>
   <button class="cb" id="cx">✕</button>
 </div>
@@ -188,6 +211,10 @@
 <div id="spd"><b id="spdV">--</b><span>km/sa</span></div>
 <div id="lim"></div>
 <div id="cam"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="13" height="10" rx="2"/><circle cx="9.5" cy="12" r="2.5"/><path d="M16 10l5-3v10l-5-3"/></svg><span id="camT"></span></div>
+<div id="sheet">
+  <div><div id="shName"></div><div id="shSub"></div></div>
+  <div id="shBtns"><button class="pri" id="shGo">Git</button><button id="shStop">Durak ekle</button><button id="shSave">Kaydet</button><button id="shX">✕</button></div>
+</div>
 <div id="toast"></div>
 
 <script>
@@ -330,8 +357,35 @@ function addRecent(it) {
   const r = recents().filter(x => x.name !== it.name || Math.abs(x.lat - it.lat) > 1e-4);
   r.unshift({ name:it.name, sub:it.sub, lat:it.lat, lon:it.lon }); store('seyir_recent', r.slice(0, 8));
 }
+function saved() { return store('seyir_saved') || []; }
+function showHome() {
+  res.innerHTML = '';
+  const sv = saved(), rc = recents();
+  if (sv.length) {
+    const h = document.createElement('div'); h.className = 'rh'; h.textContent = 'KAYITLI YERLER'; res.appendChild(h);
+    sv.forEach((it, i) => {
+      const d = document.createElement('div'); d.className = 'ri';
+      d.innerHTML = '<div class="t"><b></b><span></span></div><i class="del">✕</i>';
+      d.querySelector('b').textContent = '★ ' + it.name; d.querySelector('span').textContent = it.sub || '';
+      d.onclick = () => { closeSearch(); pick(it); };
+      d.querySelector('.del').onclick = ev => { ev.stopPropagation(); const a = saved(); a.splice(i, 1); store('seyir_saved', a); paintChips(); showHome(); toast('Silindi', 1000); };
+      res.appendChild(d);
+    });
+  }
+  if (rc.length) {
+    const h = document.createElement('div'); h.className = 'rh'; h.textContent = 'SON GİDİLENLER'; res.appendChild(h);
+    rc.forEach(it => {
+      const d = document.createElement('div'); d.className = 'ri';
+      d.innerHTML = '<div class="t"><b></b><span></span></div>';
+      d.querySelector('b').textContent = it.name; d.querySelector('span').textContent = it.sub || '';
+      d.onclick = () => { closeSearch(); pick(it); };
+      res.appendChild(d);
+    });
+  }
+  res.style.display = (sv.length || rc.length) ? 'block' : 'none';
+}
 async function search(text, auto) {
-  const t = text.trim(); if (!t) { showList(recents(), recents().length ? 'SON GİDİLENLER' : ''); return; }
+  const t = text.trim(); if (!t) { if (!auto) showHome(); return; }
   const ll = t.match(/^\s*(-?\d+(\.\d+)?)\s*,\s*(-?\d+(\.\d+)?)\s*$/);
   if (ll) { const it = { name:t, sub:'Koordinat', lat:+ll[1], lon:+ll[3] }; if (auto) return it; showList([it]); return; }
   const my = ++sSeq, c = here();
@@ -371,6 +425,7 @@ function paintChips() {
   const add = (html, fn) => { const c = document.createElement('div'); c.className = 'chip'; c.innerHTML = html; c.onclick = fn; ch.appendChild(c); };
   if (pl.ev) add('<b>⌂</b> Ev', () => goText(pl.ev, 'Ev'));
   if (pl.is) add('<b>▣</b> İş', () => goText(pl.is, 'İş'));
+  saved().forEach(it => add('<b>★</b> ' + it.name.replace(/</g, '&lt;').slice(0, 22), () => pick(it)));
   CATS.forEach(([n, t]) => add(n, () => nearby(n, t)));
 }
 paintChips();
@@ -380,7 +435,7 @@ async function goText(text, nm) {
   if (it) { if (nm) it.name = nm; pick(it); } else toast('Bulunamadı: ' + text);
 }
 q.addEventListener('focus', () => {
-  if (!q.value) search('');
+  if (!q.value) showHome();
   // Araç ekranında sayfa klavye açamıyor: Seyir'in araç klavyesi / sesle yazma
   if (isCar) { try { S.input(q.value); } catch (e) {} }
 });
@@ -396,7 +451,10 @@ q.addEventListener('input', () => {
 });
 q.addEventListener('keydown', e => { if (e.key === 'Enter') { clearTimeout(sTimer); search(q.value); q.blur(); } });
 $('qx').onclick = () => { q.value = ''; $('qx').style.display = 'none'; res.style.display = 'none'; try { S.stopInput(); } catch (e) {} };
-function closeSearch() { res.style.display = 'none'; q.blur(); try { S.stopInput(); } catch (e) {} }
+function closeSearch() {
+  res.style.display = 'none'; q.blur(); try { S.stopInput(); } catch (e) {}
+  if (nav) $('top').style.display = 'none';
+}
 map.on('click', closeSearch);
 
 // ---------- Rota (OSRM, alternatiflerle) ----------
@@ -424,9 +482,11 @@ function paintRoutes() {
   map.getSource('alts').setData({ type:'FeatureCollection',
     features: nav ? [] : routes.map((r, i) => r === route ? null : feat(r, i)).filter(Boolean) });
 }
+let via = null, vMark = null;
 async function getRoutes(from, to, alts) {
-  const url = 'https://router.project-osrm.org/route/v1/driving/' + from[1] + ',' + from[0] + ';' + to.lon + ',' + to.lat
-    + '?overview=full&geometries=geojson&steps=true' + (alts ? '&alternatives=3' : '');
+  const mid = via ? ';' + via.lon + ',' + via.lat : '';
+  const url = 'https://router.project-osrm.org/route/v1/driving/' + from[1] + ',' + from[0] + mid + ';' + to.lon + ',' + to.lat
+    + '?overview=full&geometries=geojson&steps=true' + (alts && !via ? '&alternatives=3' : '');
   const r = await fetch(url); const j = await r.json();
   if (!j.routes || !j.routes.length) throw new Error('rota yok');
   return j.routes;
@@ -443,7 +503,26 @@ function placeDest(it) {
   el.innerHTML = '<svg viewBox="0 0 30 40"><path d="M15 1C7 1 1 7 1 15c0 10 14 24 14 24s14-14 14-24C29 7 23 1 15 1z" fill="#ea4335" stroke="#b31412" stroke-width="1.5"/><circle cx="15" cy="15" r="5" fill="#7c0a06"/></svg>';
   dMark = new maplibregl.Marker({ element:el, anchor:'bottom' }).setLngLat([it.lon, it.lat]).addTo(map);
 }
+async function addStop(it) {
+  if (!nav || !dest || !pos) return;
+  via = it;
+  if (vMark) vMark.remove();
+  const el = document.createElement('div'); el.className = 'via'; el.innerHTML = '<div></div>';
+  vMark = new maplibregl.Marker({ element:el }).setLngLat([it.lon, it.lat]).addTo(map);
+  toast('Durak ekleniyor: ' + it.name, 3000);
+  try {
+    routes = await getRoutes(pos, dest, false); setRoute(routes[0]); cur = 1; said = {};
+    speak('Durak eklendi, ' + it.name); navTick();
+  } catch (e) { toast('Durak eklenemedi'); via = null; if (vMark) vMark.remove(); vMark = null; }
+}
+function clearVia() { via = null; if (vMark) vMark.remove(); vMark = null; }
+$('stop').onclick = () => {
+  // Navigasyonda: arama / yakındakiler açılır, seçilen yer durak olur
+  $('top').style.display = ''; showHome();
+  toast('Durak için bir yer seçin', 1800);
+};
 async function pick(it, start) {
+  if (nav) { addStop(it); return; }
   dest = it; addRecent(it); q.value = it.name; $('qx').style.display = 'flex';
   placeDest(it);
   if (!pos) { map.easeTo({ center:[it.lon, it.lat], zoom:16 }); toast('Konumun bekleniyor (kapalı alanda GPS çekmeyebilir), rota sonra çizilecek', 4000); waitPosThen(() => pick(it, start)); return; }
@@ -469,18 +548,19 @@ function showCard() {
   document.body.classList.add('card');
   $('card').style.display = 'flex';
   $('go').style.display = nav ? 'none' : '';
+  $('stop').style.display = nav ? 'flex' : 'none';
   updCard(route.duration, route.distance);
 }
 function updCard(sec, m) {
   $('cTime').innerHTML = fmtDur(sec) + '<small>' + fmtDist(m) + '</small>';
-  $('cSub').textContent = 'Varış ' + eta(sec) + (dest ? ' · ' + dest.name : '');
+  $('cSub').textContent = 'Varış ' + eta(sec) + (via ? ' · durak: ' + via.name : '') + (dest ? ' · ' + dest.name : '');
 }
 function clearRoute() {
   const was = nav;
   nav = false; try { S.navState(false); } catch (e) {}
   if (dMark) dMark.remove(); dMark = null;
-  route = null; routes = []; steps = []; dest = null; paintRoutes();
-  $('card').style.display = 'none'; $('banner').style.display = 'none';
+  route = null; routes = []; steps = []; dest = null; clearVia(); paintRoutes();
+  $('card').style.display = 'none'; $('banner').style.display = 'none'; $('lanes').style.display = 'none';
   document.body.classList.remove('card');
   $('top').style.display = ''; q.value = ''; $('qx').style.display = 'none';
   if (was) map.easeTo({ pitch:0, bearing:0, padding:{ top:0, bottom:0, left:0, right:0 }, duration:500 });
@@ -569,6 +649,10 @@ function navTick() {
   while (s && d < 25 && s.maneuver.type !== 'arrive') { cur++; said = {}; s = steps[cur]; if (s) d = dist(pos, ll(s)); }
   if (!s) return;
   if (s.maneuver.type === 'arrive' && d < 30) {
+    if (cur < steps.length - 1) { // ara durak
+      speak('Durağa ulaştınız' + (via ? ', ' + via.name : '')); toast('Durağa ulaştınız', 3000);
+      clearVia(); cur++; said = {}; return;
+    }
     speak('Hedefinize ulaştınız'); toast('Hedefinize ulaştınız', 4000); clearRoute(); return;
   }
   $('arrow').innerHTML = arrowSvg(s);
@@ -576,8 +660,11 @@ function navTick() {
   $('bText').textContent = instr(s);
   $('bStreet').textContent = s.name || s.ref || '';
   const nx = steps[cur + 1];
-  if (nx && dist(ll(s), ll(nx)) < 300) { $('bThen').style.display = 'flex'; $('thenIc').innerHTML = arrowSvg(nx); }
+  // "Ardından" yalnız iki gerçek dönüş art arda gelince
+  const turn = x => x && !(/^(new name|continue|notification|depart)$/.test(x.maneuver.type) && (x.maneuver.modifier || 'straight') === 'straight');
+  if (turn(nx) && dist(ll(s), ll(nx)) < 200) { $('bThen').style.display = 'flex'; $('thenIc').innerHTML = arrowSvg(nx); }
   else $('bThen').style.display = 'none';
+  paintLanes(s, d);
   let rm = d, rs = 0;
   for (let k = cur; k < steps.length; k++) { rm += steps[k].distance; rs += steps[k].duration; }
   const prev = steps[cur - 1];
@@ -592,8 +679,67 @@ function navTick() {
   }
 }
 
+// ---------- Şerit bilgisi ----------
+const LANE_ANG = { 'straight':0, 'slight right':40, 'right':90, 'sharp right':135, 'slight left':-40, 'left':-90, 'sharp left':-135 };
+function laneSvg(ind) {
+  if (ind === 'uturn') return '<svg viewBox="0 0 32 32"><path d="M20 28V13a5 5 0 00-10 0v4"/><path d="M6 13l4 4 4-4"/></svg>';
+  const a = LANE_ANG[ind] != null ? LANE_ANG[ind] : 0;
+  return '<svg viewBox="0 0 32 32"><g transform="rotate(' + a + ' 16 22)"><path d="M16 30V8M10 14l6-6 6 6"/></g></svg>';
+}
+function paintLanes(s, d) {
+  const el = $('lanes');
+  const x = s.intersections && s.intersections[0];
+  const lanes = x && x.lanes;
+  if (!lanes || lanes.length < 2 || d > 800) { el.style.display = 'none'; return; }
+  el.innerHTML = lanes.map(l => {
+    const ind = (l.indications || ['straight'])[0];
+    return '<div class="ln' + (l.valid ? ' ok' : '') + '">' + laneSvg(ind === 'none' ? 'straight' : ind) + '</div>';
+  }).join('');
+  el.style.display = 'flex';
+}
+
+// ---------- Uzun basınca: yer kartı (Git / Durak ekle / Kaydet) ----------
+let shItem = null, lpT = null, lpStart = null, sheetAt = 0;
+async function openSheet(lngLat) {
+  if (shItem && Date.now() - sheetAt < 900) return; // aynı uzun basış iki kez gelmesin
+  sheetAt = Date.now(); clearTimeout(lpT);
+  const it = { name:'Seçilen yer', sub:'', lat:lngLat.lat, lon:lngLat.lng };
+  shItem = it;
+  $('shName').textContent = it.name; $('shSub').textContent = it.lat.toFixed(5) + ', ' + it.lon.toFixed(5);
+  $('shStop').style.display = nav ? '' : 'none';
+  $('shGo').style.display = nav ? 'none' : '';
+  $('sheet').style.display = 'flex';
+  try {
+    const r = await fetch('https://photon.komoot.io/reverse?lat=' + it.lat + '&lon=' + it.lon);
+    const j = await r.json(); const f = j.features && j.features[0];
+    if (f && shItem === it) { const l = label(f); it.name = l.name; it.sub = l.sub; $('shName').textContent = l.name; $('shSub').textContent = l.sub; }
+  } catch (e) {}
+}
+function closeSheet() { $('sheet').style.display = 'none'; shItem = null; }
+$('shX').onclick = closeSheet;
+$('shGo').onclick = () => { const it = shItem; closeSheet(); if (it) pick(it); };
+$('shStop').onclick = () => { const it = shItem; closeSheet(); if (it) addStop(it); };
+$('shSave').onclick = () => {
+  const it = shItem; if (!it) return;
+  const a = saved().filter(x => Math.abs(x.lat - it.lat) > 1e-5 || Math.abs(x.lon - it.lon) > 1e-5);
+  a.unshift({ name:it.name, sub:it.sub, lat:it.lat, lon:it.lon }); store('seyir_saved', a.slice(0, 20));
+  paintChips(); closeSheet(); toast('Kaydedildi: ' + it.name, 1800);
+};
+map.on('contextmenu', e => openSheet(e.lngLat));
+map.on('touchstart', e => {
+  clearTimeout(lpT);
+  if (e.originalEvent.touches && e.originalEvent.touches.length > 1) return;
+  lpStart = e.point; const at = e.lngLat;
+  lpT = setTimeout(() => openSheet(at), 650);
+});
+map.on('touchmove', e => { if (lpStart && (Math.abs(e.point.x - lpStart.x) > 12 || Math.abs(e.point.y - lpStart.y) > 12)) clearTimeout(lpT); });
+map.on('touchend', () => clearTimeout(lpT));
+map.on('touchcancel', () => clearTimeout(lpT));
+map.on('click', () => { if ($('sheet').style.display === 'flex' && Date.now() - sheetAt > 900) closeSheet(); });
+
 // ---------- Düğmeler ----------
 $('bBack').onclick = () => {
+  if ($('sheet').style.display === 'flex') { closeSheet(); return; }
   if (res.style.display === 'block') { closeSearch(); return; }
   if (route && !nav) { clearRoute(); return; }
   try { S.back(); } catch (e) {}
@@ -689,6 +835,7 @@ window.seyirGo = async function (text) {
 };
 // Java'dan: donanım Geri tuşu. true: harita kendi içinde geri gitti
 window.seyirBackKey = function () {
+  if ($('sheet').style.display === 'flex') { closeSheet(); return true; }
   if (res.style.display === 'block') { closeSearch(); return true; }
   if (route && !nav) { clearRoute(); return true; }
   return false;
