@@ -4479,6 +4479,21 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				MAPS_H.post(() -> SeyirMap.speak(t));
 			}
 
+			/** Ayarlardaki Ev / İş adresleri (haritada hızlı düğme). */
+			@android.webkit.JavascriptInterface
+			public String places() {
+				try {
+					MainActivityDelegate a = act;
+					if (a == null) return "{}";
+					var o = new org.json.JSONObject();
+					o.put("ev", a.getPrefs().getStringPref(Extra.HOME_ADDR));
+					o.put("is", a.getPrefs().getStringPref(Extra.WORK_ADDR));
+					return o.toString();
+				} catch (Throwable ex) {
+					return "{}";
+				}
+			}
+
 			/** Araç ekranında arama kutusu: Seyir'in araç klavyesi (sesli komut açıksa önce sesle yazma). */
 			@android.webkit.JavascriptInterface
 			public void input(String cur) {
@@ -10752,7 +10767,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				speak(what + " adresi kayıtlı değil. Ayarlar, Seyir, Sürüş bölümünden yazabilirsiniz.");
 				return true;
 			}
-			openWebStatic(a, "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination="
+			if (SeyirMap.enabled(a)) SeyirMap.show(a, addr); // Seyir Harita: navigasyonu kendisi başlatır
+			else openWebStatic(a, "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination="
 					+ android.net.Uri.encode(addr));
 			say(a, "Yol tarifi: " + what);
 			return true;
