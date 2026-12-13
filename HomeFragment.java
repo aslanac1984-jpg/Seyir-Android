@@ -4165,6 +4165,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			YtmDrive ytmD = new YtmDrive(a, ctx, d);
 			fl.addView(ytmD.root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 					ViewGroup.LayoutParams.MATCH_PARENT));
+			// YouTube · açılışta hızlı erişim, izlerken video + yan liste
+			YtHub ytH = new YtHub(a, ctx, d);
+			fl.addView(ytH.root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.MATCH_PARENT));
 			View ytSplit = circle(ctx, d, IC_SPLIT, 46, 0xFFFFFFFF, 0xCC17181C, 0xFF3A3B42, 1,
 					v -> toggleYoutubeSplit(a));
 			ytSplit.setContentDescription("YouTube ekranını böl");
@@ -4605,9 +4609,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				wbar.update(browser);
 				boolean ytm = show && Dock.isYtMusic(a, f);
 				ytmD.update(ytm);
+				boolean ytp = show && isYoutube(f);
+				ytH.update(ytp);
 				if (bar.getVisibility() != (barShow ? View.VISIBLE : View.GONE))
 					bar.setVisibility(barShow ? View.VISIBLE : View.GONE);
-				setVis(webBackHome, webMin && !browser && !ytm);
+				setVis(webBackHome, webMin && !browser && !ytm && !ytp);
 
 				// Seyir oynatıcısı: listelerde / ayarlarda bir şey çalıyorsa (YouTube ve web hariç)
 				boolean lShow = show && !isWeb(f) && !isYoutube(f) && !isYoutubePlaying(a)
@@ -4728,18 +4734,21 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				setVis(webHome, isWeb(f) && !show && !vbShow);
 				// Geri düğmesi: normal web ekranında hep, tam ekranda dokununca 4 sn
 				webFs[0] = isWeb(f) && !show && !vbShow;
-				setVis(webBack, ((show && isWeb(f)) && !browser && !ytm)
+				setVis(webBack, ((show && isWeb(f)) && !browser && !ytm && !ytp)
 						|| (webFs[0] && System.currentTimeMillis() < fsShowUntil[0]));
 				// Yatay ekranda web sayfası soldan 64 dp kayar: düğmeler bu boş şeritte durur,
 				// YT Müzik / Haritalar'ın sol menüsünü kapatmaz.
 				boolean land = fl.getWidth() > fl.getHeight();
 				boolean strip = (show && isWeb(f)) && land && !browser;
-				int stripW = (strip || ytm) ? (int) (64 * d) : (browser ? wbar.railW : 0);
+				int stripW = (strip || ytm || ytp) ? (int) (64 * d) : (browser ? wbar.railW : 0);
+				int rightW = ytH.rightSpace();
 				if (body != null && body.getLayoutParams() instanceof
 						androidx.constraintlayout.widget.ConstraintLayout.LayoutParams slp
-						&& (slp.leftMargin != stripW)) {
+						&& ((slp.leftMargin != stripW) || (slp.rightMargin != rightW))) {
 					slp.leftMargin = stripW;
 					slp.setMarginStart(stripW);
+					slp.rightMargin = rightW;
+					slp.setMarginEnd(rightW);
 					body.setLayoutParams(slp);
 				}
 				int wbWant = liftH[0] + ((webFs[0] || strip) ? (int) (16 * d) : webBackBottom);
@@ -5686,9 +5695,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private static final String STATE_JS = "(function(){try{var v=document.querySelector('video');"
 				+ "var m=navigator.mediaSession&&navigator.mediaSession.metadata;var a='';"
 				+ "if(m&&m.artwork&&m.artwork.length){a=m.artwork[m.artwork.length-1].src;}"
+				+ "if(!a){var im=document.querySelector('ytmusic-player-bar img.image, ytmusic-player-bar img');if(im)a=im.src||'';}"
+				+ "var vid='';try{vid=new URLSearchParams(location.search).get('v')||'';}catch(e){}"
 				+ "var lk=document.querySelector('ytmusic-player-bar ytmusic-like-button-renderer');"
 				+ "var rp=document.querySelector('ytmusic-player-bar .repeat');"
-				+ "return JSON.stringify({t:m?m.title:'',ar:m?m.artist:'',art:a,c:v?v.currentTime:0,"
+				+ "return JSON.stringify({t:m?m.title:'',ar:m?m.artist:'',art:a,vid:vid,c:v?v.currentTime:0,"
 				+ "d:(v&&isFinite(v.duration))?v.duration:0,p:v?!v.paused:false,"
 				+ "lk:lk?(lk.getAttribute('like-status')||''):'',"
 				+ "rp:rp?(rp.getAttribute('title')||rp.getAttribute('aria-label')||''):''});}catch(e){return '{}';}})()";
@@ -6057,7 +6068,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				String rp = o.optString("rp", "").toLowerCase(java.util.Locale.ROOT);
 				boolean rOn = !rp.isEmpty() && !(rp.contains("kapalı") || rp.contains("off"));
 				((LineIcon) bRepeat.getDrawable()).setColor(rOn ? AMBER : 0xFFFFFFFF);
-				loadArt(o.optString("art", ""));
+				String au = o.optString("art", "");
+				if (au.startsWith("data:") || au.startsWith("blob:")) au = "";
+				// Küçük resim (=w60-h60) yerine büyüğü; hiç yoksa videonun kapağı
+				au = au.replaceAll("=w\\d+-h\\d+", "=w544-h544");
+				String vid = o.optString("vid", "");
+				if (au.isEmpty() && !vid.isEmpty()) au = "https://i.ytimg.com/vi/" + vid + "/hqdefault.jpg";
+				loadArt(au);
 			} catch (Throwable ignore) {
 			}
 		}
@@ -6071,21 +6088,32 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 			new Thread(() -> {
 				try {
-					var con = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
-					con.setConnectTimeout(8000);
-					con.setReadTimeout(8000);
-					try (var in = con.getInputStream()) {
-						android.graphics.Bitmap bm = android.graphics.BitmapFactory.decodeStream(in);
-						if (bm != null) art.post(() -> {
-							if (url.equals(artUrl)) art.setImageBitmap(bm);
-						});
-					}
+					android.graphics.Bitmap bm = fetchBitmap(url);
+					if (bm != null) art.post(() -> {
+						if (url.equals(artUrl)) art.setImageBitmap(bm);
+					});
 				} catch (Throwable ignore) {
 				}
 			}, "SeyirYtmArt").start();
 		}
 
-		private static String fmt(double sec) {
+		static android.graphics.Bitmap fetchBitmap(String url) {
+			try {
+				var con = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+				con.setConnectTimeout(8000);
+				con.setReadTimeout(8000);
+				con.setInstanceFollowRedirects(true);
+				con.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 "
+						+ "(KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36");
+				try (var in = con.getInputStream()) {
+					return android.graphics.BitmapFactory.decodeStream(in);
+				}
+			} catch (Throwable ex) {
+				return null;
+			}
+		}
+
+		static String fmt(double sec) {
 			long s0 = (long) Math.max(0, sec);
 			return (s0 >= 3600) ? String.format(java.util.Locale.US, "%d:%02d:%02d", s0 / 3600, (s0 / 60) % 60, s0 % 60)
 					: String.format(java.util.Locale.US, "%d:%02d", s0 / 60, s0 % 60);
@@ -6100,6 +6128,578 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				}
 			}
 			if (!seyirBack(a)) a.onBackPressed();
+		}
+	}
+
+	// ---- YouTube: açılışta hızlı erişim (B), izlerken video + yan liste (C) ----
+	static final class YtHub {
+		final FrameLayout root;
+		private final MainActivityDelegate a;
+		private final float d;
+		private final LinearLayout rail, hub, side, recentRow, list;
+		private final ImageView bBack, bHub, bSearch, bSplit, bMic, bHome;
+		private final ImageView sPrev, sPlay, sNext, sFull;
+		private final LineIcon sPlayIc;
+		private final TextView sTitle, sTime, recentLabel;
+		private final android.widget.EditText search;
+		private final android.util.LruCache<String, android.graphics.Bitmap> thumbs = new android.util.LruCache<>(40);
+		private int styledTheme = -1;
+		private boolean shown, hubMode = true, watch;
+		private int sideW;
+		private String listSig = "", firstNext = "", lastSaveV = "";
+		private long lastSave;
+		private final Runnable poll = this::poll;
+		private static final String STATE_JS = "(function(){try{var v=document.querySelector('video');var u=location.href;var w=u.indexOf('/watch')>=0;var cur='';try{cur=new URLSearchParams(location.search).get('v')||'';}catch(e){}var t='';var h=document.querySelector('.slim-video-information-title, .slim-video-metadata-header h2, h2.slim-video-information-title');if(h)t=h.textContent.trim();if(!t){t=document.title.replace(/ - YouTube$/,'');}var items=[],seen={};seen[cur]=1;if(w){var as=document.querySelectorAll('a[href*=\"/watch?v=\"]');for(var i=0;i<as.length&&items.length<12;i++){var a=as[i];var m=(a.getAttribute('href')||'').match(/[?&]v=([\\w-]{11})/);if(!m||seen[m[1]])continue;var tt='';var p=a.closest('ytm-video-with-context-renderer, ytm-compact-video-renderer, ytm-media-item, ytm-rich-item-renderer');var hh=(p||a).querySelector('h3, .media-item-headline, .compact-media-item-headline');if(hh)tt=hh.textContent.trim();if(!tt)tt=(a.getAttribute('aria-label')||'').trim();if(!tt)continue;seen[m[1]]=1;var ch='';if(p){var y=p.querySelector('.media-item-byline, .compact-media-item-byline, ytm-badge-and-byline-renderer');if(y)ch=y.textContent.trim().split('\\n')[0];}items.push({v:m[1],t:tt.substring(0,140),ch:ch.substring(0,60)});}}return JSON.stringify({u:u,w:w,v:cur,t:t,c:v?v.currentTime:0,d:(v&&isFinite(v.duration))?v.duration:0,p:v?!v.paused:false,items:items});}catch(e){return '{}';}})()";
+
+		YtHub(MainActivityDelegate a, Context ctx, float d) {
+			this.a = a;
+			this.d = d;
+			root = new FrameLayout(ctx);
+			root.setElevation(16 * d);
+			root.setVisibility(View.GONE);
+
+			rail = new LinearLayout(ctx);
+			rail.setOrientation(LinearLayout.VERTICAL);
+			rail.setGravity(Gravity.CENTER_HORIZONTAL);
+			rail.setPadding(0, (int) (10 * d), 0, (int) (10 * d));
+			bBack = btn(ctx, IC_BACK, "Geri", 46, v -> back());
+			bHub = btn(ctx, IC_GRID, "YouTube hızlı erişim", 46, v -> {
+				hubMode = true;
+				android.webkit.WebView wv = web();
+				if (watch && (wv != null)) wv.loadUrl(YT_HOME);
+				refresh();
+			});
+			bSearch = btn(ctx, IC_SEARCH, "Ara", 46, v -> {
+				hubMode = true;
+				android.webkit.WebView wv = web();
+				if (watch && (wv != null)) wv.loadUrl(YT_HOME);
+				refresh();
+				focusSearch();
+			});
+			bSplit = btn(ctx, IC_SPLIT, "Ekranı böl", 46, v -> Dock.toggleYoutubeSplit(a));
+			bMic = btn(ctx, IC_MIC, "Sesli asistan", 46, v -> a.startVoiceAssistant());
+			bHome = btn(ctx, IC_HOME, "Ana sayfa", 46, v -> Dock.home(a));
+			rail.addView(bBack, lp(46, 0));
+			rail.addView(bHub, lp(46, 8));
+			rail.addView(bSearch, lp(46, 8));
+			rail.addView(bSplit, lp(46, 8));
+			rail.addView(new View(ctx), new LinearLayout.LayoutParams(1, 0, 1f));
+			rail.addView(bMic, lp(46, 8));
+			rail.addView(bHome, lp(46, 8));
+			android.widget.ScrollView rs = new android.widget.ScrollView(ctx);
+			rs.setFillViewport(true);
+			rs.setVerticalScrollBarEnabled(false);
+			rs.addView(rail, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.MATCH_PARENT));
+			rs.setTag("rail");
+			root.addView(rs, new FrameLayout.LayoutParams((int) (64 * d), ViewGroup.LayoutParams.MATCH_PARENT,
+					Gravity.START));
+
+			// ---- B · Hızlı erişim ----
+			hub = new LinearLayout(ctx);
+			hub.setOrientation(LinearLayout.VERTICAL);
+			hub.setPadding((int) (22 * d), (int) (16 * d), (int) (22 * d), (int) (16 * d));
+			hub.setClickable(true);
+			LinearLayout sp = new LinearLayout(ctx);
+			sp.setOrientation(LinearLayout.HORIZONTAL);
+			sp.setGravity(Gravity.CENTER_VERTICAL);
+			sp.setPadding((int) (18 * d), 0, (int) (8 * d), 0);
+			sp.setTag("pill");
+			ImageView si = new ImageView(ctx);
+			si.setImageDrawable(new LineIcon(IC_SEARCH, 0xFF9A9BA1, (int) (2.2f * d)));
+			sp.addView(si, new LinearLayout.LayoutParams((int) (22 * d), (int) (22 * d)));
+			search = new android.widget.EditText(ctx);
+			search.setHint("YouTube'da ara");
+			search.setHintTextColor(0xFF8A8B91);
+			search.setTextSize(17);
+			search.setSingleLine(true);
+			search.setBackground(null);
+			search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+			search.setPadding((int) (12 * d), 0, 0, 0);
+			search.setOnEditorActionListener((v, id, ev) -> {
+				String q = v.getText().toString().trim();
+				if (q.isEmpty()) return true;
+				hideKeyboard(v);
+				v.setText("");
+				open("https://m.youtube.com/results?search_query=" + android.net.Uri.encode(q));
+				return true;
+			});
+			sp.addView(search, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+			hub.addView(sp, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (54 * d)));
+			recentLabel = label(ctx, "İzlemeye devam et");
+			hub.addView(recentLabel);
+			recentRow = new LinearLayout(ctx);
+			recentRow.setOrientation(LinearLayout.HORIZONTAL);
+			android.widget.HorizontalScrollView rh = new android.widget.HorizontalScrollView(ctx);
+			rh.setHorizontalScrollBarEnabled(false);
+			rh.addView(recentRow);
+			rh.setTag("recentScroll");
+			hub.addView(rh, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.WRAP_CONTENT));
+			LinearLayout grid = new LinearLayout(ctx);
+			grid.setOrientation(LinearLayout.HORIZONTAL);
+			grid.setPadding(0, (int) (16 * d), 0, 0);
+			grid.addView(big(ctx, IC_PLAY, "Ana sayfa", YT_HOME), glp(0));
+			grid.addView(big(ctx, IC_LIST, "Abonelikler", "https://m.youtube.com/feed/subscriptions"), glp(12));
+			grid.addView(big(ctx, IC_TIMER, "Sonra izle", "https://m.youtube.com/playlist?list=WL"), glp(12));
+			grid.addView(big(ctx, IC_REFRESH, "Geçmiş", "https://m.youtube.com/feed/history"), glp(12));
+			hub.addView(grid, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+			android.widget.ScrollView hs = new android.widget.ScrollView(ctx);
+			hs.setFillViewport(true);
+			hs.addView(hub, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.MATCH_PARENT));
+			hs.setTag("hub");
+			var hlp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+			hlp.leftMargin = (int) (64 * d);
+			root.addView(hs, hlp);
+
+			// ---- C · İzlerken sağda: başlık, büyük düğmeler, sıradakiler ----
+			side = new LinearLayout(ctx);
+			side.setOrientation(LinearLayout.VERTICAL);
+			side.setPadding((int) (14 * d), (int) (12 * d), (int) (14 * d), (int) (8 * d));
+			side.setClickable(true);
+			sTitle = new TextView(ctx);
+			sTitle.setTextSize(16);
+			sTitle.setTypeface(Typeface.DEFAULT_BOLD);
+			sTitle.setMaxLines(2);
+			sTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+			side.addView(sTitle);
+			sTime = new TextView(ctx);
+			sTime.setTextSize(12);
+			sTime.setPadding(0, (int) (2 * d), 0, (int) (8 * d));
+			side.addView(sTime);
+			LinearLayout ctl = new LinearLayout(ctx);
+			ctl.setOrientation(LinearLayout.HORIZONTAL);
+			ctl.setGravity(Gravity.CENTER);
+			sPrev = btn(ctx, IC_PREV, "Önceki video", 52, v -> {
+				android.webkit.WebView wv = web();
+				if ((wv != null) && wv.canGoBack()) wv.goBack();
+			});
+			sPlayIc = new LineIcon(IC_PAUSE, 0xFF111214, (int) (3 * d));
+			sPlay = btn(ctx, IC_PAUSE, "Oynat / Durdur", 66, v -> {
+				js("(function(){var v=document.querySelector('video');if(v){if(v.paused)v.play();else v.pause();}})()");
+				v.postDelayed(poll, 300);
+			});
+			sPlay.setImageDrawable(sPlayIc);
+			int pp = (int) (19 * d);
+			sPlay.setPadding(pp, pp, pp, pp);
+			sNext = btn(ctx, IC_NEXT, "Sonraki video", 52, v -> {
+				if (!firstNext.isEmpty()) open("https://m.youtube.com/watch?v=" + firstNext);
+			});
+			sFull = btn(ctx, IC_UP, "Tam ekran", 46, v -> js("(function(){try{var b=document.querySelector("
+					+ "'.fullscreen-icon, button.fullscreen-icon, .ytp-fullscreen-button');if(b){b.click();return;}"
+					+ "var p=document.querySelector('#player-container-id, #player, .player-container')"
+					+ "||document.querySelector('video');if(p&&p.requestFullscreen)p.requestFullscreen();}catch(e){}})()"));
+			ctl.addView(sPrev, hlp(52, 0));
+			ctl.addView(sPlay, hlp(66, 14));
+			ctl.addView(sNext, hlp(52, 14));
+			ctl.addView(sFull, hlp(46, 14));
+			side.addView(ctl);
+			side.addView(label(ctx, "Sıradaki"));
+			list = new LinearLayout(ctx);
+			list.setOrientation(LinearLayout.VERTICAL);
+			android.widget.ScrollView ls = new android.widget.ScrollView(ctx);
+			ls.addView(list);
+			side.addView(ls, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+			root.addView(side, new FrameLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
+		}
+
+		private TextView label(Context ctx, String t) {
+			TextView l = new TextView(ctx);
+			l.setText(t);
+			l.setTextSize(14);
+			l.setTypeface(Typeface.DEFAULT_BOLD);
+			l.setPadding(0, (int) (14 * d), 0, (int) (8 * d));
+			l.setTag("label");
+			return l;
+		}
+
+		private LinearLayout.LayoutParams lp(int sz, int top) {
+			var l = new LinearLayout.LayoutParams((int) (sz * d), (int) (sz * d));
+			l.setMargins(0, (int) (top * d), 0, 0);
+			return l;
+		}
+
+		private LinearLayout.LayoutParams hlp(int sz, int left) {
+			var l = new LinearLayout.LayoutParams((int) (sz * d), (int) (sz * d));
+			l.setMargins((int) (left * d), 0, 0, 0);
+			return l;
+		}
+
+		private LinearLayout.LayoutParams glp(int left) {
+			var l = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+			l.setMargins((int) (left * d), 0, 0, 0);
+			return l;
+		}
+
+		private ImageView btn(Context ctx, int icon, String desc, int sz, View.OnClickListener l) {
+			ImageView b = new ImageView(ctx);
+			b.setImageDrawable(new LineIcon(icon, 0xFFFFFFFF, (int) (2.2f * d)));
+			int p = (int) (sz * d * 0.26f);
+			b.setPadding(p, p, p, p);
+			b.setContentDescription(desc);
+			b.setOnClickListener(l);
+			b.setOnTouchListener((v, e) -> {
+				int act = e.getActionMasked();
+				if (act == MotionEvent.ACTION_DOWN) v.animate().scaleX(0.9f).scaleY(0.9f).setDuration(70).start();
+				else if ((act == MotionEvent.ACTION_UP) || (act == MotionEvent.ACTION_CANCEL))
+					v.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
+				return false;
+			});
+			return b;
+		}
+
+		private View big(Context ctx, int icon, String name, String url) {
+			LinearLayout q = new LinearLayout(ctx);
+			q.setOrientation(LinearLayout.VERTICAL);
+			q.setGravity(Gravity.CENTER);
+			q.setMinimumHeight((int) (96 * d));
+			ImageView ic = new ImageView(ctx);
+			ic.setImageDrawable(new LineIcon(icon, AMBER, (int) (2.4f * d)));
+			q.addView(ic, new LinearLayout.LayoutParams((int) (34 * d), (int) (34 * d)));
+			TextView t = new TextView(ctx);
+			t.setText(name);
+			t.setTextSize(15);
+			t.setTypeface(Typeface.DEFAULT_BOLD);
+			t.setGravity(Gravity.CENTER);
+			t.setPadding(0, (int) (8 * d), 0, 0);
+			q.addView(t);
+			q.setTag("big");
+			q.setContentDescription(name);
+			q.setOnClickListener(v -> open(url));
+			q.setOnTouchListener((v, e) -> {
+				int act = e.getActionMasked();
+				if (act == MotionEvent.ACTION_DOWN) v.animate().scaleX(0.95f).scaleY(0.95f).setDuration(70).start();
+				else if ((act == MotionEvent.ACTION_UP) || (act == MotionEvent.ACTION_CANCEL))
+					v.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
+				return false;
+			});
+			return q;
+		}
+
+		private void style() {
+			if (styledTheme == themeId) return;
+			styledTheme = themeId;
+			int[] c = THEME_COLORS[themeId];
+			GradientDrawable rb = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+					new int[]{(c[0] & 0x00FFFFFF) | 0xFA000000, (c[1] & 0x00FFFFFF) | 0xF2000000});
+			rb.setCornerRadii(new float[]{0, 0, 22 * d, 22 * d, 22 * d, 22 * d, 0, 0});
+			rb.setStroke((int) d, (CARD_STROKE & 0x00FFFFFF) | 0x66000000);
+			root.findViewWithTag("rail").setBackground(rb);
+			root.findViewWithTag("hub").setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+					new int[]{c[0], mix(c[0], c[1], 0.6f)}));
+			GradientDrawable sb = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+					new int[]{(c[1] & 0x00FFFFFF) | 0xF5000000, (c[0] & 0x00FFFFFF) | 0xFA000000});
+			sb.setStroke((int) d, (CARD_STROKE & 0x00FFFFFF) | 0x55000000);
+			side.setBackground(sb);
+			for (ImageView v : new ImageView[]{bHub, bSearch, bSplit, bHome, sPrev, sNext, sFull})
+				circleBg(v, c[1], c[2]);
+			circleBg(bBack, c[1], 0xFFE24B4A);
+			((LineIcon) bBack.getDrawable()).setColor(0xFFFF6B6B);
+			GradientDrawable mg = new GradientDrawable();
+			mg.setShape(GradientDrawable.OVAL);
+			mg.setColor(AMBER);
+			bMic.setBackground(mg);
+			((LineIcon) bMic.getDrawable()).setColor(0xFF111214);
+			GradientDrawable pg = new GradientDrawable();
+			pg.setShape(GradientDrawable.OVAL);
+			pg.setColor(AMBER);
+			sPlay.setBackground(pg);
+			View pill = hub.findViewWithTag("pill");
+			GradientDrawable pl = new GradientDrawable();
+			pl.setCornerRadius(27 * d);
+			pl.setColor(c[1]);
+			pl.setStroke((int) (1.5f * d), (AMBER & 0x00FFFFFF) | 0x99000000);
+			pill.setBackground(pl);
+			search.setTextColor(TEXT);
+			sTitle.setTextColor(TEXT);
+			sTime.setTextColor(TEXT_DIM);
+			paint(root, c);
+		}
+
+		private void paint(ViewGroup g, int[] c) {
+			for (int i = 0; i < g.getChildCount(); i++) {
+				View v = g.getChildAt(i);
+				if ("label".equals(v.getTag())) {
+					((TextView) v).setTextColor(TEXT_DIM);
+				} else if ("big".equals(v.getTag())) {
+					GradientDrawable q = new GradientDrawable();
+					q.setCornerRadius(20 * d);
+					q.setColor((c[1] & 0x00FFFFFF) | 0xF0000000);
+					q.setStroke((int) d, c[2]);
+					v.setBackground(q);
+					ViewGroup qg = (ViewGroup) v;
+					((LineIcon) ((ImageView) qg.getChildAt(0)).getDrawable()).setColor(AMBER);
+					((TextView) qg.getChildAt(1)).setTextColor(TEXT);
+				} else if (v instanceof ViewGroup vg) {
+					paint(vg, c);
+				}
+			}
+		}
+
+		private void circleBg(View v, int fill, int stroke) {
+			GradientDrawable g = new GradientDrawable();
+			g.setShape(GradientDrawable.OVAL);
+			g.setColor(fill);
+			g.setStroke((int) d, stroke);
+			v.setBackground(g);
+		}
+
+		/** İzlerken sağdaki listenin genişliği (sayfa bu kadar daralır). */
+		int rightSpace() {
+			return (shown && watch) ? sideW : 0;
+		}
+
+		void update(boolean on) {
+			if (on) style();
+			if (on != shown) {
+				shown = on;
+				root.setVisibility(on ? View.VISIBLE : View.GONE);
+				root.removeCallbacks(poll);
+				if (on) {
+					hubMode = !isWatchUrl();
+					fillRecent();
+					poll();
+				} else {
+					hideKeyboard(search);
+				}
+			}
+			int w = root.getWidth();
+			int want = (w > 0) ? Math.max((int) (240 * d), (int) (w * 0.34f)) : (int) (280 * d);
+			if (want != sideW) {
+				sideW = want;
+				var slp = side.getLayoutParams();
+				slp.width = sideW;
+				side.setLayoutParams(slp);
+			}
+			if (on) refresh();
+		}
+
+		private boolean isWatchUrl() {
+			android.webkit.WebView wv = web();
+			String u = (wv == null) ? null : wv.getUrl();
+			return (u != null) && u.contains("/watch");
+		}
+
+		private void refresh() {
+			watch = isWatchUrl();
+			if (watch) hubMode = false;
+			Dock.setVis(root.findViewWithTag("hub"), shown && hubMode && !watch);
+			Dock.setVis(side, shown && watch);
+		}
+
+		android.webkit.WebView web() {
+			ActivityFragment f = a.getActiveFragment();
+			return (f == null) ? null : webViewOf(a, f.getFragmentId());
+		}
+
+		private void js(String code) {
+			android.webkit.WebView wv = web();
+			if (wv != null) wv.evaluateJavascript(code, null);
+		}
+
+		private void open(String url) {
+			hubMode = false;
+			android.webkit.WebView wv = web();
+			if (wv != null) wv.loadUrl(url);
+			refresh();
+		}
+
+		private void focusSearch() {
+			search.requestFocus();
+			var imm = (android.view.inputmethod.InputMethodManager) search.getContext()
+					.getSystemService(Context.INPUT_METHOD_SERVICE);
+			if (imm != null) search.post(() -> imm.showSoftInput(search, 0));
+		}
+
+		private static void hideKeyboard(View v) {
+			var imm = (android.view.inputmethod.InputMethodManager) v.getContext()
+					.getSystemService(Context.INPUT_METHOD_SERVICE);
+			if (imm != null) imm.hideSoftInputFromWindow(v.getWindowToken(), 0);
+		}
+
+		private void back() {
+			android.webkit.WebView wv = web();
+			if (!hubMode && (wv != null) && wv.canGoBack()) {
+				wv.goBack();
+				return;
+			}
+			if (!hubMode) {
+				hubMode = true;
+				refresh();
+				return;
+			}
+			if (!seyirBack(a)) a.onBackPressed();
+		}
+
+		private void poll() {
+			root.removeCallbacks(poll);
+			if (!shown) return;
+			refresh();
+			if (watch) {
+				android.webkit.WebView wv = web();
+				if (wv != null) wv.evaluateJavascript(STATE_JS, this::apply);
+			}
+			root.postDelayed(poll, 1000);
+		}
+
+		private void apply(String res) {
+			try {
+				if ((res == null) || res.equals("null")) return;
+				org.json.JSONObject o = new org.json.JSONObject(new org.json.JSONArray("[" + res + "]").getString(0));
+				if (!o.optBoolean("w", false)) return;
+				String t = o.optString("t", "");
+				if (!t.contentEquals(sTitle.getText())) sTitle.setText(t);
+				double c = o.optDouble("c", 0), du = o.optDouble("d", 0);
+				sTime.setText((du > 0) ? (YtmDrive.fmt(c) + " / " + YtmDrive.fmt(du)) : "");
+				sPlayIc.setType(o.optBoolean("p", false) ? IC_PAUSE : IC_PLAY2);
+				String v = o.optString("v", "");
+				saveRecent(v, t, c, du);
+				org.json.JSONArray items = o.optJSONArray("items");
+				StringBuilder sig = new StringBuilder();
+				if (items != null) for (int i = 0; i < items.length(); i++) sig.append(items.getJSONObject(i).optString("v"));
+				if (!sig.toString().equals(listSig)) {
+					listSig = sig.toString();
+					fillList(items);
+				}
+			} catch (Throwable ignore) {
+			}
+		}
+
+		private void fillList(org.json.JSONArray items) throws org.json.JSONException {
+			list.removeAllViews();
+			firstNext = "";
+			if (items == null) return;
+			Context ctx = list.getContext();
+			for (int i = 0; i < items.length(); i++) {
+				org.json.JSONObject it = items.getJSONObject(i);
+				String id = it.optString("v");
+				if (i == 0) firstNext = id;
+				list.addView(videoRow(ctx, id, it.optString("t"), it.optString("ch")));
+			}
+		}
+
+		private View videoRow(Context ctx, String id, String t, String ch) {
+			LinearLayout r = new LinearLayout(ctx);
+			r.setOrientation(LinearLayout.HORIZONTAL);
+			r.setPadding(0, (int) (5 * d), 0, (int) (5 * d));
+			ImageView th = thumb(ctx, id, 8);
+			r.addView(th, new LinearLayout.LayoutParams((int) (112 * d), (int) (63 * d)));
+			LinearLayout tx = new LinearLayout(ctx);
+			tx.setOrientation(LinearLayout.VERTICAL);
+			tx.setPadding((int) (10 * d), 0, 0, 0);
+			TextView tt = new TextView(ctx);
+			tt.setText(t);
+			tt.setTextSize(13);
+			tt.setTextColor(TEXT);
+			tt.setMaxLines(2);
+			tt.setEllipsize(android.text.TextUtils.TruncateAt.END);
+			tx.addView(tt);
+			if (!ch.isEmpty()) {
+				TextView c = new TextView(ctx);
+				c.setText(ch);
+				c.setTextSize(11);
+				c.setTextColor(TEXT_DIM);
+				c.setSingleLine(true);
+				tx.addView(c);
+			}
+			r.addView(tx, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+			r.setOnClickListener(v -> open("https://m.youtube.com/watch?v=" + id));
+			return r;
+		}
+
+		private ImageView thumb(Context ctx, String id, int radiusDp) {
+			ImageView th = new ImageView(ctx);
+			th.setScaleType(ImageView.ScaleType.CENTER_CROP);
+			GradientDrawable bg = new GradientDrawable();
+			bg.setCornerRadius(radiusDp * d);
+			bg.setColor(THEME_COLORS[themeId][1]);
+			th.setBackground(bg);
+			th.setClipToOutline(true);
+			th.setOutlineProvider(new android.view.ViewOutlineProvider() {
+				@Override
+				public void getOutline(View v, android.graphics.Outline o) {
+					o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), radiusDp * d);
+				}
+			});
+			android.graphics.Bitmap bm = thumbs.get(id);
+			if (bm != null) {
+				th.setImageBitmap(bm);
+			} else {
+				new Thread(() -> {
+					android.graphics.Bitmap b = YtmDrive.fetchBitmap("https://i.ytimg.com/vi/" + id + "/mqdefault.jpg");
+					if (b == null) return;
+					thumbs.put(id, b);
+					th.post(() -> th.setImageBitmap(b));
+				}, "SeyirYtThumb").start();
+			}
+			return th;
+		}
+
+		// ---- İzlemeye devam et: Seyir'de izlediklerin (yerinden devam) ----
+		private void saveRecent(String v, String t, double c, double du) {
+			if (v.isEmpty() || (du <= 0)) return;
+			long now = SystemClock.uptimeMillis();
+			if (v.equals(lastSaveV) && (now - lastSave < 5000)) return;
+			lastSaveV = v;
+			lastSave = now;
+			try {
+				var prefs = homePrefs(root.getContext());
+				org.json.JSONArray old = new org.json.JSONArray(prefs.getString("yt_recent", "[]"));
+				org.json.JSONArray nw = new org.json.JSONArray();
+				// Neredeyse bitmiş videolar listeden çıkar
+				if (c < du - 30) nw.put(new org.json.JSONObject().put("v", v).put("t", t).put("c", c).put("d", du));
+				for (int i = 0; (i < old.length()) && (nw.length() < 8); i++) {
+					org.json.JSONObject o = old.getJSONObject(i);
+					if (!v.equals(o.optString("v"))) nw.put(o);
+				}
+				prefs.edit().putString("yt_recent", nw.toString()).apply();
+			} catch (Throwable ignore) {
+			}
+		}
+
+		private void fillRecent() {
+			recentRow.removeAllViews();
+			Context ctx = recentRow.getContext();
+			int n = 0;
+			try {
+				org.json.JSONArray arr = new org.json.JSONArray(homePrefs(ctx).getString("yt_recent", "[]"));
+				for (int i = 0; i < arr.length(); i++) {
+					org.json.JSONObject o = arr.getJSONObject(i);
+					String id = o.optString("v");
+					double c = o.optDouble("c", 0), du = o.optDouble("d", 0);
+					LinearLayout card = new LinearLayout(ctx);
+					card.setOrientation(LinearLayout.VERTICAL);
+					FrameLayout tb = new FrameLayout(ctx);
+					tb.addView(thumb(ctx, id, 12), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+							ViewGroup.LayoutParams.MATCH_PARENT));
+					View prog = new View(ctx);
+					prog.setBackgroundColor(0xFFE24B4A);
+					prog.setPivotX(0);
+					prog.setScaleX((du > 0) ? (float) Math.min(1, c / du) : 0f);
+					tb.addView(prog, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (4 * d),
+							Gravity.BOTTOM));
+					card.addView(tb, new LinearLayout.LayoutParams((int) (190 * d), (int) (107 * d)));
+					TextView tt = new TextView(ctx);
+					tt.setText(o.optString("t"));
+					tt.setTextSize(13);
+					tt.setTextColor(TEXT);
+					tt.setMaxLines(2);
+					tt.setEllipsize(android.text.TextUtils.TruncateAt.END);
+					tt.setPadding(0, (int) (6 * d), 0, 0);
+					card.addView(tt, new LinearLayout.LayoutParams((int) (190 * d), ViewGroup.LayoutParams.WRAP_CONTENT));
+					long at = (long) Math.max(0, c - 3);
+					card.setOnClickListener(v -> open("https://m.youtube.com/watch?v=" + id + "&t=" + at + "s"));
+					var clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+							ViewGroup.LayoutParams.WRAP_CONTENT);
+					clp.setMargins((n == 0) ? 0 : (int) (12 * d), 0, 0, 0);
+					recentRow.addView(card, clp);
+					n++;
+				}
+			} catch (Throwable ignore) {
+			}
+			Dock.setVis(recentLabel, n > 0);
+			Dock.setVis(root.findViewWithTag("recentScroll"), n > 0);
 		}
 	}
 
