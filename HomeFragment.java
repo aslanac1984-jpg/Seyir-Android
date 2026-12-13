@@ -4309,37 +4309,37 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					setVis(vSeek, false);
 					return;
 				}
-				long pos = 0, dur = 0;
-				boolean live = true;
+				long vs_pos = 0, vs_dur = 0;
+				boolean vs_live = true;
 				try {
-					var cb = a.getMediaSessionCallback();
-					PlayableItem cur = a.getCurrentPlayable();
-					if ((cb != null) && (cur != null) && !cur.isStream()) {
-						live = false;
-						var st = cb.getPlaybackState();
-						if (st != null) {
-							pos = st.getPosition();
-							if (cb.isPlaying() && (st.getLastPositionUpdateTime() > 0))
-								pos += (long) ((SystemClock.elapsedRealtime() - st.getLastPositionUpdateTime())
-										* st.getPlaybackSpeed());
+					var vs_cb = a.getMediaSessionCallback();
+					PlayableItem vs_cur = a.getCurrentPlayable();
+					if ((vs_cb != null) && (vs_cur != null) && !vs_cur.isStream()) {
+						vs_live = false;
+						var vs_st = vs_cb.getPlaybackState();
+						if (vs_st != null) {
+							vs_pos = vs_st.getPosition();
+							if (vs_cb.isPlaying() && (vs_st.getLastPositionUpdateTime() > 0))
+								vs_pos += (long) ((SystemClock.elapsedRealtime() - vs_st.getLastPositionUpdateTime())
+										* vs_st.getPlaybackSpeed());
 						}
-						var md = cb.getSession().getController().getMetadata();
-						if (md != null) dur = md.getLong(android.support.v4.media.MediaMetadataCompat.METADATA_KEY_DURATION);
+						var vs_md = vs_cb.getSession().getController().getMetadata();
+						if (vs_md != null) vs_dur = vs_md.getLong(android.support.v4.media.MediaMetadataCompat.METADATA_KEY_DURATION);
 					}
 				} catch (Exception ignore) {
 				}
-				boolean show = !live && (dur > 0);
-				setVis(vSeek, show);
-				if (show) {
-					vsDurMs[0] = dur;
-					pos = Math.max(0, Math.min(pos, dur));
+				boolean vs_show = !vs_live && (vs_dur > 0);
+				setVis(vSeek, vs_show);
+				if (vs_show) {
+					vsDurMs[0] = vs_dur;
+					vs_pos = Math.max(0, Math.min(vs_pos, vs_dur));
 					if (!vsDrag[0]) {
-						vsBar.setProgress((int) (pos * 1000 / dur));
-						String ps = fmtTime(pos);
-						if (!ps.contentEquals(vsPos.getText())) vsPos.setText(ps);
+						vsBar.setProgress((int) (vs_pos * 1000 / vs_dur));
+						String vs_ps = fmtTime(vs_pos);
+						if (!vs_ps.contentEquals(vsPos.getText())) vsPos.setText(vs_ps);
 					}
-					String ds = fmtTime(dur);
-					if (!ds.contentEquals(vsDur.getText())) vsDur.setText(ds);
+					String vs_ds = fmtTime(vs_dur);
+					if (!vs_ds.contentEquals(vsDur.getText())) vsDur.setText(vs_ds);
 				}
 				vSeek.postDelayed(vsTick[0], 500);
 			};
