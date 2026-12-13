@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Seyir Harita</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root { --bg:#111216; --card:rgba(22,23,28,.94); --line:rgba(255,255,255,.12); --txt:#f2f2f4; --dim:#9a9ba3;
+          --acc:#f0b04a; --blue:#4da3ff; --green:#3ddc84; --red:#ff5c5c; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--txt);
+               font-family:Roboto, system-ui, sans-serif; overflow:hidden; user-select:none; }
+  #map { position:absolute; inset:0; background:#191a1f; }
+  .leaflet-control-attribution { background:rgba(0,0,0,.45)!important; color:#888!important; font-size:9px!important; }
+  .leaflet-control-attribution a { color:#999!important; }
+  .leaflet-control-zoom { display:none; }
+
+  /* Düğmeler: araçta solda (sürücü tarafı) dikey, telefonda altta yatay */
+  #rail { position:absolute; z-index:500; display:flex; gap:10px; }
+  body.car #rail { left:10px; top:10px; bottom:10px; flex-direction:column; }
+  body.phone #rail { left:10px; right:10px; bottom:10px; flex-direction:row; }
+  .rb { width:56px; height:56px; border-radius:50%; background:var(--card); border:1px solid var(--line);
+        display:flex; align-items:center; justify-content:center; flex:none; }
+  .rb:active { transform:scale(.92); }
+  .rb svg { width:26px; height:26px; stroke:#fff; fill:none; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; }
+  .rb.on svg { stroke:var(--acc); }
+  .sp { flex:1; }
+  .gbtn { font-size:13px; font-weight:700; color:#fff; }
+
+  /* Arama */
+  #top { position:absolute; z-index:600; top:10px; right:10px; }
+  body.car #top { left:80px; max-width:560px; }
+  body.phone #top { left:10px; }
+  #sbox { display:flex; align-items:center; height:56px; border-radius:28px; background:var(--card);
+          border:1px solid var(--line); padding:0 8px 0 18px; }
+  #sbox svg { width:22px; height:22px; stroke:var(--dim); fill:none; stroke-width:2.2; stroke-linecap:round; flex:none; }
+  #q { flex:1; height:100%; background:none; border:0; outline:0; color:var(--txt); font-size:18px; padding:0 12px; }
+  #q::placeholder { color:var(--dim); }
+  #qx { width:44px; height:44px; display:none; align-items:center; justify-content:center; }
+  #res { margin-top:8px; background:var(--card); border:1px solid var(--line); border-radius:18px;
+         overflow:auto; max-height:60vh; display:none; }
+  .ri { padding:12px 18px; border-bottom:1px solid var(--line); }
+  .ri:last-child { border-bottom:0; }
+  .ri:active { background:rgba(255,255,255,.06); }
+  .ri b { display:block; font-size:16px; }
+  .ri span { display:block; font-size:13px; color:var(--dim); margin-top:2px; }
+  .rh { padding:10px 18px 4px; font-size:12px; color:var(--acc); font-weight:700; letter-spacing:.5px; }
+
+  /* Navigasyon şeridi (üstte) */
+  #banner { position:absolute; z-index:650; top:10px; right:10px; display:none; align-items:center; gap:16px;
+            background:#1f6f4a; border-radius:22px; padding:12px 18px; box-shadow:0 6px 20px rgba(0,0,0,.4); }
+  body.car #banner { left:80px; max-width:600px; }
+  body.phone #banner { left:10px; }
+  #arrow { width:64px; height:64px; flex:none; }
+  #arrow svg { width:64px; height:64px; stroke:#fff; fill:none; stroke-width:3; stroke-linecap:round; stroke-linejoin:round; }
+  #bDist { font-size:30px; font-weight:800; line-height:1; }
+  #bText { font-size:18px; margin-top:4px; }
+  #bStreet { font-size:14px; opacity:.85; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+  /* Alt kart: rota önizleme / navigasyon */
+  #card { position:absolute; z-index:640; right:10px; bottom:10px; display:none; align-items:center; gap:14px;
+          background:var(--card); border:1px solid var(--line); border-radius:22px; padding:12px 14px 12px 20px; }
+  body.car #card { left:80px; max-width:600px; }
+  body.phone #card { left:10px; bottom:76px; }
+  #cInfo { flex:1; min-width:0; }
+  #cTime { font-size:24px; font-weight:800; color:var(--green); }
+  #cSub { font-size:14px; color:var(--dim); margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .cb { height:52px; padding:0 20px; border-radius:26px; border:0; font-size:16px; font-weight:800; flex:none; }
+  #go { background:var(--green); color:#0b1a12; }
+  #cx { width:52px; padding:0; background:rgba(255,255,255,.08); color:#fff; font-size:22px; }
+
+  /* Hız */
+  #spd { position:absolute; z-index:500; right:10px; width:72px; height:72px; border-radius:50%; background:var(--card);
+         border:2px solid var(--line); display:flex; flex-direction:column; align-items:center; justify-content:center; }
+  body.car #spd { bottom:10px; }
+  body.phone #spd { bottom:76px; }
+  body.card #spd { display:none; }
+  #spd b { font-size:24px; line-height:1; }
+  #spd span { font-size:10px; color:var(--dim); }
+
+  #toast { position:absolute; z-index:900; left:50%; top:50%; transform:translate(-50%,-50%); background:var(--card);
+           border:1px solid var(--line); padding:14px 22px; border-radius:16px; font-size:16px; display:none; text-align:center; }
+
+  .me { width:30px; height:30px; }
+  .me div { width:30px; height:30px; border-radius:50%; background:var(--blue); border:3px solid #fff;
+            box-shadow:0 0 0 6px rgba(77,163,255,.25); display:flex; align-items:center; justify-content:center; }
+  .me svg { width:16px; height:16px; fill:#fff; }
+  .dst div { width:22px; height:22px; border-radius:50% 50% 50% 0; background:var(--red); border:3px solid #fff; transform:rotate(-45deg); }
+</style>
+</head>
+<body class="car">
+<div id="map"></div>
+
+<div id="rail">
+  <div class="rb" id="bBack" title="Geri"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></div>
+  <div class="rb" id="bHome" title="Ana sayfa"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg></div>
+  <div class="sp"></div>
+  <div class="rb" id="bCenter" title="Konumuma git"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></div>
+  <div class="rb" id="bMute" title="Sesli yönlendirme"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path id="mw" d="M16 9a4 4 0 010 6M18.5 6.5a7.5 7.5 0 010 11"/></svg></div>
+  <div class="rb gbtn" id="bGoogle" title="Google Haritalar">G</div>
+</div>
+
+<div id="top">
+  <div id="sbox">
+    <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+    <input id="q" type="text" placeholder="Nereye gidiyoruz?" autocomplete="off" enterkeyhint="search">
+    <div id="qx"><svg viewBox="0 0 24 24" style="stroke:#fff"><path d="M6 6l12 12M18 6L6 18"/></svg></div>
+  </div>
+  <div id="res"></div>
+</div>
+
+<div id="banner">
+  <div id="arrow"></div>
+  <div style="min-width:0">
+    <div id="bDist"></div>
+    <div id="bText"></div>
+    <div id="bStreet"></div>
+  </div>
+</div>
+
+<div id="card">
+  <div id="cInfo"><div id="cTime"></div><div id="cSub"></div></div>
+  <button class="cb" id="go">Başlat</button>
+  <button class="cb" id="cx">✕</button>
+</div>
+
+<div id="spd"><b id="spdV">--</b><span>km/sa</span></div>
+<div id="toast"></div>
+
+<script>
+'use strict';
+// ---------- Seyir köprüsü (Java) ----------
+const S = window.Seyir || { speak(){}, navState(){}, back(){ history.back(); }, home(){}, google(){}, isCar(){ return true; } };
+const isCar = (() => { try { return S.isCar(); } catch (e) { return true; } })();
+document.body.className = isCar ? 'car' : 'phone';
+
+const $ = id => document.getElementById(id);
+function toast(t, ms) {
+  const el = $('toast'); el.textContent = t; el.style.display = 'block';
+  clearTimeout(toast.h); toast.h = setTimeout(() => el.style.display = 'none', ms || 2200);
+}
+function store(k, v) { try { if (v === undefined) return JSON.parse(localStorage.getItem(k)); localStorage.setItem(k, JSON.stringify(v)); } catch (e) { return null; } }
+
+// ---------- Harita ----------
+const last = store('seyir_last') || [41.0082, 28.9784];
+const map = L.map('map', { zoomControl:false, attributionControl:true, zoomSnap:0.5 }).setView(last, 15);
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+  subdomains:'abcd', maxZoom:20, attribution:'© OpenStreetMap © CARTO'
+}).addTo(map);
+
+const meIcon = L.divIcon({ className:'me', iconSize:[30,30],
+  html:'<div><svg id="meArrow" viewBox="0 0 24 24"><path d="M12 3l6 16-6-4-6 4z"/></svg></div>' });
+let me = null, pos = null, speed = 0, bearing = null, follow = true, lastGps = 0;
+
+map.on('dragstart', () => { follow = false; $('bCenter').classList.remove('on'); });
+
+// Java her konum değişikliğinde çağırır
+window.seyirLoc = function (lat, lon, acc, spd, brg, hasBrg, gps) {
+  const now = Date.now();
+  if (gps) lastGps = now; else if (now - lastGps < 6000) return; // GPS varken ağ konumunu yok say
+  pos = [lat, lon]; speed = spd || 0;
+  if (hasBrg && speed > 1.5) bearing = brg;
+  if (!me) me = L.marker(pos, { icon:meIcon, zIndexOffset:1000, interactive:false }).addTo(map);
+  else me.setLatLng(pos);
+  const a = document.getElementById('meArrow');
+  if (a) { a.style.transform = 'rotate(' + (bearing || 0) + 'deg)'; a.style.opacity = bearing == null ? 0 : 1; }
+  $('spdV').textContent = Math.round(speed * 3.6);
+  if (follow) map.setView(pos, nav ? Math.max(map.getZoom(), 17) : map.getZoom(), { animate:true });
+  store('seyir_last', pos);
+  if (nav) navTick();
+};
+
+$('bCenter').onclick = () => {
+  follow = true; $('bCenter').classList.add('on');
+  if (pos) map.setView(pos, Math.max(map.getZoom(), nav ? 17 : 16));
+  else toast('Konum bekleniyor…');
+};
+$('bCenter').classList.add('on');
+
+// ---------- Sesli yönlendirme ----------
+let muted = store('seyir_mute') === true;
+function paintMute() { $('mw').style.display = muted ? 'none' : ''; $('bMute').classList.toggle('on', !muted); }
+paintMute();
+$('bMute').onclick = () => { muted = !muted; store('seyir_mute', muted); paintMute(); toast(muted ? 'Sesli yönlendirme kapalı' : 'Sesli yönlendirme açık'); };
+function speak(t) { if (!muted) try { S.speak(t); } catch (e) {} }
+
+// ---------- Arama (Photon / OpenStreetMap) ----------
+const q = $('q'), res = $('res');
+let sTimer = null, sSeq = 0;
+function label(p) {
+  const pr = p.properties || {};
+  const name = pr.name || [pr.street, pr.housenumber].filter(Boolean).join(' ') || pr.city || 'Konum';
+  const sub = [pr.name && pr.street ? [pr.street, pr.housenumber].filter(Boolean).join(' ') : '',
+               pr.district, pr.city || pr.county, pr.state].filter(Boolean);
+  return { name, sub: [...new Set(sub)].join(', ') };
+}
+function showList(items, head) {
+  res.innerHTML = '';
+  if (head) { const h = document.createElement('div'); h.className = 'rh'; h.textContent = head; res.appendChild(h); }
+  items.forEach(it => {
+    const d = document.createElement('div'); d.className = 'ri';
+    d.innerHTML = '<b></b><span></span>';
+    d.firstChild.textContent = it.name; d.lastChild.textContent = it.sub || '';
+    d.onclick = () => { closeSearch(); pick(it); };
+    res.appendChild(d);
+  });
+  res.style.display = items.length ? 'block' : 'none';
+}
+function recents() { return store('seyir_recent') || []; }
+function addRecent(it) {
+  const r = recents().filter(x => x.name !== it.name || Math.abs(x.lat - it.lat) > 1e-4);
+  r.unshift({ name:it.name, sub:it.sub, lat:it.lat, lon:it.lon }); store('seyir_recent', r.slice(0, 8));
+}
+async function search(text, auto) {
+  const t = text.trim(); if (!t) { showList(recents(), recents().length ? 'SON GİDİLENLER' : ''); return; }
+  const ll = t.match(/^\s*(-?\d+(\.\d+)?)\s*,\s*(-?\d+(\.\d+)?)\s*$/);
+  if (ll) { const it = { name:t, sub:'Koordinat', lat:+ll[1], lon:+ll[3] }; if (auto) return it; showList([it]); return; }
+  const my = ++sSeq;
+  let url = 'https://photon.komoot.io/api/?limit=8&q=' + encodeURIComponent(t);
+  const c = pos || map.getCenter() && [map.getCenter().lat, map.getCenter().lng];
+  if (c) url += '&lat=' + c[0] + '&lon=' + c[1];
+  try {
+    const r = await fetch(url); const j = await r.json();
+    if (my !== sSeq && !auto) return;
+    const items = (j.features || []).map(f => Object.assign(label(f), { lat:f.geometry.coordinates[1], lon:f.geometry.coordinates[0] }));
+    if (auto) return items[0];
+    showList(items, items.length ? '' : '');
+    if (!items.length) toast('Sonuç bulunamadı');
+  } catch (e) { if (!auto) toast('Arama yapılamadı: internet?'); }
+}
+q.addEventListener('focus', () => { if (!q.value) search(''); });
+q.addEventListener('input', () => {
+  $('qx').style.display = q.value ? 'flex' : 'none';
+  clearTimeout(sTimer); sTimer = setTimeout(() => search(q.value), 450);
+});
+q.addEventListener('keydown', e => { if (e.key === 'Enter') { clearTimeout(sTimer); search(q.value); q.blur(); } });
+$('qx').onclick = () => { q.value = ''; $('qx').style.display = 'none'; res.style.display = 'none'; };
+function closeSearch() { res.style.display = 'none'; q.blur(); }
+map.on('click', closeSearch);
+
+// ---------- Rota (OSRM) ----------
+let dest = null, route = null, steps = [], line = null, casing = null, dMark = null;
+let nav = false, cur = 1, said = {}, offCount = 0, lastReroute = 0;
+
+async function getRoute(from, to) {
+  const url = 'https://router.project-osrm.org/route/v1/driving/' + from[1] + ',' + from[0] + ';' + to.lon + ',' + to.lat
+    + '?overview=full&geometries=geojson&steps=true';
+  const r = await fetch(url); const j = await r.json();
+  if (!j.routes || !j.routes.length) throw new Error('rota yok');
+  return j.routes[0];
+}
+function drawRoute(rt) {
+  const pts = rt.geometry.coordinates.map(c => [c[1], c[0]]);
+  if (casing) casing.remove(); if (line) line.remove();
+  casing = L.polyline(pts, { color:'#0b3d73', weight:11, opacity:.9 }).addTo(map);
+  line = L.polyline(pts, { color:'#4da3ff', weight:7, opacity:1 }).addTo(map);
+  route = rt; route.pts = pts;
+  steps = [];
+  rt.legs.forEach(l => l.steps.forEach(s => steps.push(s)));
+}
+async function pick(it, start) {
+  dest = it; addRecent(it); q.value = it.name; $('qx').style.display = 'flex';
+  if (dMark) dMark.remove();
+  dMark = L.marker([it.lat, it.lon], { icon:L.divIcon({ className:'dst', iconSize:[22,22], iconAnchor:[11,22], html:'<div></div>' }) }).addTo(map);
+  if (!pos) { map.setView([it.lat, it.lon], 16); toast('Konum bekleniyor, rota sonra çizilecek'); waitPosThen(() => pick(it, start)); return; }
+  toast('Rota hesaplanıyor…', 8000);
+  try {
+    const rt = await getRoute(pos, it);
+    $('toast').style.display = 'none';
+    drawRoute(rt);
+    follow = false; $('bCenter').classList.remove('on');
+    map.fitBounds(line.getBounds(), { paddingTopLeft:[isCar ? 90 : 20, 90], paddingBottomRight:[20, 110] });
+    showCard();
+    if (start) startNav();
+  } catch (e) { toast('Rota bulunamadı'); }
+}
+function waitPosThen(fn) { const t = setInterval(() => { if (pos) { clearInterval(t); fn(); } }, 1000); setTimeout(() => clearInterval(t), 60000); }
+
+function fmtDist(m) { return m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1).replace('.', ',') + ' km' : (Math.round(m / 10) * 10) + ' m'; }
+function fmtDur(s) { const m = Math.round(s / 60); return m >= 60 ? Math.floor(m / 60) + ' sa ' + (m % 60) + ' dk' : Math.max(1, m) + ' dk'; }
+function eta(s) { const d = new Date(Date.now() + s * 1000); return d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); }
+
+function showCard() {
+  document.body.classList.add('card');
+  $('card').style.display = 'flex';
+  $('go').style.display = nav ? 'none' : '';
+  updCard(route.duration, route.distance);
+}
+function updCard(sec, m) {
+  $('cTime').textContent = fmtDur(sec);
+  $('cSub').textContent = fmtDist(m) + ' · varış ' + eta(sec) + (dest ? ' · ' + dest.name : '');
+}
+function clearRoute() {
+  nav = false; try { S.navState(false); } catch (e) {}
+  [line, casing, dMark].forEach(x => x && x.remove()); line = casing = dMark = null;
+  route = null; steps = []; dest = null;
+  $('card').style.display = 'none'; $('banner').style.display = 'none';
+  document.body.classList.remove('card');
+  $('top').style.display = ''; q.value = ''; $('qx').style.display = 'none';
+}
+$('cx').onclick = clearRoute;
+$('go').onclick = startNav;
+
+// ---------- Türkçe yönlendirme ----------
+const MOD = { 'left':'sola', 'right':'sağa', 'slight left':'hafif sola', 'slight right':'hafif sağa',
+  'sharp left':'keskin sola', 'sharp right':'keskin sağa', 'straight':'düz', 'uturn':'geri' };
+function instr(s) {
+  const m = s.maneuver, mod = m.modifier || 'straight', t = m.type, ys = MOD[mod] || '';
+  const right = /right/.test(mod), left = /left/.test(mod);
+  switch (t) {
+    case 'depart': return 'Yola çıkın';
+    case 'arrive': return 'Hedefe vardınız';
+    case 'roundabout': case 'rotary': case 'roundabout turn':
+      return m.exit ? 'Göbekte ' + m.exit + '. çıkıştan çıkın' : 'Göbeğe girin';
+    case 'exit roundabout': case 'exit rotary': return 'Göbekten çıkın';
+    case 'fork': return right ? 'Ayrımda sağda kalın' : left ? 'Ayrımda solda kalın' : 'Ayrımda düz devam edin';
+    case 'merge': return 'Yola katılın';
+    case 'on ramp': return right ? 'Sağdaki bağlantı yoluna girin' : left ? 'Soldaki bağlantı yoluna girin' : 'Bağlantı yoluna girin';
+    case 'off ramp': return right ? 'Sağdan çıkın' : left ? 'Soldan çıkın' : 'Çıkışa girin';
+    case 'end of road': return 'Yolun sonunda ' + ys + ' dönün';
+    case 'continue': case 'new name': case 'notification':
+      return mod === 'straight' ? 'Düz devam edin' : mod === 'uturn' ? 'U dönüşü yapın' : ys.charAt(0).toUpperCase() + ys.slice(1) + ' devam edin';
+    default:
+      if (mod === 'straight') return 'Düz devam edin';
+      if (mod === 'uturn') return 'U dönüşü yapın';
+      return ys.charAt(0).toUpperCase() + ys.slice(1) + ' dönün';
+  }
+}
+function arrowSvg(s) {
+  const m = s.maneuver, mod = m.modifier || 'straight', t = m.type;
+  if (t === 'arrive') return '<svg viewBox="0 0 64 64"><path d="M32 8a14 14 0 0114 14c0 11-14 30-14 30S18 33 18 22A14 14 0 0132 8z"/><circle cx="32" cy="22" r="5"/></svg>';
+  if (/roundabout|rotary/.test(t)) return '<svg viewBox="0 0 64 64"><circle cx="32" cy="30" r="10"/><path d="M32 58V40M42 30h12M46 24l8 6-8 6"/></svg>';
+  const ang = { 'straight':0, 'slight right':40, 'right':90, 'sharp right':135, 'uturn':180,
+                'slight left':-40, 'left':-90, 'sharp left':-135 }[mod] || 0;
+  if (mod === 'uturn') return '<svg viewBox="0 0 64 64"><path d="M40 56V26a10 10 0 00-20 0v6"/><path d="M12 26l8 8 8-8"/></svg>';
+  return '<svg viewBox="0 0 64 64"><g transform="rotate(' + ang + ' 32 40)"><path d="M32 58V14M20 26l12-12 12 12"/></g></svg>';
+}
+
+// ---------- Navigasyon ----------
+const R = 6371000, toRad = x => x * Math.PI / 180;
+function dist(a, b) {
+  const x = toRad(b[1] - a[1]) * Math.cos(toRad((a[0] + b[0]) / 2)), y = toRad(b[0] - a[0]);
+  return Math.sqrt(x * x + y * y) * R;
+}
+function distToRoute(p) {
+  if (!route) return 0;
+  const pts = route.pts; let best = 1e9;
+  const kx = Math.cos(toRad(p[0])) * R * Math.PI / 180, ky = R * Math.PI / 180;
+  for (let i = 1; i < pts.length; i++) {
+    const ax = (pts[i-1][1] - p[1]) * kx, ay = (pts[i-1][0] - p[0]) * ky;
+    const bx = (pts[i][1] - p[1]) * kx, by = (pts[i][0] - p[0]) * ky;
+    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+    let t = l2 ? -(ax * dx + ay * dy) / l2 : 0; t = Math.max(0, Math.min(1, t));
+    const ex = ax + t * dx, ey = ay + t * dy, d = Math.sqrt(ex * ex + ey * ey);
+    if (d < best) best = d;
+  }
+  return best;
+}
+function startNav() {
+  if (!route) return;
+  nav = true; cur = 1; said = {}; offCount = 0;
+  try { S.navState(true); } catch (e) {}
+  follow = true; $('bCenter').classList.add('on');
+  $('top').style.display = 'none'; res.style.display = 'none';
+  $('banner').style.display = 'flex'; showCard();
+  if (pos) map.setView(pos, 17);
+  const s = steps[cur];
+  speak((dest ? dest.name + ' için navigasyon başladı. ' : '') + (s ? fmtSpoken(dist(pos || [s.maneuver.location[1], s.maneuver.location[0]], ll(s))) + ' sonra ' + instr(s).toLowerCase() : ''));
+  navTick();
+}
+const ll = s => [s.maneuver.location[1], s.maneuver.location[0]];
+function fmtSpoken(m) {
+  if (m >= 1000) { const k = Math.round(m / 100) / 10; return (k % 1 ? String(k).replace('.', ' virgül ') : k) + ' kilometre'; }
+  return (m >= 100 ? Math.round(m / 100) * 100 : Math.max(10, Math.round(m / 10) * 10)) + ' metre';
+}
+async function reroute() {
+  if (Date.now() - lastReroute < 15000 || !dest || !pos) return;
+  lastReroute = Date.now(); offCount = 0;
+  speak('Rota yeniden hesaplanıyor');
+  try { const rt = await getRoute(pos, dest); drawRoute(rt); cur = 1; said = {}; navTick(); } catch (e) {}
+}
+function navTick() {
+  if (!nav || !pos || !steps.length) return;
+  // Sapma: rotadan 60 m'den uzakta 3 kez → yeniden hesapla
+  if (distToRoute(pos) > 60) { if (++offCount >= 3) { reroute(); return; } } else offCount = 0;
+  let s = steps[cur]; if (!s) return;
+  let d = dist(pos, ll(s));
+  // Manevra noktasını geçtiysek sıradakine
+  while (s && d < 25 && s.maneuver.type !== 'arrive') {
+    cur++; said = {}; s = steps[cur]; if (s) d = dist(pos, ll(s));
+  }
+  if (!s) return;
+  if (s.maneuver.type === 'arrive' && d < 30) {
+    speak('Hedefinize ulaştınız'); toast('Hedefinize ulaştınız', 4000);
+    clearRoute(); return;
+  }
+  // Ekran
+  $('arrow').innerHTML = arrowSvg(s);
+  $('bDist').textContent = fmtDist(d);
+  $('bText').textContent = instr(s);
+  $('bStreet').textContent = s.name || (s.ref || '');
+  // Kalan süre / mesafe
+  let rm = d, rs = 0;
+  for (let k = cur; k < steps.length; k++) { rm += steps[k].distance; rs += steps[k].duration; }
+  const prev = steps[cur - 1];
+  if (prev && prev.distance > 0) rs += d * prev.duration / prev.distance;
+  updCard(rs, rm);
+  // Ses: hıza göre erken uyarı (otoyolda ~1 km), sonra 300 m, son olarak hemen önce
+  const far = speed > 22 ? 1000 : 500;
+  if (d <= far && d > 350 && !said.far && cur > 0) { said.far = 1; speak(fmtSpoken(d) + ' sonra ' + instr(s).toLowerCase()); }
+  else if (d <= 300 && d > 90 && !said.mid) { said.mid = 1; said.far = 1; speak(fmtSpoken(d) + ' sonra ' + instr(s).toLowerCase()); }
+  else if (d <= 60 && !said.now) {
+    said.now = said.mid = said.far = 1;
+    const nx = steps[cur + 1];
+    speak(instr(s) + (nx && nx.maneuver.type !== 'arrive' && dist(ll(s), ll(nx)) < 150 ? ', ardından ' + instr(nx).toLowerCase() : ''));
+  }
+}
+
+// ---------- Düğmeler ----------
+$('bBack').onclick = () => {
+  if (res.style.display === 'block') { closeSearch(); return; }
+  if (route && !nav) { clearRoute(); return; }
+  try { S.back(); } catch (e) {}
+};
+$('bHome').onclick = () => { try { S.home(); } catch (e) {} };
+$('bGoogle').onclick = () => {
+  try { S.google(dest ? dest.name : '', dest ? dest.lat : 0, dest ? dest.lon : 0); } catch (e) {}
+};
+
+// Java'dan: sesli komut "X'e yol tarifi"
+window.seyirGo = async function (text) {
+  if (!text) return;
+  q.value = text; toast('Aranıyor: ' + text, 6000);
+  const it = await search(text, true);
+  if (it) pick(it, true); else toast('Bulunamadı: ' + text);
+};
+// Java'dan: donanım Geri tuşu. true: harita kendi içinde geri gitti
+window.seyirBackKey = function () {
+  if (res.style.display === 'block') { closeSearch(); return true; }
+  if (route && !nav) { clearRoute(); return true; }
+  return false;
+};
+</script>
+</body>
+</html>
