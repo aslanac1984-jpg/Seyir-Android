@@ -2518,7 +2518,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("google.navigation:q=" + android.net.Uri.encode(dest)));
 			i.setPackage("com.google.android.apps.maps");
 			i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-			Context nc = view.getContext();
+			// Araç ekranının bağlamı başka uygulama açamıyor ("Permission Denial"): uygulama bağlamı
+			Context nc = view.getContext().getApplicationContext();
 			Toast.makeText(nc.getApplicationContext(), "Navigasyon: " + dest, Toast.LENGTH_SHORT).show();
 			// Google Haritalar telefonda kapalıysa (devre dışı / yüklü değil): Waze ya da başka
 			// navigasyon uygulaması; hiçbiri yoksa Haritalar'ı açmayı anlat
@@ -2697,7 +2698,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	static void openMapsApp(Context ctx) {
 		try {
 			Intent i = ctx.getPackageManager().getLaunchIntentForPackage("com.google.android.apps.maps");
-			if (i != null) ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+			if (i != null) ctx.getApplicationContext().startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
 		} catch (Throwable ignore) {
 		}
 	}
@@ -2770,7 +2771,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			Toast.makeText(ctx, "Diğer uygulamaların müziğini göstermek için Seyir Auto'ya bildirim erişimi verin",
 					Toast.LENGTH_LONG).show();
 			try {
-				ctx.startActivity(new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+				ctx.getApplicationContext().startActivity(new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
 						.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
 			} catch (Throwable ignore) {
 			}
@@ -2849,7 +2850,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					return;
 				}
 				Intent i = ctx.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
-				if (i != null) ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+				if (i != null) ctx.getApplicationContext().startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
 			} catch (Throwable ignore) {
 			}
 		}
