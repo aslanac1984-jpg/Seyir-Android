@@ -160,7 +160,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			IC_MUSIC = 18, IC_YTMUSIC = 19, IC_MAP = 20,
 			IC_PREV = 21, IC_NEXT = 22, IC_PAUSE = 23, IC_PLAY2 = 24, IC_EDIT = 25, IC_UP = 26,
 			IC_DOWN = 27, IC_CHECK = 28, IC_SPLIT = 29, IC_TIMER = 30, IC_REC = 31, IC_CLOSE = 32,
-			IC_FUEL = 33, IC_CAR = 34;
+			IC_FUEL = 33, IC_CAR = 34, IC_REFRESH = 35, IC_LOCK = 36;
 	// Kart simgeleri (NAMES ile aynı sırada)
 	private static final int[] CARD_ICONS =
 			{IC_TV, IC_RADIO, IC_PLAY, IC_WEB, IC_STAR, IC_LIST, IC_MIC, IC_SETTINGS, IC_APPS, IC_MUSIC, IC_YTMUSIC, IC_MAP, IC_FUEL, IC_CAR};
@@ -4154,6 +4154,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			var whlp = new FrameLayout.LayoutParams((int) (46 * d), (int) (46 * d), Gravity.TOP | Gravity.START);
 			whlp.setMargins((int) (10 * d), (int) (10 * d), 0, 0);
 			fl.addView(webHome, whlp);
+
+			// ---- Tarayıcı (Tasarım B + C): solda sürücü tarafı şerit, altta adres, boş sayfada
+			// kısayollar. Renkler seçili temadan.
+			// (YouTube, YT Müzik ve Haritalar'da görünmez; onların kendi düzeni var.)
+			WebBar wbar = new WebBar(a, ctx, d);
+			fl.addView(wbar.root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.MATCH_PARENT));
 			View ytSplit = circle(ctx, d, IC_SPLIT, 46, 0xFFFFFFFF, 0xCC17181C, 0xFF3A3B42, 1,
 					v -> toggleYoutubeSplit(a));
 			ytSplit.setContentDescription("YouTube ekranını böl");
@@ -4590,9 +4597,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 				boolean webMin = show && isWeb(f);
 				boolean barShow = show && !webMin;
+				boolean browser = show && WebBar.isBrowser(a, f);
+				wbar.update(browser);
 				if (bar.getVisibility() != (barShow ? View.VISIBLE : View.GONE))
 					bar.setVisibility(barShow ? View.VISIBLE : View.GONE);
-				setVis(webBackHome, webMin);
+				setVis(webBackHome, webMin && !browser);
 
 				// Seyir oynatıcısı: listelerde / ayarlarda bir şey çalıyorsa (YouTube ve web hariç)
 				boolean lShow = show && !isWeb(f) && !isYoutube(f) && !isYoutubePlaying(a)
@@ -4622,10 +4631,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					cp.setLayoutParams(clp);
 				}
 				View body = a.getBody();
+				int wbarSpace = browser ? wbar.height() : 0;
 				if (body != null && body.getLayoutParams() instanceof
 						androidx.constraintlayout.widget.ConstraintLayout.LayoutParams blp
-						&& blp.goneBottomMargin != reserve + lbarSpace) {
-					blp.goneBottomMargin = reserve + lbarSpace;
+						&& blp.goneBottomMargin != reserve + lbarSpace + wbarSpace) {
+					blp.goneBottomMargin = reserve + lbarSpace + wbarSpace;
 					body.setLayoutParams(blp);
 				}
 
@@ -4712,13 +4722,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				setVis(webHome, isWeb(f) && !show && !vbShow);
 				// Geri düğmesi: normal web ekranında hep, tam ekranda dokununca 4 sn
 				webFs[0] = isWeb(f) && !show && !vbShow;
-				setVis(webBack, (show && isWeb(f))
+				setVis(webBack, ((show && isWeb(f)) && !browser)
 						|| (webFs[0] && System.currentTimeMillis() < fsShowUntil[0]));
 				// Yatay ekranda web sayfası soldan 64 dp kayar: düğmeler bu boş şeritte durur,
 				// YT Müzik / Haritalar'ın sol menüsünü kapatmaz.
 				boolean land = fl.getWidth() > fl.getHeight();
-				boolean strip = (show && isWeb(f)) && land;
-				int stripW = strip ? (int) (64 * d) : 0;
+				boolean strip = (show && isWeb(f)) && land && !browser;
+				int stripW = strip ? (int) (64 * d) : (browser ? wbar.railW : 0);
 				if (body != null && body.getLayoutParams() instanceof
 						androidx.constraintlayout.widget.ConstraintLayout.LayoutParams slp
 						&& (slp.leftMargin != stripW)) {
@@ -5357,6 +5367,298 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			me.aap.utils.pref.PreferenceStore.Pref.s("SEYIR_PERMS_DUMMY", "");
 	static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.Supplier<String>> VERSION_DUMMY =
 			me.aap.utils.pref.PreferenceStore.Pref.s("SEYIR_VERSION_DUMMY", "");
+
+	// ---- Tarayıcı alt kumandası (Tasarım C) ----
+	static final class WebBar {
+		final FrameLayout root;
+		private final MainActivityDelegate a;
+		private final float d;
+		private final LinearLayout rail, bottom, bar, chips;
+		private final ImageView bBack, bFwd, bReload, bStar, bMic, bHome, bClose;
+		private final TextView addr;
+		private final LineIcon lock;
+		private final ImageView lockV;
+		private int styledTheme = -1;
+		private boolean shown;
+		private boolean editing;
+		final int railW;
+
+		WebBar(MainActivityDelegate a, Context ctx, float d) {
+			this.a = a;
+			this.d = d;
+			railW = (int) (64 * d);
+			root = new FrameLayout(ctx);
+			root.setElevation(16 * d);
+			root.setVisibility(View.GONE);
+
+			// B · Sürücü tarafında yan şerit: üstte Geri · İleri · Yenile · Yer imleri,
+			// altta Mikrofon · Ana sayfa · Kapat
+			rail = new LinearLayout(ctx);
+			rail.setOrientation(LinearLayout.VERTICAL);
+			rail.setGravity(Gravity.CENTER_HORIZONTAL);
+			rail.setPadding(0, (int) (10 * d), 0, (int) (10 * d));
+			bBack = btn(ctx, IC_BACK, "Geri", v -> back());
+			bFwd = btn(ctx, IC_NEXT, "İleri", v -> {
+				android.webkit.WebView wv = web();
+				if ((wv != null) && wv.canGoForward()) wv.goForward();
+			});
+			bReload = btn(ctx, IC_REFRESH, "Yenile", v -> {
+				android.webkit.WebView wv = web();
+				if (wv != null) wv.reload();
+			});
+			bStar = btn(ctx, IC_STAR, "Yer imleri", v -> {
+				View bk = a.findViewById(me.aap.fermata.R.id.bookmarks);
+				if (bk != null) bk.performClick();
+			});
+			bMic = btn(ctx, IC_MIC, "Sesli asistan", v -> a.startVoiceAssistant());
+			bHome = btn(ctx, IC_HOME, "Ana sayfa", v -> Dock.home(a));
+			bClose = btn(ctx, IC_CLOSE, "Tarayıcıyı kapat", v -> Dock.home(a));
+			rail.addView(bBack, blp(0));
+			rail.addView(bFwd, blp(8));
+			rail.addView(bReload, blp(8));
+			rail.addView(bStar, blp(8));
+			rail.addView(new View(ctx), new LinearLayout.LayoutParams(1, 0, 1f));
+			rail.addView(bMic, blp(8));
+			rail.addView(bHome, blp(8));
+			rail.addView(bClose, blp(8));
+			android.widget.ScrollView rs = new android.widget.ScrollView(ctx);
+			rs.setFillViewport(true);
+			rs.setVerticalScrollBarEnabled(false);
+			rs.addView(rail, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.MATCH_PARENT));
+			rs.setTag("rail");
+			root.addView(rs, new FrameLayout.LayoutParams(railW, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
+
+			// C · Altta adres + boş sayfada kısayollar (şeridin sağında)
+			bottom = new LinearLayout(ctx);
+			bottom.setOrientation(LinearLayout.VERTICAL);
+			chips = new LinearLayout(ctx);
+			chips.setOrientation(LinearLayout.HORIZONTAL);
+			chips.setGravity(Gravity.CENTER);
+			chips.setPadding(0, 0, 0, (int) (8 * d));
+			String[][] sc = {{"Hava durumu", "https://www.google.com/search?q=hava+durumu"},
+					{"Haberler", "https://news.google.com/?hl=tr&gl=TR&ceid=TR:tr"},
+					{"Akaryakıt", "https://www.google.com/search?q=akaryak%C4%B1t+fiyatlar%C4%B1"},
+					{"Maç sonuçları", "https://www.google.com/search?q=ma%C3%A7+sonu%C3%A7lar%C4%B1"},
+					{"Trafik", "https://www.google.com/search?q=yol+durumu+trafik"}};
+			for (String[] c : sc) {
+				TextView t = new TextView(ctx);
+				t.setText(c[0]);
+				t.setTextSize(14);
+				t.setTypeface(Typeface.DEFAULT_BOLD);
+				t.setGravity(Gravity.CENTER);
+				t.setPadding((int) (16 * d), 0, (int) (16 * d), 0);
+				t.setOnClickListener(v -> load(c[1]));
+				var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (40 * d));
+				lp.setMargins((int) (4 * d), 0, (int) (4 * d), 0);
+				chips.addView(t, lp);
+			}
+			android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(ctx);
+			hs.setHorizontalScrollBarEnabled(false);
+			hs.addView(chips, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+					ViewGroup.LayoutParams.WRAP_CONTENT));
+			var hlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+					ViewGroup.LayoutParams.WRAP_CONTENT);
+			hlp.gravity = Gravity.CENTER_HORIZONTAL;
+			bottom.addView(hs, hlp);
+
+			bar = new LinearLayout(ctx);
+			bar.setOrientation(LinearLayout.HORIZONTAL);
+			bar.setGravity(Gravity.CENTER_VERTICAL);
+			bar.setPadding((int) (12 * d), (int) (8 * d), (int) (12 * d), (int) (8 * d));
+			LinearLayout pill = new LinearLayout(ctx);
+			pill.setOrientation(LinearLayout.HORIZONTAL);
+			pill.setGravity(Gravity.CENTER_VERTICAL);
+			pill.setPadding((int) (16 * d), 0, (int) (16 * d), 0);
+			lock = new LineIcon(IC_LOCK, 0xFF3DDC84, (int) (2 * d));
+			lockV = new ImageView(ctx);
+			lockV.setImageDrawable(lock);
+			pill.addView(lockV, new LinearLayout.LayoutParams((int) (18 * d), (int) (18 * d)));
+			addr = new TextView(ctx);
+			addr.setTextSize(15);
+			addr.setSingleLine(true);
+			addr.setEllipsize(android.text.TextUtils.TruncateAt.END);
+			addr.setPadding((int) (10 * d), 0, 0, 0);
+			pill.addView(addr, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+			ImageView srch = new ImageView(ctx);
+			srch.setImageDrawable(new LineIcon(IC_SEARCH, 0xFF9A9BA1, (int) (2 * d)));
+			srch.setTag("srch");
+			pill.addView(srch, new LinearLayout.LayoutParams((int) (20 * d), (int) (20 * d)));
+			pill.setContentDescription("Adres: yazmak ya da aramak için dokunun");
+			pill.setOnClickListener(v -> editAddress());
+			pill.setTag("pill");
+			bar.addView(pill, new LinearLayout.LayoutParams(0, (int) (46 * d), 1f));
+			bottom.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.WRAP_CONTENT));
+			var blp0 = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+			blp0.leftMargin = railW;
+			root.addView(bottom, blp0);
+		}
+
+		private LinearLayout.LayoutParams blp(int topDp) {
+			var lp = new LinearLayout.LayoutParams((int) (46 * d), (int) (46 * d));
+			lp.setMargins(0, (int) (topDp * d), 0, 0);
+			return lp;
+		}
+
+		private ImageView btn(Context ctx, int icon, String desc, View.OnClickListener l) {
+			ImageView b = new ImageView(ctx);
+			b.setImageDrawable(new LineIcon(icon, 0xFFFFFFFF, (int) (2.2f * d)));
+			int p = (int) (12 * d);
+			b.setPadding(p, p, p, p);
+			b.setContentDescription(desc);
+			b.setOnClickListener(l);
+			b.setOnTouchListener((v, e) -> {
+				int act = e.getActionMasked();
+				if (act == MotionEvent.ACTION_DOWN) v.animate().scaleX(0.9f).scaleY(0.9f).setDuration(70).start();
+				else if ((act == MotionEvent.ACTION_UP) || (act == MotionEvent.ACTION_CANCEL))
+					v.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
+				return false;
+			});
+			return b;
+		}
+
+		/** Seçili temanın renkleri: koyu zemin, kart rengi, vurgu (altın / tema rengi). */
+		private void style() {
+			if (styledTheme == themeId) return;
+			styledTheme = themeId;
+			int[] c = THEME_COLORS[themeId];
+			GradientDrawable rb = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+					new int[]{(c[0] & 0x00FFFFFF) | 0xFA000000, (c[1] & 0x00FFFFFF) | 0xF2000000});
+			rb.setCornerRadii(new float[]{0, 0, 22 * d, 22 * d, 22 * d, 22 * d, 0, 0});
+			rb.setStroke((int) d, (CARD_STROKE & 0x00FFFFFF) | 0x66000000);
+			View rs = root.findViewWithTag("rail");
+			if (rs != null) rs.setBackground(rb);
+			GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+					new int[]{(c[1] & 0x00FFFFFF) | 0xE6000000, (c[0] & 0x00FFFFFF) | 0xFA000000});
+			bg.setCornerRadii(new float[]{22 * d, 22 * d, 0, 0, 0, 0, 0, 0});
+			bar.setBackground(bg);
+			for (ImageView v : new ImageView[]{bFwd, bReload, bHome}) {
+				circleBg(v, c[1], c[2]);
+				((LineIcon) v.getDrawable()).setColor(TEXT);
+			}
+			circleBg(bBack, c[1], 0xFFE24B4A);
+			((LineIcon) bBack.getDrawable()).setColor(0xFFFF6B6B);
+			circleBg(bClose, c[1], 0xFFE24B4A);
+			((LineIcon) bClose.getDrawable()).setColor(0xFFFF6B6B);
+			circleBg(bStar, c[1], c[2]);
+			((LineIcon) bStar.getDrawable()).setColor(AMBER);
+			GradientDrawable mg = new GradientDrawable();
+			mg.setShape(GradientDrawable.OVAL);
+			mg.setColor(AMBER);
+			bMic.setBackground(mg);
+			((LineIcon) bMic.getDrawable()).setColor(0xFF111214);
+			View pill = bar.findViewWithTag("pill");
+			GradientDrawable pg = new GradientDrawable();
+			pg.setCornerRadius(23 * d);
+			pg.setColor(c[0]);
+			pg.setStroke((int) (1.5f * d), (AMBER & 0x00FFFFFF) | 0x99000000);
+			if (pill != null) pill.setBackground(pg);
+			addr.setTextColor(TEXT);
+			for (int i = 0; i < chips.getChildCount(); i++) {
+				View ch = chips.getChildAt(i);
+				GradientDrawable cg = new GradientDrawable();
+				cg.setCornerRadius(20 * d);
+				cg.setColor((c[1] & 0x00FFFFFF) | 0xF0000000);
+				cg.setStroke((int) d, (AMBER & 0x00FFFFFF) | 0x80000000);
+				ch.setBackground(cg);
+				((TextView) ch).setTextColor(TEXT);
+			}
+		}
+
+		private void circleBg(View v, int fill, int stroke) {
+			GradientDrawable g = new GradientDrawable();
+			g.setShape(GradientDrawable.OVAL);
+			g.setColor(fill);
+			g.setStroke((int) d, stroke);
+			v.setBackground(g);
+		}
+
+		int height() {
+			return (bar.getHeight() > 0) ? bar.getHeight() : (int) (62 * d);
+		}
+
+		/** Genel tarayıcı mı (YouTube, YT Müzik, Haritalar değil). */
+		static boolean isBrowser(MainActivityDelegate a, ActivityFragment f) {
+			if ((f == null) || !isWeb(f) || isYoutube(f)) return false;
+			android.webkit.WebView wv = webViewOf(a, f.getFragmentId());
+			String u = (wv == null) ? null : wv.getUrl();
+			if (u == null) return true;
+			return !(u.contains("music.youtube.com") || u.contains("google.com/maps") || u.contains("maps.google.")
+					|| u.contains("youtube.com"));
+		}
+
+		android.webkit.WebView web() {
+			ActivityFragment f = a.getActiveFragment();
+			return (f == null) ? null : webViewOf(a, f.getFragmentId());
+		}
+
+		void update(boolean on) {
+			// Adres yazılırken Fermata'nın üst adres çubuğu açık kalır
+			ToolBarView tb = a.getToolBar();
+			if (editing) {
+				View et = (tb == null) ? null : tb.findViewById(addrId());
+				if ((et == null) || !et.hasFocus()) editing = false;
+			}
+			if (on && !editing && (tb != null) && (tb.getVisibility() != View.GONE)) tb.setVisibility(View.GONE);
+			if (on) style();
+			if (on != shown) {
+				shown = on;
+				root.setVisibility(on ? View.VISIBLE : View.GONE);
+			}
+			if (!on) return;
+			android.webkit.WebView wv = web();
+			String u = (wv == null) ? null : wv.getUrl();
+			String host = "";
+			boolean secure = false, start = true;
+			if (u != null) {
+				android.net.Uri uri = android.net.Uri.parse(u);
+				host = (uri.getHost() == null) ? u : uri.getHost();
+				if (host.startsWith("www.")) host = host.substring(4);
+				secure = "https".equals(uri.getScheme());
+				String path = (uri.getPath() == null) ? "" : uri.getPath();
+				start = host.equals("google.com") && (path.isEmpty() || path.equals("/") || path.equals("/webhp"));
+			}
+			if (host.isEmpty()) host = "Ara ya da adres yaz";
+			if (!host.contentEquals(addr.getText())) addr.setText(host);
+			lockV.setVisibility(secure ? View.VISIBLE : View.GONE);
+			bFwd.setAlpha(((wv != null) && wv.canGoForward()) ? 1f : 0.35f);
+			View hs = (View) chips.getParent();
+			Dock.setVis(hs, start);
+		}
+
+		private int addrId() {
+			Context ctx = root.getContext();
+			return ctx.getResources().getIdentifier("browser_addr", "id", ctx.getPackageName());
+		}
+
+		/** Adrese dokununca: Fermata'nın adres kutusu üstte açılır, klavye gelir. */
+		private void editAddress() {
+			ToolBarView tb = a.getToolBar();
+			if (tb == null) return;
+			View et = tb.findViewById(addrId());
+			if (!(et instanceof android.widget.EditText e)) return;
+			editing = true;
+			tb.setVisibility(View.VISIBLE);
+			e.requestFocus();
+			e.selectAll();
+			var imm = (android.view.inputmethod.InputMethodManager) e.getContext()
+					.getSystemService(Context.INPUT_METHOD_SERVICE);
+			if (imm != null) e.post(() -> imm.showSoftInput(e, 0));
+		}
+
+		private void load(String url) {
+			android.webkit.WebView wv = web();
+			if (wv != null) wv.loadUrl(url);
+		}
+
+		private void back() {
+			android.webkit.WebView wv = web();
+			if ((wv != null) && wv.canGoBack()) wv.goBack();
+			else if (!seyirBack(a)) a.onBackPressed();
+		}
+	}
 
 	// ---- Seyir izinleri: hepsi tek ekranda ----
 	static final class Perms {
@@ -8864,6 +9166,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			invalidateSelf();
 		}
 
+		void setColor(int color) {
+			if (paint.getColor() == color) return;
+			paint.setColor(color);
+			invalidateSelf();
+		}
+
 		@Override
 		public void draw(@NonNull Canvas c) {
 			Rect b = getBounds();
@@ -9028,6 +9336,16 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					path.moveTo(19, 11); path.cubicTo(16, 7.5f, 16.5f, 3, 19, 3);
 					path.cubicTo(21.5f, 3, 22, 7.5f, 19, 11);
 					path.addCircle(19, 5.8f, 0.9f, Path.Direction.CW);
+				}
+				case IC_REFRESH -> {
+					path.addArc(new RectF(5, 5, 19, 19), -60, 300);
+					path.moveTo(18.5f, 4); path.lineTo(18.5f, 8.5f); path.lineTo(14, 8.5f);
+				}
+				case IC_LOCK -> {
+					path.addRoundRect(new RectF(5.5f, 11, 18.5f, 20), 2, 2, Path.Direction.CW);
+					path.moveTo(8.5f, 11); path.lineTo(8.5f, 8);
+					path.addArc(new RectF(8.5f, 4.5f, 15.5f, 11.5f), 180, 180);
+					path.moveTo(15.5f, 8); path.lineTo(15.5f, 11);
 				}
 				case IC_CLOSE -> {
 					path.moveTo(6.5f, 6.5f); path.lineTo(17.5f, 17.5f);
