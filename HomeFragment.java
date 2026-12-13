@@ -5205,6 +5205,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				closeWebAndHome(a, f);
 				return;
 			}
+			if (isWeb(f)) {
+				// Tarayıcı / Haritalar: geri yalnız kendi sayfalarında; geçmişteki YT Müzik'e dönmez
+				if (!webBackInSection(webViewOf(a, f.getFragmentId()))) home(a);
+				return;
+			}
 			if (f != null && f.onBackPressed()) return;
 			if (isMediaScreen(f)) stopAndHome(a);
 			else home(a);
@@ -5383,6 +5388,40 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.Supplier<String>> VERSION_DUMMY =
 			me.aap.utils.pref.PreferenceStore.Pref.s("SEYIR_VERSION_DUMMY", "");
 
+	/** Aynı WebView'i paylaşan bölümler: tarayıcı, YT Müzik, Haritalar ayrı tutulur. */
+	static int webSection(String u) {
+		if (u == null) return 0;
+		if (u.contains("music.youtube.com")) return 1;
+		if (u.contains("google.com/maps") || u.contains("maps.google.") || u.contains("maps.app.goo.gl")) return 2;
+		return 0;
+	}
+
+	/** Geri: yalnız aynı bölümün geçmişinde gezinir (tarayıcıdan YT Müzik'e dönmesin). */
+	static boolean webBackInSection(android.webkit.WebView wv) {
+		if ((wv == null) || !wv.canGoBack()) return false;
+		try {
+			var h = wv.copyBackForwardList();
+			int i = h.getCurrentIndex();
+			String prev = h.getItemAtIndex(i - 1).getUrl();
+			if (webSection(prev) != webSection(wv.getUrl())) return false;
+		} catch (Throwable ex) {
+			return false;
+		}
+		wv.goBack();
+		return true;
+	}
+
+	static boolean webFwdInSection(android.webkit.WebView wv) {
+		if ((wv == null) || !wv.canGoForward()) return false;
+		try {
+			var h = wv.copyBackForwardList();
+			int i = h.getCurrentIndex();
+			return webSection(h.getItemAtIndex(i + 1).getUrl()) == webSection(wv.getUrl());
+		} catch (Throwable ex) {
+			return false;
+		}
+	}
+
 	// ---- Tarayıcı alt kumandası (Tasarım C) ----
 	static final class WebBar {
 		final FrameLayout root;
@@ -5415,7 +5454,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			bBack = btn(ctx, IC_BACK, "Geri", v -> back());
 			bFwd = btn(ctx, IC_NEXT, "İleri", v -> {
 				android.webkit.WebView wv = web();
-				if ((wv != null) && wv.canGoForward()) wv.goForward();
+				if (webFwdInSection(wv)) wv.goForward();
 			});
 			bReload = btn(ctx, IC_REFRESH, "Yenile", v -> {
 				android.webkit.WebView wv = web();
@@ -5638,7 +5677,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (host.isEmpty()) host = "Ara ya da adres yaz";
 			if (!host.contentEquals(addr.getText())) addr.setText(host);
 			lockV.setVisibility(secure ? View.VISIBLE : View.GONE);
-			bFwd.setAlpha(((wv != null) && wv.canGoForward()) ? 1f : 0.35f);
+			bFwd.setAlpha(webFwdInSection(wv) ? 1f : 0.35f);
 			View hs = (View) chips.getParent();
 			Dock.setVis(hs, start);
 		}
@@ -5669,9 +5708,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		private void back() {
-			android.webkit.WebView wv = web();
-			if ((wv != null) && wv.canGoBack()) wv.goBack();
-			else if (!seyirBack(a)) a.onBackPressed();
+			if (webBackInSection(web())) return;
+			Dock.home(a);
 		}
 	}
 
@@ -6121,11 +6159,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		private void back() {
 			if (!drive) {
-				android.webkit.WebView wv = web();
-				if ((wv != null) && wv.canGoBack()) {
-					wv.goBack();
-					return;
-				}
+				if (webBackInSection(web())) return;
+				setDrive(true);
+				return;
 			}
 			if (!seyirBack(a)) a.onBackPressed();
 		}
