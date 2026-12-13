@@ -2550,7 +2550,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				return true;
 			}
 			try {
-				seyirStartMaps(nc, i);
+				seyirNavMaps(nc, i);
 			} catch (Exception ex) {
 				Guard.log("navigasyon", ex);
 				Toast.makeText(nc.getApplicationContext(), "Google Haritalar açılamadı: " + ex.getMessage(),
@@ -2717,6 +2717,23 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	private static long mapsWarmAt;
 	private static boolean mapsWaitScreenOff;
 
+	/**
+	 * Navigasyonu başlatır. Haritalar bir süredir açılmadıysa (araç yeniden bağlandı, telefon
+	 * Haritalar'ı kapattı) önce Haritalar'ı açar, hazır olunca navigasyonu gönderir; telefonda
+	 * Haritalar'ı elle açmışsın gibi olur.
+	 */
+	static void seyirNavMaps(Context ctx, Intent nav) {
+		Context app = ctx.getApplicationContext();
+		boolean fresh = SystemClock.elapsedRealtime() - mapsWarmAt < 5 * 60000L;
+		Intent main = app.getPackageManager().getLaunchIntentForPackage(MAPS_PKG);
+		if (fresh || (main == null)) {
+			seyirStartMaps(app, nav);
+			return;
+		}
+		seyirStartMaps(app, main.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION));
+		MAPS_H.postDelayed(() -> seyirStartMaps(app, nav), 1500);
+	}
+
 	/** Haritalar'a giden intent'i arka plan engeline takılmadan başlatır. */
 	static void seyirStartMaps(Context ctx, Intent i) {
 		Context app = ctx.getApplicationContext();
@@ -2794,7 +2811,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		try {
 			Context app = a.getContext().getApplicationContext();
 			if (!a.getPrefs().getBooleanPref(Drive.MAPS_WARM) || !appEnabled(app, MAPS_PKG)) return;
-			if (SystemClock.elapsedRealtime() - mapsWarmAt < 15 * 60000L) return; // yakın zamanda açıldı
+			if (SystemClock.elapsedRealtime() - mapsWarmAt < 20000L) return; // az önce açıldı
 			var pm = (android.os.PowerManager) app.getSystemService(Context.POWER_SERVICE);
 			var km = (android.app.KeyguardManager) app.getSystemService(Context.KEYGUARD_SERVICE);
 			if (pm.isInteractive() && !km.isKeyguardLocked()) {
@@ -2821,7 +2838,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	}
 
 	private static void warmNow(Context app) {
-		if (SystemClock.elapsedRealtime() - mapsWarmAt < 15 * 60000L) return;
+		if (SystemClock.elapsedRealtime() - mapsWarmAt < 20000L) return;
 		Intent i = app.getPackageManager().getLaunchIntentForPackage(MAPS_PKG);
 		if (i == null) return;
 		i.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
@@ -3860,6 +3877,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		super.onStart();
 		try {
 			MainActivityDelegate ma = MainActivityDelegate.get(requireContext());
+			if (ma.isCarActivity()) seyirWarmMaps(ma); // her araç bağlantısında Haritalar'ı hazırla
 			SeyirAi.greetOnce(ma);
 			SeyirAi.Wake.ensure(ma);
 		} catch (Exception ignore) {
