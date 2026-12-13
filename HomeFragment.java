@@ -4643,7 +4643,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					cp.setLayoutParams(clp);
 				}
 				View body = a.getBody();
-				int wbarSpace = browser ? wbar.height() : 0;
+				int wbarSpace = (browser ? wbar.height() : 0) + ytH.bottomSpace();
 				if (body != null && body.getLayoutParams() instanceof
 						androidx.constraintlayout.widget.ConstraintLayout.LayoutParams blp
 						&& blp.goneBottomMargin != reserve + lbarSpace + wbarSpace) {
@@ -5719,6 +5719,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private final MainActivityDelegate a;
 		private final float d;
 		private final LinearLayout rail, panel;
+		private FrameLayout artBox;
+		private LinearLayout right;
+		private int orient = -1;
 		private final ImageView bBack, bPage, bSearch, bMic, bHome;
 		private final ImageView art, bLike, bPrev, bPlay, bNext, bRepeat;
 		private final LineIcon playIc, pageIc;
@@ -5799,19 +5802,30 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), 18 * d);
 				}
 			});
-			FrameLayout artBox = new FrameLayout(ctx) {
+			artBox = new FrameLayout(ctx) {
 				@Override
 				protected void onMeasure(int w, int h) {
 					int sz = Math.min(MeasureSpec.getSize(w), MeasureSpec.getSize(h));
 					int spec = MeasureSpec.makeMeasureSpec(sz, MeasureSpec.EXACTLY);
 					super.onMeasure(spec, spec);
+					// Kare kapak ortada: kalan genişlik iki yana boşluk
+					setMeasuredDimension(MeasureSpec.getSize(w), sz);
+				}
+
+				@Override
+				protected void onLayout(boolean ch, int l, int t, int r, int b) {
+					View c = getChildAt(0);
+					if (c == null) return;
+					int sz = Math.min(r - l, b - t);
+					int x = ((r - l) - sz) / 2;
+					c.layout(x, 0, x + sz, sz);
 				}
 			};
 			artBox.addView(art, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 					ViewGroup.LayoutParams.MATCH_PARENT));
 			panel.addView(artBox, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.42f));
 
-			LinearLayout right = new LinearLayout(ctx);
+			right = new LinearLayout(ctx);
 			right.setOrientation(LinearLayout.VERTICAL);
 			right.setGravity(Gravity.CENTER_VERTICAL);
 			right.setPadding((int) (24 * d), 0, 0, 0);
@@ -6036,8 +6050,40 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			v.setBackground(g);
 		}
 
+		/** Dikey ekranda: kapak üstte ortada, altında bilgiler ve düğmeler; yatayda yan yana. */
+		private void orient() {
+			View p = (View) root.getParent();
+			if ((p == null) || (p.getWidth() <= 0)) return;
+			int o = (p.getHeight() > p.getWidth()) ? 1 : 0;
+			if (o == orient) return;
+			orient = o;
+			if (o == 1) {
+				panel.setOrientation(LinearLayout.VERTICAL);
+				panel.setPadding((int) (18 * d), (int) (20 * d), (int) (18 * d), (int) (16 * d));
+				var al = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+				al.gravity = Gravity.CENTER_HORIZONTAL;
+				artBox.setLayoutParams(al);
+				right.setPadding(0, (int) (18 * d), 0, 0);
+				right.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+						ViewGroup.LayoutParams.WRAP_CONTENT));
+				title.setGravity(Gravity.CENTER_HORIZONTAL);
+				artist.setGravity(Gravity.CENTER_HORIZONTAL);
+			} else {
+				panel.setOrientation(LinearLayout.HORIZONTAL);
+				panel.setPadding((int) (24 * d), (int) (16 * d), (int) (24 * d), (int) (16 * d));
+				artBox.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.42f));
+				right.setPadding((int) (24 * d), 0, 0, 0);
+				right.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.58f));
+				title.setGravity(Gravity.START);
+				artist.setGravity(Gravity.START);
+			}
+		}
+
 		void update(boolean on) {
-			if (on) style();
+			if (on) {
+				style();
+				orient();
+			}
 			if (on != shown) {
 				shown = on;
 				root.setVisibility(on ? View.VISIBLE : View.GONE);
@@ -6173,6 +6219,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private final MainActivityDelegate a;
 		private final float d;
 		private final LinearLayout rail, hub, side, recentRow, list;
+		private LinearLayout gridBox, row1, row2;
+		private final View[] bigs = new View[4];
+		private int orient = -1, sideH;
 		private final ImageView bBack, bHub, bSearch, bSplit, bMic, bHome;
 		private final ImageView sPrev, sPlay, sNext, sFull;
 		private final LineIcon sPlayIc;
@@ -6272,14 +6321,22 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			rh.setTag("recentScroll");
 			hub.addView(rh, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 					ViewGroup.LayoutParams.WRAP_CONTENT));
-			LinearLayout grid = new LinearLayout(ctx);
-			grid.setOrientation(LinearLayout.HORIZONTAL);
-			grid.setPadding(0, (int) (16 * d), 0, 0);
-			grid.addView(big(ctx, IC_PLAY, "Ana sayfa", YT_HOME), glp(0));
-			grid.addView(big(ctx, IC_LIST, "Abonelikler", "https://m.youtube.com/feed/subscriptions"), glp(12));
-			grid.addView(big(ctx, IC_TIMER, "Sonra izle", "https://m.youtube.com/playlist?list=WL"), glp(12));
-			grid.addView(big(ctx, IC_REFRESH, "Geçmiş", "https://m.youtube.com/feed/history"), glp(12));
-			hub.addView(grid, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+			// Büyük düğmeler: yatayda tek sıra (4), dikeyde 2 x 2
+			gridBox = new LinearLayout(ctx);
+			gridBox.setOrientation(LinearLayout.VERTICAL);
+			gridBox.setPadding(0, (int) (16 * d), 0, 0);
+			row1 = new LinearLayout(ctx);
+			row1.setOrientation(LinearLayout.HORIZONTAL);
+			row2 = new LinearLayout(ctx);
+			row2.setOrientation(LinearLayout.HORIZONTAL);
+			bigs[0] = big(ctx, IC_PLAY, "Ana sayfa", YT_HOME);
+			bigs[1] = big(ctx, IC_LIST, "Abonelikler", "https://m.youtube.com/feed/subscriptions");
+			bigs[2] = big(ctx, IC_TIMER, "Sonra izle", "https://m.youtube.com/playlist?list=WL");
+			bigs[3] = big(ctx, IC_REFRESH, "Geçmiş", "https://m.youtube.com/feed/history");
+			gridBox.addView(row1);
+			gridBox.addView(row2);
+			hub.addView(gridBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+			layoutGrid(false);
 			android.widget.ScrollView hs = new android.widget.ScrollView(ctx);
 			hs.setFillViewport(true);
 			hs.addView(hub, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -6338,6 +6395,57 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			ls.addView(list);
 			side.addView(ls, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 			root.addView(side, new FrameLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
+		}
+
+		private void layoutGrid(boolean port) {
+			row1.removeAllViews();
+			row2.removeAllViews();
+			for (int i = 0; i < 4; i++) {
+				LinearLayout row = (port && (i >= 2)) ? row2 : row1;
+				int left = ((port ? (i % 2) : i) == 0) ? 0 : 12;
+				row.addView(bigs[i], glp(left));
+			}
+			if (port) {
+				gridBox.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+						ViewGroup.LayoutParams.WRAP_CONTENT));
+				row1.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (120 * d)));
+				var r2 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (120 * d));
+				r2.topMargin = (int) (12 * d);
+				row2.setLayoutParams(r2);
+				row2.setVisibility(View.VISIBLE);
+			} else {
+				if (gridBox.getParent() != null) gridBox.setLayoutParams(new LinearLayout.LayoutParams(
+						ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+				row1.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+						ViewGroup.LayoutParams.MATCH_PARENT));
+				row2.setVisibility(View.GONE);
+			}
+		}
+
+		/** Dikey: izlerken liste videonun altında; yatay: sağda. */
+		private void orient() {
+			View p = (View) root.getParent();
+			if ((p == null) || (p.getWidth() <= 0)) return;
+			int o = (p.getHeight() > p.getWidth()) ? 1 : 0;
+			int h = p.getHeight();
+			int wantH = (o == 1) ? (int) (h * 0.5f) : 0;
+			if ((o == orient) && (wantH == sideH)) return;
+			orient = o;
+			sideH = wantH;
+			layoutGrid(o == 1);
+			FrameLayout.LayoutParams sl;
+			if (o == 1) {
+				sl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, sideH, Gravity.BOTTOM);
+				sl.leftMargin = (int) (64 * d);
+			} else {
+				sl = new FrameLayout.LayoutParams(sideW, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END);
+			}
+			side.setLayoutParams(sl);
+		}
+
+		/** Dikeyde izlerken alttaki listenin yüksekliği (sayfa bu kadar kısalır). */
+		int bottomSpace() {
+			return (shown && watch && (orient == 1)) ? sideH : 0;
 		}
 
 		private TextView label(Context ctx, String t) {
@@ -6483,7 +6591,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		/** İzlerken sağdaki listenin genişliği (sayfa bu kadar daralır). */
 		int rightSpace() {
-			return (shown && watch) ? sideW : 0;
+			return (shown && watch && (orient != 1)) ? sideW : 0;
 		}
 
 		void update(boolean on) {
@@ -6504,11 +6612,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			int want = (w > 0) ? Math.max((int) (240 * d), (int) (w * 0.34f)) : (int) (280 * d);
 			if (want != sideW) {
 				sideW = want;
-				var slp = side.getLayoutParams();
-				slp.width = sideW;
-				side.setLayoutParams(slp);
+				orient = -1;
 			}
-			if (on) refresh();
+			if (on) {
+				orient();
+				refresh();
+			}
 		}
 
 		private boolean isWatchUrl() {
