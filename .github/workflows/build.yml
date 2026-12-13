@@ -51,6 +51,10 @@ jobs:
           # Seyir'in Android Auto (auto) kaynakları: harita kartında telefon ekranı
           cp seyir/.github/seyir/auto/*.java Fermata/fermata/src/auto/java/me/aap/fermata/auto/
           ls Fermata/fermata/src/auto/java/me/aap/fermata/auto/SeyirMirror.java
+          # Seyir Harita sayfası (assets/seyir/harita.html)
+          mkdir -p Fermata/fermata/src/main/assets/seyir
+          cp seyir/.github/seyir/assets/* Fermata/fermata/src/main/assets/seyir/
+          ls -l Fermata/fermata/src/main/assets/seyir
           if [ -f seyir/FermataWebClient.java ]; then
             echo "Yeni FermataWebClient.java kullaniliyor"
             cp seyir/FermataWebClient.java Fermata/modules/web/src/main/java/me/aap/fermata/addon/web/FermataWebClient.java

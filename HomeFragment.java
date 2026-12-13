@@ -1389,7 +1389,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			String q = strip(s, "yol tarifi", "yol", "tarifi", "navigasyon", "gotur", "beni", "nasil",
 					"giderim", "rota", "olustur", "git", "gidelim", "ver", "ac", "e", "a", "ye", "ya", "na", "ne");
 			String dest = destFrom(raw, q);
-			if (dest.isEmpty()) {
+			if (SeyirMap.enabled(a)) {
+				SeyirMap.show(a, dest); // Seyir Harita: hedefi arar, rotayı çizer, navigasyonu başlatır
+			} else if (seyirMaps(a, dest)) {
+				// Haritalar uygulaması açıldı (web sayfası yok)
+			} else if (dest.isEmpty()) {
 				openWebStatic(a, "https://www.google.com/maps");
 			} else {
 				openWebStatic(a, "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination="
@@ -1431,7 +1435,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			return true;
 		}
 		if (s.matches("(harita|haritalar|haritayi)( ac| goster)?")) {
-			openWebStatic(a, "https://www.google.com/maps");
+			if (SeyirMap.enabled(a)) SeyirMap.show(a, null);
+			else if (!seyirCarMaps(a)) openWebStatic(a, "https://www.google.com/maps");
 			return true;
 		}
 		if (s.matches("(internet|web|tarayici|google)( ac| goster)?")) {
@@ -2550,7 +2555,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				return true;
 			}
 			try {
-				nc.startActivity(i);
+				seyirNavMaps(nc, i);
 			} catch (Exception ex) {
 				Guard.log("navigasyon", ex);
 				Toast.makeText(nc.getApplicationContext(), "Google Haritalar açılamadı: " + ex.getMessage(),
@@ -2697,10 +2702,248 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	/** Google Haritalar'ı telefonda öne getirir (kartta onun ekranı görünsün). */
 	static void openMapsApp(Context ctx) {
 		try {
-			Intent i = ctx.getPackageManager().getLaunchIntentForPackage("com.google.android.apps.maps");
-			if (i != null) ctx.getApplicationContext().startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+			Intent i = ctx.getPackageManager().getLaunchIntentForPackage(MAPS_PKG);
+			if (i != null) seyirStartMaps(ctx, i);
 		} catch (Throwable ignore) {
 		}
+	}
+
+	// ---------------- Google Haritalar: telefonda açılmamışken de hızlı açılsın ----------------
+	// Haritalar telefonda zaten açıksa araç ekranına hemen geliyor; kapalıyken Android, arka plandaki
+	// (ekranı kapalı) Seyir'in onu başlatmasını engelliyor. Üç önlem:
+	//  1) Shizuku hazırsa "am start" ile başlat (engel yok, ekran kilitliyken de çalışır)
+	//  2) Yoksa: görünmez 1 piksellik pencere aç (Android 15+ "üzerinde göster" iznini ancak
+	//     görünür bir pencere varken sayıyor), Haritalar'ı öyle başlat, pencereyi kapat
+	//  3) Araca bağlanınca Haritalar'ı bir kez arka planda ısıt (telefon kullanılmıyorken),
+	//     sonra telefonu ana ekrana döndür; böylece Haritalar hep "açık" durumda bekler
+
+	static final String MAPS_PKG = "com.google.android.apps.maps";
+	private static final android.os.Handler MAPS_H = new android.os.Handler(android.os.Looper.getMainLooper());
+	private static long mapsWarmAt;
+	private static boolean mapsWaitScreenOff;
+
+	/**
+	 * Navigasyonu başlatır. Haritalar bir süredir açılmadıysa (araç yeniden bağlandı, telefon
+	 * Haritalar'ı kapattı) önce Haritalar'ı açar, hazır olunca navigasyonu gönderir; telefonda
+	 * Haritalar'ı elle açmışsın gibi olur.
+	 */
+	static void seyirNavMaps(Context ctx, Intent nav) {
+		Context app = ctx.getApplicationContext();
+		boolean fresh = SystemClock.elapsedRealtime() - mapsWarmAt < 5 * 60000L;
+		Intent main = app.getPackageManager().getLaunchIntentForPackage(MAPS_PKG);
+		if (fresh || (main == null)) {
+			seyirStartMaps(app, nav);
+			return;
+		}
+		seyirStartMaps(app, main.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION));
+		MAPS_H.postDelayed(() -> seyirStartMaps(app, nav), 1500);
+	}
+
+	/** Haritalar'a giden intent'i arka plan engeline takılmadan başlatır. */
+	static void seyirStartMaps(Context ctx, Intent i) {
+		Context app = ctx.getApplicationContext();
+		i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+		mapsWarmAt = SystemClock.elapsedRealtime();
+		if (seyirShizukuReady()) {
+			String cmd = amStart(i);
+			new Thread(() -> {
+				if (!seyirShell(cmd)) MAPS_H.post(() -> startViaOverlay(app, i));
+			}, "SeyirMaps").start();
+			return;
+		}
+		startViaOverlay(app, i);
+	}
+
+	private static String q(String v) {
+		return "'" + v.replace("'", "'\\''") + "'";
+	}
+
+	/** Intent'i kabuk "am start" komutuna çevirir. */
+	private static String amStart(Intent i) {
+		StringBuilder b = new StringBuilder("am start --user current");
+		if (i.getComponent() != null) b.append(" -n ").append(q(i.getComponent().flattenToShortString()));
+		if (i.getAction() != null) b.append(" -a ").append(q(i.getAction()));
+		if (i.getDataString() != null) b.append(" -d ").append(q(i.getDataString()));
+		if (i.getCategories() != null) for (String c : i.getCategories()) b.append(" -c ").append(q(c));
+		if ((i.getComponent() == null) && (i.getPackage() != null)) b.append(" -p ").append(q(i.getPackage()));
+		b.append(" -f 0x").append(Integer.toHexString(i.getFlags()));
+		return b.toString();
+	}
+
+	/**
+	 * Araç ekranında Haritalar: web sayfası açıp onun uygulamaya yönlendirmesini beklemeden
+	 * doğrudan Google Haritalar'ı açar (Android Auto kendi Haritalar ekranına geçer). Telefonda
+	 * Haritalar'ı önceden açmak gerekmez.
+	 */
+	static boolean seyirCarMaps(MainActivityDelegate a) {
+		return seyirMaps(a, null);
+	}
+
+	/**
+	 * Haritalar (web sayfası açmadan): telefonda Google Haritalar uygulaması açılır; araçta
+	 * Android Auto'nun kendi Haritalar ekranına geçilir. dest doluysa navigasyon başlar.
+	 * Haritalar telefonda yoksa / kapalıysa false döner (eski web sayfası açılır).
+	 */
+	static boolean seyirMaps(MainActivityDelegate a, String dest) {
+		try {
+			Context app = a.getContext().getApplicationContext();
+			if (!appEnabled(app, MAPS_PKG)) return false;
+			Intent main = app.getPackageManager().getLaunchIntentForPackage(MAPS_PKG);
+			if (main == null) return false;
+			Intent target = ((dest == null) || dest.isEmpty()) ? main
+					: new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("google.navigation:q="
+					+ android.net.Uri.encode(dest))).setPackage(MAPS_PKG);
+			target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+			if (!a.isCarActivity()) { // telefonda: Seyir öndeyken engel yok, doğrudan aç
+				a.getContext().startActivity(target);
+				return true;
+			}
+			// Araçta Android Auto, Haritalar'ın kendi ekranına yalnız navigasyon başlayınca geçiyor;
+			// hedef yoksa Seyir'in harita sayfası açılsın (adres arayıp "Başlat" deyince geçer)
+			if (target == main) return false;
+			seyirNavMaps(app, target);
+			return true;
+		} catch (Throwable ex) {
+			Guard.log("haritalar-ac", ex);
+			return false;
+		}
+	}
+
+	/** Web sayfasından gelen "uygulamada aç" bağlantısı Haritalar'a gidiyorsa arka plan engeline takılmadan açar. */
+	public static boolean seyirOpenMapsLink(Context ctx, Intent i) {
+		try {
+			String pkg = i.getPackage();
+			String data = (i.getDataString() == null) ? "" : i.getDataString();
+			boolean maps = MAPS_PKG.equals(pkg) || data.startsWith("geo:") || data.startsWith("google.navigation:")
+					|| data.contains("maps.google.") || data.contains("google.com/maps");
+			if (!maps || !appEnabled(ctx, MAPS_PKG)) return false;
+			if (pkg == null) i.setPackage(MAPS_PKG);
+			seyirNavMaps(ctx, i);
+			return true;
+		} catch (Throwable ex) {
+			return false;
+		}
+	}
+
+	/** Herhangi bir ekranı (ör. ekran paylaşımı izni) arka plan engeline takılmadan açar. */
+	public static void seyirStartActivity(Context ctx, Intent i) {
+		startViaOverlay(ctx.getApplicationContext(), i);
+	}
+
+	/**
+	 * Android 15+ "üzerinde göster" iznini ancak pencere gerçekten görünürken sayıyor; telefon
+	 * ekranı kapalıyken görünmüyor, Haritalar açılamıyordu. Ekran kapalıysa birkaç saniyeliğine
+	 * uyandır, sonra aç (araçtayken telefon ekranının kısa süre yanması normal).
+	 */
+	@SuppressWarnings("deprecation")
+	private static void startViaOverlay(Context app, Intent i) {
+		try {
+			var pm = (android.os.PowerManager) app.getSystemService(Context.POWER_SERVICE);
+			if (!pm.isInteractive()) {
+				var wl = pm.newWakeLock(android.os.PowerManager.SCREEN_DIM_WAKE_LOCK
+						| android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP, "Seyir:Maps");
+				wl.acquire(6000);
+				MAPS_H.postDelayed(() -> startViaOverlayNow(app, i), 700);
+				return;
+			}
+		} catch (Throwable ignore) {
+		}
+		startViaOverlayNow(app, i);
+	}
+
+	private static void startViaOverlayNow(Context app, Intent i) {
+		View dot = null;
+		android.view.WindowManager wm = null;
+		try {
+			if ((android.os.Build.VERSION.SDK_INT >= 23) && android.provider.Settings.canDrawOverlays(app)) {
+				wm = (android.view.WindowManager) app.getSystemService(Context.WINDOW_SERVICE);
+				dot = new View(app);
+				var lp = new android.view.WindowManager.LayoutParams(1, 1,
+						(android.os.Build.VERSION.SDK_INT >= 26)
+								? android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+								: android.view.WindowManager.LayoutParams.TYPE_PHONE,
+						android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+								| android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+								| android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+						android.graphics.PixelFormat.TRANSLUCENT);
+				lp.gravity = android.view.Gravity.TOP | android.view.Gravity.START;
+				wm.addView(dot, lp);
+			}
+		} catch (Throwable ex) {
+			dot = null;
+		}
+		final View d = dot;
+		final android.view.WindowManager w = wm;
+		Runnable go = () -> {
+			try {
+				app.startActivity(i);
+			} catch (Throwable ex) {
+				Guard.log("haritalar", ex);
+			}
+			if (d != null) MAPS_H.postDelayed(() -> {
+				try {
+					w.removeView(d);
+				} catch (Throwable ignore) {
+				}
+			}, 3000);
+		};
+		// Pencere sisteme "görünür" olarak işlensin diye kısa bekle
+		if (d != null) MAPS_H.postDelayed(go, 150);
+		else go.run();
+	}
+
+	/** Araca bağlanınca Haritalar'ı arka planda hazırlar (telefon kullanılıyorsa ekran kapanınca). */
+	static void seyirWarmMaps(MainActivityDelegate a) {
+		try {
+			Context app = a.getContext().getApplicationContext();
+			if (!a.getPrefs().getBooleanPref(Drive.MAPS_WARM) || !appEnabled(app, MAPS_PKG)) return;
+			if (SystemClock.elapsedRealtime() - mapsWarmAt < 20000L) return; // az önce açıldı
+			var pm = (android.os.PowerManager) app.getSystemService(Context.POWER_SERVICE);
+			var km = (android.app.KeyguardManager) app.getSystemService(Context.KEYGUARD_SERVICE);
+			if (pm.isInteractive() && !km.isKeyguardLocked()) {
+				// Telefonu şu an kullanıyorsun: araya girme, ekran kapanınca yap
+				if (mapsWaitScreenOff) return;
+				mapsWaitScreenOff = true;
+				app.registerReceiver(new android.content.BroadcastReceiver() {
+					@Override
+					public void onReceive(Context c, Intent in) {
+						mapsWaitScreenOff = false;
+						try {
+							app.unregisterReceiver(this);
+						} catch (Throwable ignore) {
+						}
+						warmNow(app);
+					}
+				}, new android.content.IntentFilter(Intent.ACTION_SCREEN_OFF));
+				return;
+			}
+			warmNow(app);
+		} catch (Throwable ex) {
+			Guard.log("haritalar-hazirla", ex);
+		}
+	}
+
+	private static void warmNow(Context app) {
+		if (SystemClock.elapsedRealtime() - mapsWarmAt < 20000L) return;
+		Intent i = app.getPackageManager().getLaunchIntentForPackage(MAPS_PKG);
+		if (i == null) return;
+		i.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
+		seyirStartMaps(app, i);
+		// Haritalar açıldıktan sonra telefonu ana ekrana döndür; Haritalar arkada hazır bekler.
+		// O arada telefonu açtıysan dokunma.
+		MAPS_H.postDelayed(() -> {
+			try {
+				var pm = (android.os.PowerManager) app.getSystemService(Context.POWER_SERVICE);
+				var km = (android.app.KeyguardManager) app.getSystemService(Context.KEYGUARD_SERVICE);
+				if (pm.isInteractive() && !km.isKeyguardLocked()) return;
+				Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+						.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
+				long t = mapsWarmAt;
+				seyirStartMaps(app, home);
+				mapsWarmAt = t;
+			} catch (Throwable ignore) {
+			}
+		}, 2500);
 	}
 
 	private void releaseMap() {
@@ -3294,7 +3537,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	public void onViewCreated(@NonNull View view, @Nullable Bundle state) {
 		super.onViewCreated(view, state);
 		view.post(() -> {
-			if (getContext() != null) Dock.install(MainActivityDelegate.get(getContext()));
+			if (getContext() == null) return;
+			MainActivityDelegate a = MainActivityDelegate.get(getContext());
+			Dock.install(a);
+			if (a.isCarActivity()) seyirWarmMaps(a);
 		});
 	}
 
@@ -3424,7 +3670,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			case 8 -> openPhoneApps(a);
 			case 9 -> a.showFragment(R.id.folders_fragment);
 			case 10 -> openWeb("https://music.youtube.com", a);
-			case 11 -> openWeb("https://www.google.com/maps", a);
+			case 11 -> {
+				if (SeyirMap.enabled(a)) SeyirMap.show(a, null);
+				else if (!seyirCarMaps(a)) openWeb("https://www.google.com/maps", a);
+			}
 			case 12 -> openFuel(a);
 			case 13 -> Park.show(a);
 			default -> a.showFragment(R.id.settings_fragment);
@@ -3686,6 +3935,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		if (a.getActiveMenu() != null) return false;
 		if (HomeEditor.hide(a)) return true;
 		if (Perms.hide(a)) return true;
+		if (SeyirMap.back(a)) return true;
 		if (AppsPanel.back(a)) return true;
 		ActivityFragment f = a.getActiveFragment();
 		if (f == null) return false;
@@ -3717,6 +3967,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		super.onStart();
 		try {
 			MainActivityDelegate ma = MainActivityDelegate.get(requireContext());
+			if (ma.isCarActivity()) seyirWarmMaps(ma); // her araç bağlantısında Haritalar'ı hazırla
 			SeyirAi.greetOnce(ma);
 			SeyirAi.Wake.ensure(ma);
 		} catch (Exception ignore) {
@@ -3920,8 +4171,424 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 	}
 
+	// =====================================================================================
+	// Seyir Harita: Seyir'in kendi haritası (OpenStreetMap). Telefonda Google Haritalar'ı açmaya
+	// gerek kalmadan arama, rota ve sesli yönlendirme. Sayfa: assets/seyir/harita.html
+	// =====================================================================================
+	static final class SeyirMap {
+		private static final String TAG = "seyir_map";
+		private static android.webkit.WebView web;
+		private static FrameLayout root;
+		private static MainActivityDelegate act;
+		private static boolean navOn;
+		private static android.location.LocationListener locL;
+		private static android.speech.tts.TextToSpeech tts;
+		private static boolean ttsOk;
+		private static String pendingSpeak;
+
+		static boolean enabled(MainActivityDelegate a) {
+			try {
+				return a.getPrefs().getBooleanPref(Drive.SEYIR_MAP);
+			} catch (Throwable ex) {
+				return false;
+			}
+		}
+
+		static boolean visible(MainActivityDelegate a) {
+			ViewGroup c = a.findViewById(android.R.id.content);
+			return (c != null) && (c.findViewWithTag(TAG) != null);
+		}
+
+		@android.annotation.SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
+		static void show(MainActivityDelegate a, String dest) {
+			try {
+				ViewGroup c = a.findViewById(android.R.id.content);
+				if (!(c instanceof FrameLayout fl)) return;
+				Context ctx = a.getContext();
+				float d = ctx.getResources().getDisplayMetrics().density;
+				act = a;
+				// Araç ve telefon ayrı ekranlar: başka ekrana geçildiyse haritayı yeniden kur
+				if ((web != null) && (web.getContext() != ctx)) destroy();
+				if (web == null) {
+					web = new android.webkit.WebView(ctx);
+					var st = web.getSettings();
+					st.setJavaScriptEnabled(true);
+					st.setDomStorageEnabled(true);
+					st.setAllowFileAccess(true);
+					st.setMediaPlaybackRequiresUserGesture(false);
+					web.setBackgroundColor(0xFF111216);
+					web.addJavascriptInterface(new Bridge(), "Seyir");
+					web.setWebViewClient(new android.webkit.WebViewClient() {
+						@Override
+						public void onPageFinished(android.webkit.WebView v, String url) {
+							pushLast(v.getContext());
+						}
+					});
+					// https kökenli yükle: harita karo sunucuları geçerli bir kaynak (Referer) istiyor
+					String html;
+					try (java.io.InputStream in = ctx.getAssets().open("seyir/harita.html")) {
+						var bo = new java.io.ByteArrayOutputStream();
+						byte[] buf = new byte[8192];
+						for (int n; (n = in.read(buf)) > 0; ) bo.write(buf, 0, n);
+						html = bo.toString("UTF-8");
+					}
+					web.loadDataWithBaseURL("https://seyir.app/harita/", html, "text/html", "utf-8", null);
+					root = new FrameLayout(ctx);
+					root.setTag(TAG);
+					root.setClickable(true);
+					root.setKeepScreenOn(true);
+					root.setBackgroundColor(0xFF111216);
+					root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+							ViewGroup.LayoutParams.MATCH_PARENT));
+				}
+				root.setElevation(60 * d);
+				if (root.getParent() instanceof ViewGroup g && g != fl) g.removeView(root);
+				if (root.getParent() == null) fl.addView(root, new FrameLayout.LayoutParams(
+						ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+				root.bringToFront();
+				web.onResume();
+				startLoc(ctx.getApplicationContext());
+				if ((dest != null) && !dest.trim().isEmpty()) {
+					String js = "seyirGo(" + org.json.JSONObject.quote(dest.trim()) + ")";
+					// Sayfa daha yüklenmediyse biraz bekle
+					web.postDelayed(() -> {
+						if (web != null) web.evaluateJavascript("(typeof seyirGo==='function')", r -> {
+							if ("true".equals(r)) web.evaluateJavascript(js, null);
+							else if (web != null) web.postDelayed(() -> {
+								if (web != null) web.evaluateJavascript(js, null);
+							}, 2500);
+						});
+					}, 400);
+				}
+			} catch (Throwable ex) {
+				Guard.log("seyir-harita", ex);
+			}
+		}
+
+		/** Haritayı gizler; navigasyon sürüyorsa arkada sesli yönlendirmeye devam eder. */
+		static boolean hide(MainActivityDelegate a) {
+			if ((root == null) || !(root.getParent() instanceof ViewGroup g)) return false;
+			g.removeView(root);
+			if (!navOn) {
+				stopLoc(a.getContext().getApplicationContext());
+				if (web != null) web.onPause();
+			}
+			return true;
+		}
+
+		/** Donanım Geri tuşu: önce haritanın kendi içinde (arama / rota önizleme), sonra kapat. */
+		static boolean back(MainActivityDelegate a) {
+			if ((root == null) || (root.getParent() == null) || (web == null)) return false;
+			web.evaluateJavascript("seyirBackKey()", r -> {
+				if (!"true".equals(r)) hide(a);
+			});
+			return true;
+		}
+
+		private static void destroy() {
+			try {
+				if ((root != null) && (root.getParent() instanceof ViewGroup g)) g.removeView(root);
+				if (web != null) {
+					web.stopLoading();
+					web.destroy();
+				}
+			} catch (Throwable ignore) {
+			}
+			web = null;
+			root = null;
+		}
+
+		// ---- Konum: GPS her saniye, ağ konumu yedek ----
+		private static long lastGpsAt;
+
+		@SuppressWarnings("MissingPermission")
+		private static void startLoc(Context app) {
+			if (locL != null) return;
+			var lm = (android.location.LocationManager) app.getSystemService(Context.LOCATION_SERVICE);
+			if (lm == null) return;
+			locL = new android.location.LocationListener() {
+				@Override
+				public void onLocationChanged(@NonNull android.location.Location l) {
+					push(l);
+				}
+
+				@Override
+				public void onStatusChanged(String p, int s, Bundle b) {
+				}
+
+				@Override
+				public void onProviderEnabled(@NonNull String p) {
+				}
+
+				@Override
+				public void onProviderDisabled(@NonNull String p) {
+				}
+			};
+			try {
+				lm.requestLocationUpdates(android.location.LocationManager.GPS_PROVIDER, 1000, 0, locL,
+						android.os.Looper.getMainLooper());
+			} catch (Throwable ignore) {
+			}
+			try {
+				lm.requestLocationUpdates(android.location.LocationManager.NETWORK_PROVIDER, 4000, 0, locL,
+						android.os.Looper.getMainLooper());
+			} catch (Throwable ignore) {
+			}
+			if (android.os.Build.VERSION.SDK_INT >= 31) try {
+				lm.requestLocationUpdates(android.location.LocationManager.FUSED_PROVIDER, 2000, 0, locL,
+						android.os.Looper.getMainLooper());
+			} catch (Throwable ignore) {
+			}
+			pushLast(app);
+			MAPS_H.removeCallbacks(EXTRA_TICK);
+			MAPS_H.postDelayed(EXTRA_TICK, 2000);
+		}
+
+		private static long lastPushAt;
+		/** Konum gelmiyorsa Seyir'in ana sayfadaki GPS'inden (hız göstergesi) al. */
+		private static final Runnable EXTRA_TICK = new Runnable() {
+			@Override
+			public void run() {
+				if (locL == null) return;
+				if ((SystemClock.elapsedRealtime() - lastPushAt > 3000) && !Double.isNaN(Extra.lat) && (web != null)) {
+					web.evaluateJavascript(String.format(java.util.Locale.US,
+							"window.seyirLoc&&seyirLoc(%.7f,%.7f,20,%.2f,%.1f,%b,true)", Extra.lat, Extra.lon,
+							Extra.speedKmh / 3.6f, Float.isNaN(Extra.bearing) ? 0f : Extra.bearing,
+							!Float.isNaN(Extra.bearing)), null);
+				}
+				MAPS_H.postDelayed(this, 2000);
+			}
+		};
+
+		@SuppressWarnings("MissingPermission")
+		private static void pushLast(Context ctx) {
+			try {
+				var lm = (android.location.LocationManager) ctx.getSystemService(Context.LOCATION_SERVICE);
+				android.location.Location best = null;
+				for (String pr : lm.getAllProviders()) {
+					android.location.Location l = lm.getLastKnownLocation(pr);
+					if ((l != null) && ((best == null) || (l.getTime() > best.getTime()))) best = l;
+				}
+				if (best != null) push(best);
+			} catch (Throwable ignore) {
+			}
+		}
+
+		private static void stopLoc(Context app) {
+			if (locL == null) return;
+			try {
+				var lm = (android.location.LocationManager) app.getSystemService(Context.LOCATION_SERVICE);
+				lm.removeUpdates(locL);
+			} catch (Throwable ignore) {
+			}
+			locL = null;
+			MAPS_H.removeCallbacks(EXTRA_TICK);
+		}
+
+		private static void push(android.location.Location l) {
+			if (web == null) return;
+			boolean gps = android.location.LocationManager.GPS_PROVIDER.equals(l.getProvider());
+			if (gps) lastGpsAt = SystemClock.elapsedRealtime();
+			lastPushAt = SystemClock.elapsedRealtime();
+			String js = String.format(java.util.Locale.US, "seyirLoc&&seyirLoc(%.7f,%.7f,%.1f,%.2f,%.1f,%b,%b)",
+					l.getLatitude(), l.getLongitude(), l.getAccuracy(), l.hasSpeed() ? l.getSpeed() : 0f,
+					l.hasBearing() ? l.getBearing() : 0f, l.hasBearing(), gps);
+			web.evaluateJavascript("window." + js, null);
+		}
+
+		// ---- Sesli yönlendirme (navigasyon sesi: araçta müzik kısılır) ----
+		private static void speak(String text) {
+			Context app = me.aap.fermata.FermataApplication.get();
+			if (tts == null) {
+				pendingSpeak = text;
+				tts = new android.speech.tts.TextToSpeech(app, st -> {
+					if (st != android.speech.tts.TextToSpeech.SUCCESS) return;
+					ttsOk = true;
+					try {
+						tts.setLanguage(new java.util.Locale("tr", "TR"));
+						tts.setAudioAttributes(new android.media.AudioAttributes.Builder()
+								.setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+								.setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build());
+					} catch (Throwable ignore) {
+					}
+					if (pendingSpeak != null) tts.speak(pendingSpeak, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "seyir_nav");
+					pendingSpeak = null;
+				});
+				return;
+			}
+			if (!ttsOk) {
+				pendingSpeak = text;
+				return;
+			}
+			tts.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "seyir_nav");
+		}
+
+		private static void typed(String text, boolean done) {
+			if (web == null) return;
+			web.evaluateJavascript("window.seyirTyped&&seyirTyped(" + org.json.JSONObject.quote(text) + "," + done + ")", null);
+		}
+
+		private static final class Input implements android.text.TextWatcher, android.widget.TextView.OnEditorActionListener {
+			@Override
+			public void beforeTextChanged(CharSequence s, int st, int c, int a) {
+			}
+
+			@Override
+			public void onTextChanged(CharSequence s, int st, int b, int c) {
+			}
+
+			@Override
+			public void afterTextChanged(android.text.Editable e) {
+				typed(e.toString(), false);
+			}
+
+			@Override
+			public boolean onEditorAction(android.widget.TextView v, int id, android.view.KeyEvent ev) {
+				typed(v.getText().toString(), true);
+				MainActivityDelegate a = act;
+				if ((a != null) && (a.getAppActivity() != null)) a.getAppActivity().stopInput();
+				return true;
+			}
+		}
+
+		private static void startInput(String cur) {
+			MainActivityDelegate a = act;
+			if ((a == null) || (a.getAppActivity() == null)) return;
+			try {
+				Input w = new Input();
+				android.widget.EditText et = a.getAppActivity().startInput(w);
+				if (et != null) {
+					et.setOnEditorActionListener(w);
+					if ((cur != null) && !cur.isEmpty() && !cur.contentEquals(et.getText())) et.setText(cur);
+				}
+			} catch (Throwable ex) {
+				Guard.log("harita-yazi", ex);
+			}
+		}
+
+		/** Sayfanın çağırdığı Java tarafı (JS köprüsü arka iş parçacığında çalışır). */
+		static final class Bridge {
+			@android.webkit.JavascriptInterface
+			public boolean isCar() {
+				MainActivityDelegate a = act;
+				return (a == null) || !phoneRail(a);
+			}
+
+			@android.webkit.JavascriptInterface
+			public void speak(String t) {
+				MAPS_H.post(() -> SeyirMap.speak(t));
+			}
+
+			/** Ayarlardaki Ev / İş adresleri (haritada hızlı düğme). */
+			@android.webkit.JavascriptInterface
+			public String places() {
+				try {
+					MainActivityDelegate a = act;
+					if (a == null) return "{}";
+					var o = new org.json.JSONObject();
+					o.put("ev", a.getPrefs().getStringPref(Extra.HOME_ADDR));
+					o.put("is", a.getPrefs().getStringPref(Extra.WORK_ADDR));
+					return o.toString();
+				} catch (Throwable ex) {
+					return "{}";
+				}
+			}
+
+			/** Araç ekranında arama kutusu: Seyir'in araç klavyesi (sesli komut açıksa önce sesle yazma). */
+			@android.webkit.JavascriptInterface
+			public void input(String cur) {
+				MAPS_H.post(() -> startInput(cur));
+			}
+
+			@android.webkit.JavascriptInterface
+			public void stopInput() {
+				MAPS_H.post(() -> {
+					MainActivityDelegate a = act;
+					if ((a != null) && (a.getAppActivity() != null)) a.getAppActivity().stopInput();
+				});
+			}
+
+			@android.webkit.JavascriptInterface
+			public void navState(boolean on) {
+				navOn = on;
+				MAPS_H.post(() -> {
+					MainActivityDelegate a = act;
+					if (!on && (a != null) && !visible(a)) stopLoc(a.getContext().getApplicationContext());
+				});
+			}
+
+			@android.webkit.JavascriptInterface
+			public void back() {
+				MAPS_H.post(() -> {
+					if (act != null) hide(act);
+				});
+			}
+
+			@android.webkit.JavascriptInterface
+			public void home() {
+				MAPS_H.post(() -> {
+					MainActivityDelegate a = act;
+					if (a == null) return;
+					hide(a);
+					Dock.home(a);
+				});
+			}
+
+			/** Google Haritalar'a geç (trafik vb. için); hedef varsa navigasyonu orada başlatır. */
+			@android.webkit.JavascriptInterface
+			public void google(String name, double lat, double lon) {
+				MAPS_H.post(() -> {
+					MainActivityDelegate a = act;
+					if (a == null) return;
+					hide(a);
+					String dest = ((lat != 0) || (lon != 0)) ? (lat + "," + lon) : "";
+					if (!seyirMaps(a, dest)) openWebStatic(a, "https://www.google.com/maps");
+				});
+			}
+		}
+	}
+
+	// ---- Sürücü şeridi: araçta solda dikey, telefonda altta yatay ----
+	static final int RAIL_DP = 64;
+
+	/** Telefon ekranı mı (araç ekranı ya da araca yansıtma değil). */
+	static boolean phoneRail(MainActivityDelegate a) {
+		try {
+			return !a.isCarActivity() && !me.aap.fermata.FermataApplication.get().isMirroringMode();
+		} catch (Throwable ex) {
+			return false;
+		}
+	}
+
+	static float[] railRadii(boolean phone, float d) {
+		return phone ? new float[]{22 * d, 22 * d, 22 * d, 22 * d, 0, 0, 0, 0}
+				: new float[]{0, 0, 22 * d, 22 * d, 22 * d, 22 * d, 0, 0};
+	}
+
+	/** Yan şeridi ekranın altına yatay çevirir (telefon). */
+	static void railToBottom(View rs, LinearLayout rail, float d) {
+		rail.setOrientation(LinearLayout.HORIZONTAL);
+		rail.setGravity(Gravity.CENTER_VERTICAL);
+		rail.setPadding((int) (12 * d), 0, (int) (12 * d), 0);
+		for (int i = 0; i < rail.getChildCount(); i++) {
+			View c = rail.getChildAt(i);
+			var lp = (LinearLayout.LayoutParams) c.getLayoutParams();
+			if (lp.weight > 0) {
+				c.setLayoutParams(new LinearLayout.LayoutParams(0, 1, lp.weight));
+				continue;
+			}
+			var n = new LinearLayout.LayoutParams(lp.width, lp.height);
+			n.setMargins(lp.topMargin, 0, 0, 0);
+			c.setLayoutParams(n);
+		}
+		rs.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+				(int) (RAIL_DP * d), Gravity.BOTTOM));
+	}
+
 	static final class Dock {
 		private static final String TAG = "seyir_dock";
+		/** Ekrana son dokunma zamanı (YT Müzik: şarkı seçildi mi anlamak için). */
+		static long lastTouch;
 		private static long exitTapTime;
 
 		static void install(MainActivityDelegate a) {
@@ -3932,6 +4599,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			ViewGroup content = a.findViewById(android.R.id.content);
 			if (!(content instanceof FrameLayout fl) || fl.findViewWithTag(TAG) != null) return;
 			Context ctx = fl.getContext();
+			final boolean phoneR = phoneRail(a);
 			Extra.start(a);
 			float d = ctx.getResources().getDisplayMetrics().density;
 			int pad = (int) (10 * d);
@@ -4136,6 +4804,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			View touchCatcher = new View(ctx);
 			touchCatcher.setElevation(100 * d);
 			touchCatcher.setOnTouchListener((v, e) -> {
+				if (e.getActionMasked() == MotionEvent.ACTION_DOWN) lastTouch = SystemClock.uptimeMillis();
 				if (webFs[0] && e.getActionMasked() == MotionEvent.ACTION_DOWN) {
 					fsShowUntil[0] = System.currentTimeMillis() + 4000;
 					setVis(webBack, true);
@@ -4644,7 +5313,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					cp.setLayoutParams(clp);
 				}
 				View body = a.getBody();
-				int wbarSpace = (browser ? wbar.height() : 0) + ytH.bottomSpace();
+				int wbarSpace = (browser ? wbar.height() : 0) + ytH.bottomSpace()
+						+ ((phoneR && (browser || ytm || ytp)) ? (int) (RAIL_DP * d) : 0);
 				if (body != null && body.getLayoutParams() instanceof
 						androidx.constraintlayout.widget.ConstraintLayout.LayoutParams blp
 						&& blp.goneBottomMargin != reserve + lbarSpace + wbarSpace) {
@@ -4741,7 +5411,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				// YT Müzik / Haritalar'ın sol menüsünü kapatmaz.
 				boolean land = fl.getWidth() > fl.getHeight();
 				boolean strip = (show && isWeb(f)) && land && !browser;
-				int stripW = (strip || ytm || ytp) ? (int) (64 * d) : (browser ? wbar.railW : 0);
+				int stripW = (strip || ((ytm || ytp) && !phoneR)) ? (int) (64 * d) : (browser ? wbar.railW : 0);
 				int rightW = ytH.rightSpace();
 				if (body != null && body.getLayoutParams() instanceof
 						androidx.constraintlayout.widget.ConstraintLayout.LayoutParams slp
@@ -5437,11 +6107,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private boolean shown;
 		private boolean editing;
 		final int railW;
+		private final boolean phone;
 
 		WebBar(MainActivityDelegate a, Context ctx, float d) {
 			this.a = a;
 			this.d = d;
-			railW = (int) (64 * d);
+			phone = phoneRail(a);
+			railW = phone ? 0 : (int) (64 * d);
 			root = new FrameLayout(ctx);
 			root.setElevation(16 * d);
 			root.setVisibility(View.GONE);
@@ -5482,7 +6154,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			rs.addView(rail, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 					ViewGroup.LayoutParams.MATCH_PARENT));
 			rs.setTag("rail");
-			root.addView(rs, new FrameLayout.LayoutParams(railW, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
+			root.addView(rs, new FrameLayout.LayoutParams((int) (64 * d), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
+			if (phone) railToBottom(rs, rail, d);
 
 			// C · Altta adres + boş sayfada kısayollar (şeridin sağında)
 			bottom = new LinearLayout(ctx);
@@ -5548,6 +6221,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			var blp0 = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 					ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
 			blp0.leftMargin = railW;
+			if (phone) blp0.bottomMargin = (int) (RAIL_DP * d); // telefonda adres çubuğu şeridin üstünde
 			root.addView(bottom, blp0);
 		}
 
@@ -5581,7 +6255,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			int[] c = THEME_COLORS[themeId];
 			GradientDrawable rb = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
 					new int[]{(c[0] & 0x00FFFFFF) | 0xFA000000, (c[1] & 0x00FFFFFF) | 0xF2000000});
-			rb.setCornerRadii(new float[]{0, 0, 22 * d, 22 * d, 22 * d, 22 * d, 0, 0});
+			rb.setCornerRadii(railRadii(phone, d));
 			rb.setStroke((int) d, (CARD_STROKE & 0x00FFFFFF) | 0x66000000);
 			View rs = root.findViewWithTag("rail");
 			if (rs != null) rs.setBackground(rb);
@@ -5729,7 +6403,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private final TextView title, artist, tPos, tDur, empty;
 		private final android.widget.SeekBar seek;
 		private int styledTheme = -1;
-		private boolean shown, drive = true, dragging;
+		private boolean shown, drive = true, dragging, firstPoll;
+		private String seenTitle = "";
+		private final boolean phone;
 		private double dur;
 		private String artUrl = "";
 		private final Runnable poll = this::poll;
@@ -5753,6 +6429,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		YtmDrive(MainActivityDelegate a, Context ctx, float d) {
 			this.a = a;
 			this.d = d;
+			phone = phoneRail(a);
 			root = new FrameLayout(ctx);
 			root.setElevation(16 * d);
 			root.setVisibility(View.GONE);
@@ -5787,6 +6464,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			rs.setTag("rail");
 			root.addView(rs, new FrameLayout.LayoutParams((int) (64 * d), ViewGroup.LayoutParams.MATCH_PARENT,
 					Gravity.START));
+			if (phone) railToBottom(rs, rail, d);
 
 			// Sürüş paneli: büyük kapak · ad / sanatçı · süre · büyük düğmeler · hızlı listeler
 			panel = new LinearLayout(ctx);
@@ -5921,7 +6599,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			empty.setVisibility(View.GONE);
 
 			var plp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-			plp.leftMargin = (int) (64 * d);
+			if (phone) plp.bottomMargin = (int) (RAIL_DP * d);
+			else plp.leftMargin = (int) (64 * d);
 			root.addView(panel, plp);
 		}
 
@@ -5990,7 +6669,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			int[] c = THEME_COLORS[themeId];
 			GradientDrawable rb = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
 					new int[]{(c[0] & 0x00FFFFFF) | 0xFA000000, (c[1] & 0x00FFFFFF) | 0xF2000000});
-			rb.setCornerRadii(new float[]{0, 0, 22 * d, 22 * d, 22 * d, 22 * d, 0, 0});
+			rb.setCornerRadii(railRadii(phone, d));
 			rb.setStroke((int) d, (CARD_STROKE & 0x00FFFFFF) | 0x66000000);
 			View rs = root.findViewWithTag("rail");
 			if (rs != null) rs.setBackground(rb);
@@ -6090,7 +6769,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				root.setVisibility(on ? View.VISIBLE : View.GONE);
 				root.removeCallbacks(poll);
 				if (on) {
-					drive = homePrefs(root.getContext()).getBoolean("ytm_drive", true);
+					// Açılınca YouTube Müzik'in kendi sayfası; şarkı çalıyorsa / seçilince sürüş modu
+					drive = false;
+					firstPoll = true;
 					applyDrive();
 					poll();
 				}
@@ -6102,6 +6783,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			homePrefs(root.getContext()).edit().putBoolean("ytm_drive", on).apply();
 			applyDrive();
 			if (on) poll();
+		}
+
+		private void autoDrive() {
+			drive = true;
+			applyDrive();
 		}
 
 		private void applyDrive() {
@@ -6123,10 +6809,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private void poll() {
 			root.removeCallbacks(poll);
 			if (!shown) return;
-			if (drive) {
-				android.webkit.WebView wv = web();
-				if (wv != null) wv.evaluateJavascript(STATE_JS, this::apply);
-			}
+			// Sayfadayken de durumu oku: şarkı seçilince sürüş moduna geç
+			android.webkit.WebView wv = web();
+			if (wv != null) wv.evaluateJavascript(STATE_JS, this::apply);
 			root.postDelayed(poll, 800);
 		}
 
@@ -6136,6 +6821,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				String json = new org.json.JSONArray("[" + res + "]").getString(0);
 				org.json.JSONObject o = new org.json.JSONObject(json);
 				String t = o.optString("t", ""), ar = o.optString("ar", "");
+				boolean playing = o.optBoolean("p", false);
+				if (firstPoll) {
+					firstPoll = false;
+					seenTitle = t;
+					if (playing && !t.isEmpty() && !drive) autoDrive();
+				} else if (!t.isEmpty() && !t.equals(seenTitle)) {
+					seenTitle = t;
+					// Kullanıcı sayfadan şarkı seçti (az önce dokundu): sürüş moduna geç.
+					// Şarkı kendiliğinden değiştiyse sayfada gezinirken araya girme.
+					if (!drive && (SystemClock.uptimeMillis() - Dock.lastTouch < 10000)) autoDrive();
+				}
 				if (t.isEmpty()) t = "YouTube Müzik";
 				if (ar.isEmpty()) ar = "Bir şarkı seçin: Karışık, Beğenilenler ya da sayfadan";
 				if (!t.contentEquals(title.getText())) title.setText(t);
@@ -6237,7 +6933,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private final Runnable poll = this::poll;
 		private static final String STATE_JS = "(function(){try{var v=document.querySelector('video');var u=location.href;var w=u.indexOf('/watch')>=0;var cur='';try{cur=new URLSearchParams(location.search).get('v')||'';}catch(e){}var t='';var h=document.querySelector('.slim-video-information-title, .slim-video-metadata-header h2, h2.slim-video-information-title');if(h)t=h.textContent.trim();if(!t){t=document.title.replace(/ - YouTube$/,'');}var items=[],seen={};seen[cur]=1;if(w){var as=document.querySelectorAll('a[href*=\"/watch?v=\"]');for(var i=0;i<as.length&&items.length<12;i++){var a=as[i];var m=(a.getAttribute('href')||'').match(/[?&]v=([\\w-]{11})/);if(!m||seen[m[1]])continue;var tt='';var p=a.closest('ytm-video-with-context-renderer, ytm-compact-video-renderer, ytm-media-item, ytm-rich-item-renderer');var hh=(p||a).querySelector('h3, .media-item-headline, .compact-media-item-headline');if(hh)tt=hh.textContent.trim();if(!tt)tt=(a.getAttribute('aria-label')||'').trim();if(!tt)continue;seen[m[1]]=1;var ch='';if(p){var y=p.querySelector('.media-item-byline, .compact-media-item-byline, ytm-badge-and-byline-renderer');if(y)ch=y.textContent.trim().split('\\n')[0];}items.push({v:m[1],t:tt.substring(0,140),ch:ch.substring(0,60)});}}return JSON.stringify({u:u,w:w,v:cur,t:t,c:v?v.currentTime:0,d:(v&&isFinite(v.duration))?v.duration:0,p:v?!v.paused:false,items:items});}catch(e){return '{}';}})()";
 
+		private final boolean phone;
+
 		YtHub(MainActivityDelegate a, Context ctx, float d) {
+			phone = phoneRail(a);
 			this.a = a;
 			this.d = d;
 			root = new FrameLayout(ctx);
@@ -6280,6 +6979,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			rs.setTag("rail");
 			root.addView(rs, new FrameLayout.LayoutParams((int) (64 * d), ViewGroup.LayoutParams.MATCH_PARENT,
 					Gravity.START));
+			if (phone) railToBottom(rs, rail, d);
 
 			// ---- B · Hızlı erişim ----
 			hub = new LinearLayout(ctx);
@@ -6344,7 +7044,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					ViewGroup.LayoutParams.MATCH_PARENT));
 			hs.setTag("hub");
 			var hlp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-			hlp.leftMargin = (int) (64 * d);
+			if (phone) hlp.bottomMargin = (int) (RAIL_DP * d);
+			else hlp.leftMargin = (int) (64 * d);
 			root.addView(hs, hlp);
 
 			// ---- C · İzlerken sağda: başlık, büyük düğmeler, sıradakiler ----
@@ -6437,7 +7138,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			FrameLayout.LayoutParams sl;
 			if (o == 1) {
 				sl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, sideH, Gravity.BOTTOM);
-				sl.leftMargin = (int) (64 * d);
+				if (phone) sl.bottomMargin = (int) (RAIL_DP * d);
+				else sl.leftMargin = (int) (64 * d);
 			} else {
 				sl = new FrameLayout.LayoutParams(sideW, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END);
 			}
@@ -6528,7 +7230,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			int[] c = THEME_COLORS[themeId];
 			GradientDrawable rb = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
 					new int[]{(c[0] & 0x00FFFFFF) | 0xFA000000, (c[1] & 0x00FFFFFF) | 0xF2000000});
-			rb.setCornerRadii(new float[]{0, 0, 22 * d, 22 * d, 22 * d, 22 * d, 0, 0});
+			rb.setCornerRadii(railRadii(phone, d));
 			rb.setStroke((int) d, (CARD_STROKE & 0x00FFFFFF) | 0x66000000);
 			root.findViewWithTag("rail").setBackground(rb);
 			root.findViewWithTag("hub").setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
@@ -7241,6 +7943,19 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			o.pref = Drive.RESUME;
 			o.ctitle = "Kaldığın yerden başla";
 			o.csubtitle = "Seyir açılınca en son dinlenen radyo ya da kanal kendiliğinden açılır";
+		});
+		conn.addBooleanPref(o -> {
+			o.store = store;
+			o.pref = Drive.SEYIR_MAP;
+			o.ctitle = "Seyir Harita (deneme)";
+			o.csubtitle = "Haritalar kartı Seyir'in kendi haritasını açar (arama, rota, sesli yönlendirme). "
+					+ "Kapalıysa Google Haritalar";
+		});
+		conn.addBooleanPref(o -> {
+			o.store = store;
+			o.pref = Drive.MAPS_WARM;
+			o.ctitle = "Haritalar'ı hazır tut";
+			o.csubtitle = "Araca bağlanınca Google Haritalar arka planda açılır; navigasyon telefonda açmadan da hemen gelir";
 		});
 		conn.addBooleanPref(o -> {
 			o.store = store;
@@ -8499,6 +9214,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	// çalışmayan radyoları bulma, internet tasarrufu, tuş kısayolları
 	// =====================================================================================
 	static final class Drive {
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> SEYIR_MAP =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_OWN_MAP", true);
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> MAPS_WARM =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_MAPS_WARM", true);
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> RECONNECT =
 				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_RECONNECT", true);
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> RESUME =
@@ -10048,7 +10767,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				speak(what + " adresi kayıtlı değil. Ayarlar, Seyir, Sürüş bölümünden yazabilirsiniz.");
 				return true;
 			}
-			openWebStatic(a, "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination="
+			if (SeyirMap.enabled(a)) SeyirMap.show(a, addr); // Seyir Harita: navigasyonu kendisi başlatır
+			else openWebStatic(a, "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination="
 					+ android.net.Uri.encode(addr));
 			say(a, "Yol tarifi: " + what);
 			return true;
