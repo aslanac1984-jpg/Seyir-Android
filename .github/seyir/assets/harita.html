@@ -827,6 +827,12 @@ window.seyirSplit = function (on) {
 };
 
 // Java'dan: sesli komut "X'e yol tarifi"
+// Java'dan: ana sayfadaki Benzinlik kartı vb. → yakındakiler listesi
+window.seyirNearby = function (name) {
+  const c = CATS.find(x => x[0] === name); if (!c) return;
+  const go = () => { $('top').style.display = ''; nearby(c[0], c[1]); };
+  if (pos) go(); else { toast('Konumun bekleniyor…', 3000); waitPosThen(go); }
+};
 window.seyirGo = async function (text) {
   if (!text) return;
   q.value = text; toast('Aranıyor: ' + text, 6000);

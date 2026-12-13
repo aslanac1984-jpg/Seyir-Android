@@ -4333,6 +4333,19 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (web != null) web.evaluateJavascript("window.seyirSplit&&seyirSplit(" + split + ")", null);
 		}
 
+		/** Sayfa hazır olunca bir komut çalıştırır (ör. yakındaki benzinlikleri listele). */
+		static void whenReady(String js) {
+			if (web == null) return;
+			web.postDelayed(() -> {
+				if (web != null) web.evaluateJavascript("(typeof seyirNearby==='function')", r -> {
+					if ("true".equals(r)) web.evaluateJavascript(js, null);
+					else if (web != null) web.postDelayed(() -> {
+						if (web != null) web.evaluateJavascript(js, null);
+					}, 2500);
+				});
+			}, 400);
+		}
+
 		/** Haritayı gizler; navigasyon sürüyorsa arkada sesli yönlendirmeye devam eder. */
 		static boolean hide(MainActivityDelegate a) {
 			if ((root == null) || !(root.getParent() instanceof ViewGroup g)) return false;
@@ -10295,6 +10308,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 	/** En yakın benzin istasyonları: Haritalar'da bulunduğun yerin çevresi. */
 	static void openFuelStatic(MainActivityDelegate a) {
+		if (SeyirMap.enabled(a)) { // Seyir Harita: yakındaki benzinlikler listesi
+			SeyirMap.show(a, null);
+			SeyirMap.whenReady("window.seyirNearby&&seyirNearby('Benzinlik')");
+			say(a, "En yakın benzin istasyonları");
+			return;
+		}
 		double[] l = Park.here(a.getContext());
 		String u = "https://www.google.com/maps/search/benzin+istasyonu";
 		if (l != null) u += "/@" + l[0] + "," + l[1] + ",14z";
