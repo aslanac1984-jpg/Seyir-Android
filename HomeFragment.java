@@ -1383,6 +1383,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			return true;
 		}
 
+		// --- Mesajlar ---
+		if (has(s, "cevap ver", "cevapla", "yanitla", "yanit ver", "geri yaz")) return Msgs.replyLast(a);
+		if (has(s, "mesaj")) {
+			if (has(s, "hepsi", "tum", "liste", "goster") && a.isCarActivity()) {
+				Msgs.readLast(a);
+				Msgs.showAll(a);
+				return true;
+			}
+			return Msgs.readLast(a);
+		}
+
 		// --- Yol tarifi ---
 		if (has(s, "yol tarifi", "navigasyon", "gotur", "nasil giderim", "rota") || s.endsWith(" git")
 				|| s.endsWith(" gidelim")) {
@@ -4613,6 +4624,435 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 	}
 
+	/** Fermata'nın bildirim dinleyicisinden (MediaSessionListener) gelen her bildirim. */
+	public static void seyirNotif(android.service.notification.StatusBarNotification sbn) {
+		try {
+			Msgs.onPosted(sbn);
+		} catch (Throwable ex) {
+			Guard.log("mesaj", ex);
+		}
+	}
+
+	// =====================================================================================
+	// Mesajlar: WhatsApp / SMS / Telegram... bildirimleri araç ekranında büyük kartla, sesli okuma
+	// ve sesle cevap. Telefon ekranını yansıtmadan, bildirim erişimiyle.
+	// =====================================================================================
+	static final class Msgs {
+		private static final String TAG = "seyir_msg";
+		private static final java.util.Map<String, String> APPS = new java.util.HashMap<>();
+
+		static {
+			APPS.put("com.whatsapp", "WhatsApp");
+			APPS.put("com.whatsapp.w4b", "WhatsApp Business");
+			APPS.put("org.telegram.messenger", "Telegram");
+			APPS.put("org.telegram.messenger.web", "Telegram");
+			APPS.put("com.google.android.apps.messaging", "Mesajlar");
+			APPS.put("com.samsung.android.messaging", "Mesajlar");
+			APPS.put("com.android.mms", "Mesajlar");
+			APPS.put("com.facebook.orca", "Messenger");
+			APPS.put("com.instagram.android", "Instagram");
+			APPS.put("org.thoughtcrime.securesms", "Signal");
+			APPS.put("com.viber.voip", "Viber");
+			APPS.put("com.discord", "Discord");
+		}
+
+		static final class M {
+			String pkg, app, who, text;
+			long at;
+			android.app.Notification.Action reply, read;
+		}
+
+		static final java.util.ArrayList<M> list = new java.util.ArrayList<>();
+		private static java.lang.ref.WeakReference<MainActivityDelegate> carRef;
+		private static FrameLayout card;
+		private static M shown;
+
+		static void attach(MainActivityDelegate a) {
+			if (a.isCarActivity()) carRef = new java.lang.ref.WeakReference<>(a);
+		}
+
+		private static MainActivityDelegate car() {
+			MainActivityDelegate a = (carRef == null) ? null : carRef.get();
+			if (a == null) return null;
+			try {
+				if (!a.isCarActivity() || a.getAppActivity() == null) return null;
+			} catch (Throwable ex) {
+				return null;
+			}
+			return a;
+		}
+
+		private static String cs(CharSequence c) {
+			return (c == null) ? "" : c.toString().trim();
+		}
+
+		static void onPosted(android.service.notification.StatusBarNotification sbn) {
+			android.app.Notification n = sbn.getNotification();
+			if (n == null) return;
+			if ((n.flags & (android.app.Notification.FLAG_GROUP_SUMMARY | android.app.Notification.FLAG_ONGOING_EVENT)) != 0) return;
+			String pkg = sbn.getPackageName();
+			if (!APPS.containsKey(pkg) && !android.app.Notification.CATEGORY_MESSAGE.equals(n.category)) return;
+			Bundle e = n.extras;
+			if (e == null) return;
+			String conv = cs(e.getCharSequence(android.app.Notification.EXTRA_CONVERSATION_TITLE));
+			String who = cs(e.getCharSequence(android.app.Notification.EXTRA_TITLE));
+			String text = cs(e.getCharSequence(android.app.Notification.EXTRA_TEXT));
+			// Sohbet biçimi: son mesaj ve gönderen
+			try {
+				android.os.Parcelable[] ms = e.getParcelableArray(android.app.Notification.EXTRA_MESSAGES);
+				if ((ms != null) && (ms.length > 0) && (ms[ms.length - 1] instanceof Bundle b)) {
+					String t = cs(b.getCharSequence("text"));
+					String snd = cs(b.getCharSequence("sender"));
+					if (snd.isEmpty() && (b.getParcelable("sender_person") instanceof android.app.Person pp))
+						snd = cs(pp.getName());
+					if (!t.isEmpty()) text = t;
+					if (!snd.isEmpty()) who = conv.isEmpty() ? snd : (conv + " · " + snd);
+				}
+			} catch (Throwable ignore) {
+			}
+			if (who.isEmpty() || text.isEmpty()) return;
+			if (text.matches("(?i)\\d+ (yeni )?(mesaj|message).*")) return; // özet bildirimi
+			long now = System.currentTimeMillis();
+			synchronized (list) {
+				for (M o : list) {
+					if (o.pkg.equals(pkg) && o.who.equals(who) && o.text.equals(text) && (now - o.at < 10 * 60000)) return;
+				}
+			}
+			M m = new M();
+			m.pkg = pkg;
+			m.app = APPS.containsKey(pkg) ? APPS.get(pkg) : appName(pkg);
+			m.who = who;
+			m.text = text;
+			m.at = now;
+			if (n.actions != null) for (android.app.Notification.Action ac : n.actions) {
+				if ((ac.getRemoteInputs() != null) && (ac.getRemoteInputs().length > 0)
+						&& ((m.reply == null) || (ac.getSemanticAction() == android.app.Notification.Action.SEMANTIC_ACTION_REPLY)))
+					m.reply = ac;
+				else if (ac.getSemanticAction() == android.app.Notification.Action.SEMANTIC_ACTION_MARK_AS_READ) m.read = ac;
+			}
+			synchronized (list) {
+				list.add(0, m);
+				while (list.size() > 30) list.remove(list.size() - 1);
+			}
+			MAPS_H.post(() -> arrived(m));
+		}
+
+		private static String appName(String pkg) {
+			try {
+				var pm = me.aap.fermata.FermataApplication.get().getPackageManager();
+				return cs(pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)));
+			} catch (Throwable ex) {
+				return pkg;
+			}
+		}
+
+		private static boolean autoRead(MainActivityDelegate a) {
+			try {
+				return a.getPrefs().getBooleanPref(Drive.MSG_READ);
+			} catch (Throwable ex) {
+				return true;
+			}
+		}
+
+		/** Araçtayken yeni mesaj: kart + (ayar açıksa) sesli okuma. */
+		private static void arrived(M m) {
+			MainActivityDelegate a = car();
+			if (a == null) return;
+			show(a, m);
+			if (autoRead(a)) read(m);
+		}
+
+		static void read(M m) {
+			SeyirMap.speak(m.app + " mesajı, " + m.who + ": " + m.text);
+		}
+
+		/** Sesli komut: son mesajı oku. */
+		static boolean readLast(MainActivityDelegate a) {
+			M m;
+			synchronized (list) {
+				m = list.isEmpty() ? null : list.get(0);
+			}
+			if (m == null) {
+				SeyirMap.speak("Yeni mesaj yok");
+				return true;
+			}
+			if (a.isCarActivity()) show(a, m);
+			read(m);
+			return true;
+		}
+
+		/** Sesli komut: son mesaja cevap ver. */
+		static boolean replyLast(MainActivityDelegate a) {
+			M m;
+			synchronized (list) {
+				m = list.isEmpty() ? null : list.get(0);
+			}
+			if (m == null) {
+				SeyirMap.speak("Cevap verilecek mesaj yok");
+				return true;
+			}
+			if (a.isCarActivity()) show(a, m);
+			voiceReply(a, m);
+			return true;
+		}
+
+		// ---- Araç ekranında mesaj kartı ----
+		private static TextView tApp, tWho, tText;
+		private static LinearLayout btns;
+		private static final Runnable AUTO_HIDE = Msgs::hide;
+
+		static void hide() {
+			MAPS_H.removeCallbacks(AUTO_HIDE);
+			MAPS_H.removeCallbacks(SEND_TICK);
+			if ((card != null) && (card.getParent() instanceof ViewGroup g)) g.removeView(card);
+			shown = null;
+		}
+
+		private static TextView btn(Context ctx, float d, String t, boolean pri, View.OnClickListener l) {
+			TextView b = new TextView(ctx);
+			b.setText(t);
+			b.setTextSize(16);
+			b.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+			b.setTextColor(pri ? 0xFF0B1A12 : Color.WHITE);
+			b.setGravity(Gravity.CENTER);
+			b.setPadding((int) (20 * d), 0, (int) (20 * d), 0);
+			var bg = new android.graphics.drawable.GradientDrawable();
+			bg.setCornerRadius(26 * d);
+			bg.setColor(pri ? 0xFF3DDC84 : 0x33FFFFFF);
+			b.setBackground(bg);
+			b.setOnClickListener(l);
+			var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (52 * d));
+			lp.rightMargin = (int) (10 * d);
+			b.setLayoutParams(lp);
+			return b;
+		}
+
+		static void show(MainActivityDelegate a, M m) {
+			ViewGroup c = a.findViewById(android.R.id.content);
+			if (!(c instanceof FrameLayout fl)) return;
+			Context ctx = a.getContext();
+			float d = ctx.getResources().getDisplayMetrics().density;
+			if ((card == null) || (card.getContext() != ctx)) {
+				card = new FrameLayout(ctx);
+				card.setTag(TAG);
+				card.setClickable(true);
+				var bg = new android.graphics.drawable.GradientDrawable();
+				bg.setCornerRadius(22 * d);
+				bg.setColor(0xF2202124);
+				bg.setStroke((int) d, 0x33FFFFFF);
+				card.setBackground(bg);
+				card.setElevation(80 * d);
+				LinearLayout col = new LinearLayout(ctx);
+				col.setOrientation(LinearLayout.VERTICAL);
+				col.setPadding((int) (20 * d), (int) (14 * d), (int) (16 * d), (int) (14 * d));
+				tApp = new TextView(ctx);
+				tApp.setTextSize(13);
+				tApp.setTextColor(0xFF3DDC84);
+				tApp.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+				tWho = new TextView(ctx);
+				tWho.setTextSize(20);
+				tWho.setTextColor(Color.WHITE);
+				tWho.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+				tWho.setSingleLine(true);
+				tWho.setEllipsize(android.text.TextUtils.TruncateAt.END);
+				tText = new TextView(ctx);
+				tText.setTextSize(18);
+				tText.setTextColor(0xFFE8EAED);
+				tText.setMaxLines(3);
+				tText.setEllipsize(android.text.TextUtils.TruncateAt.END);
+				tText.setPadding(0, (int) (4 * d), 0, (int) (12 * d));
+				btns = new LinearLayout(ctx);
+				btns.setOrientation(LinearLayout.HORIZONTAL);
+				col.addView(tApp);
+				col.addView(tWho);
+				col.addView(tText);
+				col.addView(btns);
+				card.addView(col);
+			}
+			shown = m;
+			View oldList = ((ViewGroup) btns.getParent()).findViewWithTag("seyir_msg_list");
+			if (oldList != null) ((ViewGroup) btns.getParent()).removeView(oldList);
+			tApp.setText(m.app.toUpperCase(new java.util.Locale("tr")));
+			tWho.setText(m.who);
+			tText.setText(m.text);
+			normalButtons(a, m, ctx, d);
+			if (card.getParent() instanceof ViewGroup g && g != fl) g.removeView(card);
+			if (card.getParent() == null) {
+				var lp = new FrameLayout.LayoutParams((int) Math.min(fl.getWidth() * 0.62f, 640 * d),
+						ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+				lp.topMargin = (int) (12 * d);
+				fl.addView(card, lp);
+			}
+			card.bringToFront();
+			MAPS_H.removeCallbacks(AUTO_HIDE);
+			MAPS_H.postDelayed(AUTO_HIDE, 20000);
+		}
+
+		private static void normalButtons(MainActivityDelegate a, M m, Context ctx, float d) {
+			btns.removeAllViews();
+			btns.addView(btn(ctx, d, "Oku", false, v -> {
+				read(m);
+				MAPS_H.removeCallbacks(AUTO_HIDE);
+				MAPS_H.postDelayed(AUTO_HIDE, 20000);
+			}));
+			if (m.reply != null) btns.addView(btn(ctx, d, "Sesle cevap", true, v -> voiceReply(a, m)));
+			btns.addView(btn(ctx, d, "Tümü", false, v -> showAll(a)));
+			btns.addView(btn(ctx, d, "✕", false, v -> hide()));
+		}
+
+		// ---- Sesle cevap: dinle, göster, 5 sn sonra gönder (İptal edilebilir) ----
+		private static String pendingText;
+		private static int sendLeft;
+		private static M sendTo;
+		private static java.lang.ref.WeakReference<MainActivityDelegate> sendAct;
+		private static final Runnable SEND_TICK = new Runnable() {
+			@Override
+			public void run() {
+				if (sendTo == null) return;
+				if (--sendLeft <= 0) {
+					M m = sendTo;
+					sendTo = null;
+					boolean ok = send(m, pendingText);
+					SeyirMap.speak(ok ? "Mesaj gönderildi" : "Mesaj gönderilemedi");
+					if (tText != null) tText.setText(ok ? "✓ Gönderildi: " + pendingText : "Gönderilemedi");
+					if (btns != null) btns.removeAllViews();
+					MAPS_H.postDelayed(AUTO_HIDE, 2500);
+					return;
+				}
+				if (btns != null && btns.getChildCount() > 0 && btns.getChildAt(0) instanceof TextView tv)
+					tv.setText("Gönder (" + sendLeft + ")");
+				MAPS_H.postDelayed(this, 1000);
+			}
+		};
+
+		static void voiceReply(MainActivityDelegate a, M m) {
+			if (m.reply == null) {
+				SeyirMap.speak(m.app + " bu mesaja buradan cevap vermeye izin vermiyor");
+				return;
+			}
+			MAPS_H.removeCallbacks(AUTO_HIDE);
+			SeyirMap.speak("Cevabınızı söyleyin");
+			MAPS_H.postDelayed(() -> {
+				try {
+					a.startSpeechRecognizer(null, false).onCompletion((q, err) -> MAPS_H.post(() -> {
+						if ((q == null) || q.isEmpty() || q.get(0).trim().isEmpty()) {
+							SeyirMap.speak("Cevap alınamadı");
+							MAPS_H.postDelayed(AUTO_HIDE, 8000);
+							return;
+						}
+						confirm(a, m, q.get(0).trim());
+					}));
+				} catch (Throwable ex) {
+					Guard.log("mesaj-ses", ex);
+				}
+			}, 1600);
+		}
+
+		private static void confirm(MainActivityDelegate a, M m, String text) {
+			if (card == null || card.getParent() == null) show(a, m);
+			Context ctx = card.getContext();
+			float d = ctx.getResources().getDisplayMetrics().density;
+			pendingText = text;
+			sendTo = m;
+			sendLeft = 5;
+			sendAct = new java.lang.ref.WeakReference<>(a);
+			tText.setText("Cevap: " + text);
+			btns.removeAllViews();
+			btns.addView(btn(ctx, d, "Gönder (5)", true, v -> {
+				sendLeft = 1;
+				MAPS_H.removeCallbacks(SEND_TICK);
+				SEND_TICK.run();
+			}));
+			btns.addView(btn(ctx, d, "Tekrar söyle", false, v -> {
+				sendTo = null;
+				MAPS_H.removeCallbacks(SEND_TICK);
+				voiceReply(a, m);
+			}));
+			btns.addView(btn(ctx, d, "İptal", false, v -> {
+				sendTo = null;
+				MAPS_H.removeCallbacks(SEND_TICK);
+				tText.setText(m.text);
+				normalButtons(a, m, ctx, d);
+				MAPS_H.postDelayed(AUTO_HIDE, 10000);
+			}));
+			SeyirMap.speak(text + ". Gönderiyorum");
+			MAPS_H.removeCallbacks(SEND_TICK);
+			MAPS_H.postDelayed(SEND_TICK, 1000);
+		}
+
+		static boolean send(M m, String text) {
+			try {
+				android.app.RemoteInput[] ris = m.reply.getRemoteInputs();
+				Intent i = new Intent();
+				Bundle b = new Bundle();
+				for (android.app.RemoteInput ri : ris) b.putCharSequence(ri.getResultKey(), text);
+				android.app.RemoteInput.addResultsToIntent(ris, i, b);
+				m.reply.actionIntent.send(me.aap.fermata.FermataApplication.get(), 0, i);
+				if (m.read != null) try {
+					m.read.actionIntent.send();
+				} catch (Throwable ignore) {
+				}
+				return true;
+			} catch (Throwable ex) {
+				Guard.log("mesaj-gonder", ex);
+				return false;
+			}
+		}
+
+		// ---- Tüm mesajlar listesi ----
+		static void showAll(MainActivityDelegate a) {
+			ViewGroup c = a.findViewById(android.R.id.content);
+			if (!(c instanceof FrameLayout fl) || (card == null)) return;
+			Context ctx = a.getContext();
+			float d = ctx.getResources().getDisplayMetrics().density;
+			MAPS_H.removeCallbacks(AUTO_HIDE);
+			tApp.setText("SON MESAJLAR");
+			tWho.setText("");
+			tText.setText("");
+			btns.removeAllViews();
+			LinearLayout col = (LinearLayout) btns.getParent();
+			View old = col.findViewWithTag("seyir_msg_list");
+			if (old != null) col.removeView(old);
+			android.widget.ScrollView sv = new android.widget.ScrollView(ctx);
+			sv.setTag("seyir_msg_list");
+			LinearLayout lst = new LinearLayout(ctx);
+			lst.setOrientation(LinearLayout.VERTICAL);
+			sv.addView(lst);
+			java.util.List<M> copy;
+			synchronized (list) {
+				copy = new java.util.ArrayList<>(list.subList(0, Math.min(12, list.size())));
+			}
+			if (copy.isEmpty()) {
+				TextView t = new TextView(ctx);
+				t.setText("Henüz mesaj yok");
+				t.setTextColor(0xFF9AA0A6);
+				t.setTextSize(16);
+				lst.addView(t);
+			}
+			for (M m : copy) {
+				TextView t = new TextView(ctx);
+				t.setText(m.who + "  ·  " + m.app + "\n" + m.text);
+				t.setTextColor(Color.WHITE);
+				t.setTextSize(16);
+				t.setMaxLines(3);
+				t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+				t.setPadding(0, (int) (10 * d), 0, (int) (10 * d));
+				t.setOnClickListener(v -> {
+					col.removeView(sv);
+					show(a, m);
+					read(m);
+				});
+				lst.addView(t);
+			}
+			col.addView(sv, col.indexOfChild(btns), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					(int) Math.min(fl.getHeight() * 0.55f, 360 * d)));
+			btns.addView(btn(ctx, d, "Kapat", false, v -> {
+				col.removeView(sv);
+				hide();
+			}));
+		}
+	}
+
 	// ---- Sürücü şeridi: araçta solda dikey, telefonda altta yatay ----
 	static final int RAIL_DP = 64;
 
@@ -4661,6 +5101,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				Guard.install(a);
 			} catch (Throwable ignore) {
 			}
+			Msgs.attach(a);
 			ViewGroup content = a.findViewById(android.R.id.content);
 			if (!(content instanceof FrameLayout fl) || fl.findViewWithTag(TAG) != null) return;
 			Context ctx = fl.getContext();
@@ -8011,6 +8452,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		});
 		conn.addBooleanPref(o -> {
 			o.store = store;
+			o.pref = Drive.MSG_READ;
+			o.ctitle = "Araçta gelen mesajları sesli oku";
+			o.csubtitle = "WhatsApp, SMS, Telegram... araç ekranında kart olarak çıkar; açıksa sesli de okunur. "
+					+ "Bildirim erişimi gerekir";
+		});
+		conn.addBooleanPref(o -> {
+			o.store = store;
 			o.pref = Drive.SEYIR_MAP;
 			o.ctitle = "Seyir Harita (deneme)";
 			o.csubtitle = "Haritalar kartı Seyir'in kendi haritasını açar (arama, rota, sesli yönlendirme). "
@@ -9279,6 +9727,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	// çalışmayan radyoları bulma, internet tasarrufu, tuş kısayolları
 	// =====================================================================================
 	static final class Drive {
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> MSG_READ =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_MSG_READ", true);
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> SEYIR_MAP =
 				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_OWN_MAP", true);
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> MAPS_WARM =
