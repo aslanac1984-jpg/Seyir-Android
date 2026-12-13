@@ -2795,14 +2795,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				a.getContext().startActivity(target);
 				return true;
 			}
-			// Araçta: önce Android Auto'ya "Haritalar'a geç" de (eski Android Auto kütüphanesi)
-			try {
-				Object act = a.getAppActivity();
-				java.lang.reflect.Method m = act.getClass().getMethod("startCarActivity", Intent.class);
-				m.invoke(act, new Intent(target).setFlags(0));
-			} catch (Throwable ignore) {
-			}
-			// Ayrıca telefonda Haritalar'ı başlat (kapalıysa önce açar) - Android Auto ona geçer
+			// Araçta Android Auto, Haritalar'ın kendi ekranına yalnız navigasyon başlayınca geçiyor;
+			// hedef yoksa Seyir'in harita sayfası açılsın (adres arayıp "Başlat" deyince geçer)
+			if (target == main) return false;
 			seyirNavMaps(app, target);
 			return true;
 		} catch (Throwable ex) {
