@@ -31,6 +31,19 @@
   .rb svg { width:25px; height:25px; stroke:currentColor; fill:none; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; }
   .rb.on { color:var(--blue); }
   .sp { flex:1; pointer-events:none!important; }
+  /* Yatay telefon / alçak ekran: yeşil şerit ve kartlar küçülsün, haritayı kaplamasın */
+  body.phone #banner, body.phone #card, body.phone #top { max-width:520px; }
+  @media (max-height:520px) {
+    #banner, #card, #top { max-width:430px!important; }
+    #bMain { padding:8px 14px; gap:12px; }
+    #arrow, #arrow svg { width:42px; height:42px; }
+    #bDist { font-size:22px; } #bText { font-size:15px; margin-top:2px; } #bStreet { font-size:13px; }
+    #bThen { padding:4px 14px; font-size:12px; }
+    #card { padding:8px 8px 8px 14px; } #cTime { font-size:19px; } #cSub { font-size:12px; }
+    .cb { height:42px; padding:0 16px; } #cx { width:42px; }
+    body.phone #card { bottom:66px; }
+    body.phone .rb { width:46px; height:46px; }
+  }
   /* Alçak araç ekranlarında düğmeler sığsın */
   @media (max-height:620px) { body.car .rb { width:46px; height:46px; } body.car #rail { gap:7px; }
     body.car .rb svg { width:22px; height:22px; } body.car #top, body.car #banner, body.car #card { left:68px; } }
