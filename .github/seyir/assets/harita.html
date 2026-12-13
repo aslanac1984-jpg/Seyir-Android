@@ -14,7 +14,9 @@
                font-family:Roboto, system-ui, sans-serif; overflow:hidden; user-select:none; }
   #map { position:absolute; inset:0; background:#191a1f; }
   /* Gece görünümü: açık renkli haritayı koyulaştır (sürüşte göz almasın) */
-  .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.92) contrast(.88) saturate(.55); }
+  body.t0 .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.92) contrast(.88) saturate(.55); }
+  body.t1 .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(1.35) contrast(.78) saturate(.8); }
+  body.t2 .leaflet-tile-pane { filter: brightness(.95) saturate(.9); }
   .leaflet-control-attribution { background:rgba(0,0,0,.45)!important; color:#888!important; font-size:9px!important; }
   .leaflet-control-attribution a { color:#999!important; }
   .leaflet-control-zoom { display:none; }
@@ -100,6 +102,7 @@
   <div class="rb" id="bHome" title="Ana sayfa"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg></div>
   <div class="sp"></div>
   <div class="rb" id="bCenter" title="Konumuma git"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></div>
+  <div class="rb" id="bTheme" title="Harita rengi"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/></svg></div>
   <div class="rb" id="bMute" title="Sesli yönlendirme"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path id="mw" d="M16 9a4 4 0 010 6M18.5 6.5a7.5 7.5 0 010 11"/></svg></div>
   <div class="rb gbtn" id="bGoogle" title="Google Haritalar">G</div>
 </div>
@@ -137,6 +140,10 @@
 const S = window.Seyir || { speak(){}, navState(){}, back(){ history.back(); }, home(){}, google(){}, isCar(){ return true; } };
 const isCar = (() => { try { return S.isCar(); } catch (e) { return true; } })();
 document.body.className = isCar ? 'car' : 'phone';
+// Harita rengi: 0 koyu · 1 açık koyu (varsayılan) · 2 gündüz
+let theme = store('seyir_map_theme'); if (theme == null) theme = 1;
+function paintTheme() { document.body.classList.remove('t0', 't1', 't2'); document.body.classList.add('t' + theme); }
+paintTheme();
 
 const $ = id => document.getElementById(id);
 function toast(t, ms) {
@@ -198,6 +205,8 @@ let muted = store('seyir_mute') === true;
 function paintMute() { $('mw').style.display = muted ? 'none' : ''; $('bMute').classList.toggle('on', !muted); }
 paintMute();
 $('bMute').onclick = () => { muted = !muted; store('seyir_mute', muted); paintMute(); toast(muted ? 'Sesli yönlendirme kapalı' : 'Sesli yönlendirme açık'); };
+$('bTheme').onclick = () => { theme = (theme + 1) % 3; store('seyir_map_theme', theme); paintTheme();
+  toast(['Koyu harita', 'Açık koyu harita', 'Gündüz haritası'][theme], 1200); };
 function speak(t) { if (!muted) try { S.speak(t); } catch (e) {} }
 
 // ---------- Arama (Photon / OpenStreetMap) ----------
@@ -244,14 +253,25 @@ async function search(text, auto) {
     if (!items.length) toast('Sonuç bulunamadı');
   } catch (e) { if (!auto) toast('Arama yapılamadı: internet?'); }
 }
-q.addEventListener('focus', () => { if (!q.value) search(''); });
+q.addEventListener('focus', () => {
+  if (!q.value) search('');
+  // Araç ekranında sayfa klavye açamıyor: Seyir'in araç klavyesini / sesle yazmayı aç
+  if (isCar) { try { S.input(q.value); } catch (e) {} }
+});
+if (isCar) q.setAttribute('readonly', 'readonly');
+// Java'dan: araç klavyesinde / sesle yazılan metin. done: arama tuşu ya da ses sonucu
+window.seyirTyped = function (text, done) {
+  q.value = text; $('qx').style.display = text ? 'flex' : 'none';
+  clearTimeout(sTimer);
+  if (done) search(text); else sTimer = setTimeout(() => search(q.value), 450);
+};
 q.addEventListener('input', () => {
   $('qx').style.display = q.value ? 'flex' : 'none';
   clearTimeout(sTimer); sTimer = setTimeout(() => search(q.value), 450);
 });
 q.addEventListener('keydown', e => { if (e.key === 'Enter') { clearTimeout(sTimer); search(q.value); q.blur(); } });
-$('qx').onclick = () => { q.value = ''; $('qx').style.display = 'none'; res.style.display = 'none'; };
-function closeSearch() { res.style.display = 'none'; q.blur(); }
+$('qx').onclick = () => { q.value = ''; $('qx').style.display = 'none'; res.style.display = 'none'; try { S.stopInput(); } catch (e) {} };
+function closeSearch() { res.style.display = 'none'; q.blur(); try { S.stopInput(); } catch (e) {} }
 map.on('click', closeSearch);
 
 // ---------- Rota (OSRM) ----------

@@ -4423,6 +4423,49 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			tts.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "seyir_nav");
 		}
 
+		private static void typed(String text, boolean done) {
+			if (web == null) return;
+			web.evaluateJavascript("window.seyirTyped&&seyirTyped(" + org.json.JSONObject.quote(text) + "," + done + ")", null);
+		}
+
+		private static final class Input implements android.text.TextWatcher, android.widget.TextView.OnEditorActionListener {
+			@Override
+			public void beforeTextChanged(CharSequence s, int st, int c, int a) {
+			}
+
+			@Override
+			public void onTextChanged(CharSequence s, int st, int b, int c) {
+			}
+
+			@Override
+			public void afterTextChanged(android.text.Editable e) {
+				typed(e.toString(), false);
+			}
+
+			@Override
+			public boolean onEditorAction(android.widget.TextView v, int id, android.view.KeyEvent ev) {
+				typed(v.getText().toString(), true);
+				MainActivityDelegate a = act;
+				if ((a != null) && (a.getAppActivity() != null)) a.getAppActivity().stopInput();
+				return true;
+			}
+		}
+
+		private static void startInput(String cur) {
+			MainActivityDelegate a = act;
+			if ((a == null) || (a.getAppActivity() == null)) return;
+			try {
+				Input w = new Input();
+				android.widget.EditText et = a.getAppActivity().startInput(w);
+				if (et != null) {
+					et.setOnEditorActionListener(w);
+					if ((cur != null) && !cur.isEmpty() && !cur.contentEquals(et.getText())) et.setText(cur);
+				}
+			} catch (Throwable ex) {
+				Guard.log("harita-yazi", ex);
+			}
+		}
+
 		/** Sayfanın çağırdığı Java tarafı (JS köprüsü arka iş parçacığında çalışır). */
 		static final class Bridge {
 			@android.webkit.JavascriptInterface
@@ -4434,6 +4477,20 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			@android.webkit.JavascriptInterface
 			public void speak(String t) {
 				MAPS_H.post(() -> SeyirMap.speak(t));
+			}
+
+			/** Araç ekranında arama kutusu: Seyir'in araç klavyesi (sesli komut açıksa önce sesle yazma). */
+			@android.webkit.JavascriptInterface
+			public void input(String cur) {
+				MAPS_H.post(() -> startInput(cur));
+			}
+
+			@android.webkit.JavascriptInterface
+			public void stopInput() {
+				MAPS_H.post(() -> {
+					MainActivityDelegate a = act;
+					if ((a != null) && (a.getAppActivity() != null)) a.getAppActivity().stopInput();
+				});
 			}
 
 			@android.webkit.JavascriptInterface
