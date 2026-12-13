@@ -126,6 +126,8 @@ public class FermataWebClient extends WebViewClientCompat {
 			i.setComponent(null);
 			i.setSelector(null);
 			i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+			// Seyir: Haritalar'a giden bağlantı, Haritalar telefonda kapalıyken de açılsın
+			if (me.aap.fermata.ui.fragment.HomeFragment.seyirOpenMapsLink(ctx, i)) return true;
 			try {
 				ctx.startActivity(i);
 			} catch (ActivityNotFoundException ex) {

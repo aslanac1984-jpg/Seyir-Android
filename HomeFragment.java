@@ -1431,7 +1431,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			return true;
 		}
 		if (s.matches("(harita|haritalar|haritayi)( ac| goster)?")) {
-			openWebStatic(a, "https://www.google.com/maps");
+			if (!seyirCarMaps(a)) openWebStatic(a, "https://www.google.com/maps");
 			return true;
 		}
 		if (s.matches("(internet|web|tarayici|google)( ac| goster)?")) {
@@ -2765,6 +2765,42 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		return b.toString();
 	}
 
+	/**
+	 * Araç ekranında Haritalar: web sayfası açıp onun uygulamaya yönlendirmesini beklemeden
+	 * doğrudan Google Haritalar'ı açar (Android Auto kendi Haritalar ekranına geçer). Telefonda
+	 * Haritalar'ı önceden açmak gerekmez.
+	 */
+	static boolean seyirCarMaps(MainActivityDelegate a) {
+		try {
+			if (!a.isCarActivity() || me.aap.fermata.FermataApplication.get().isMirroringMode()) return false;
+			Context app = a.getContext().getApplicationContext();
+			if (!appEnabled(app, MAPS_PKG)) return false;
+			Intent main = app.getPackageManager().getLaunchIntentForPackage(MAPS_PKG);
+			if (main == null) return false;
+			seyirNavMaps(app, main);
+			return true;
+		} catch (Throwable ex) {
+			Guard.log("haritalar-ac", ex);
+			return false;
+		}
+	}
+
+	/** Web sayfasından gelen "uygulamada aç" bağlantısı Haritalar'a gidiyorsa arka plan engeline takılmadan açar. */
+	public static boolean seyirOpenMapsLink(Context ctx, Intent i) {
+		try {
+			String pkg = i.getPackage();
+			String data = (i.getDataString() == null) ? "" : i.getDataString();
+			boolean maps = MAPS_PKG.equals(pkg) || data.startsWith("geo:") || data.startsWith("google.navigation:")
+					|| data.contains("maps.google.") || data.contains("google.com/maps");
+			if (!maps || !appEnabled(ctx, MAPS_PKG)) return false;
+			if (pkg == null) i.setPackage(MAPS_PKG);
+			seyirNavMaps(ctx, i);
+			return true;
+		} catch (Throwable ex) {
+			return false;
+		}
+	}
+
 	/** Herhangi bir ekranı (ör. ekran paylaşımı izni) arka plan engeline takılmadan açar. */
 	public static void seyirStartActivity(Context ctx, Intent i) {
 		startViaOverlay(ctx.getApplicationContext(), i);
@@ -3589,7 +3625,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			case 8 -> openPhoneApps(a);
 			case 9 -> a.showFragment(R.id.folders_fragment);
 			case 10 -> openWeb("https://music.youtube.com", a);
-			case 11 -> openWeb("https://www.google.com/maps", a);
+			case 11 -> { if (!seyirCarMaps(a)) openWeb("https://www.google.com/maps", a); }
 			case 12 -> openFuel(a);
 			case 13 -> Park.show(a);
 			default -> a.showFragment(R.id.settings_fragment);
