@@ -4164,8 +4164,47 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 	}
 
+	// ---- Sürücü şeridi: araçta solda dikey, telefonda altta yatay ----
+	static final int RAIL_DP = 64;
+
+	/** Telefon ekranı mı (araç ekranı ya da araca yansıtma değil). */
+	static boolean phoneRail(MainActivityDelegate a) {
+		try {
+			return !a.isCarActivity() && !me.aap.fermata.FermataApplication.get().isMirroringMode();
+		} catch (Throwable ex) {
+			return false;
+		}
+	}
+
+	static float[] railRadii(boolean phone, float d) {
+		return phone ? new float[]{22 * d, 22 * d, 22 * d, 22 * d, 0, 0, 0, 0}
+				: new float[]{0, 0, 22 * d, 22 * d, 22 * d, 22 * d, 0, 0};
+	}
+
+	/** Yan şeridi ekranın altına yatay çevirir (telefon). */
+	static void railToBottom(View rs, LinearLayout rail, float d) {
+		rail.setOrientation(LinearLayout.HORIZONTAL);
+		rail.setGravity(Gravity.CENTER_VERTICAL);
+		rail.setPadding((int) (12 * d), 0, (int) (12 * d), 0);
+		for (int i = 0; i < rail.getChildCount(); i++) {
+			View c = rail.getChildAt(i);
+			var lp = (LinearLayout.LayoutParams) c.getLayoutParams();
+			if (lp.weight > 0) {
+				c.setLayoutParams(new LinearLayout.LayoutParams(0, 1, lp.weight));
+				continue;
+			}
+			var n = new LinearLayout.LayoutParams(lp.width, lp.height);
+			n.setMargins(lp.topMargin, 0, 0, 0);
+			c.setLayoutParams(n);
+		}
+		rs.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+				(int) (RAIL_DP * d), Gravity.BOTTOM));
+	}
+
 	static final class Dock {
 		private static final String TAG = "seyir_dock";
+		/** Ekrana son dokunma zamanı (YT Müzik: şarkı seçildi mi anlamak için). */
+		static long lastTouch;
 		private static long exitTapTime;
 
 		static void install(MainActivityDelegate a) {
@@ -4176,6 +4215,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			ViewGroup content = a.findViewById(android.R.id.content);
 			if (!(content instanceof FrameLayout fl) || fl.findViewWithTag(TAG) != null) return;
 			Context ctx = fl.getContext();
+			final boolean phoneR = phoneRail(a);
 			Extra.start(a);
 			float d = ctx.getResources().getDisplayMetrics().density;
 			int pad = (int) (10 * d);
@@ -4380,6 +4420,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			View touchCatcher = new View(ctx);
 			touchCatcher.setElevation(100 * d);
 			touchCatcher.setOnTouchListener((v, e) -> {
+				if (e.getActionMasked() == MotionEvent.ACTION_DOWN) lastTouch = SystemClock.uptimeMillis();
 				if (webFs[0] && e.getActionMasked() == MotionEvent.ACTION_DOWN) {
 					fsShowUntil[0] = System.currentTimeMillis() + 4000;
 					setVis(webBack, true);
@@ -4888,7 +4929,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					cp.setLayoutParams(clp);
 				}
 				View body = a.getBody();
-				int wbarSpace = (browser ? wbar.height() : 0) + ytH.bottomSpace();
+				int wbarSpace = (browser ? wbar.height() : 0) + ytH.bottomSpace()
+						+ ((phoneR && (browser || ytm || ytp)) ? (int) (RAIL_DP * d) : 0);
 				if (body != null && body.getLayoutParams() instanceof
 						androidx.constraintlayout.widget.ConstraintLayout.LayoutParams blp
 						&& blp.goneBottomMargin != reserve + lbarSpace + wbarSpace) {
@@ -4985,7 +5027,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				// YT Müzik / Haritalar'ın sol menüsünü kapatmaz.
 				boolean land = fl.getWidth() > fl.getHeight();
 				boolean strip = (show && isWeb(f)) && land && !browser;
-				int stripW = (strip || ytm || ytp) ? (int) (64 * d) : (browser ? wbar.railW : 0);
+				int stripW = (strip || ((ytm || ytp) && !phoneR)) ? (int) (64 * d) : (browser ? wbar.railW : 0);
 				int rightW = ytH.rightSpace();
 				if (body != null && body.getLayoutParams() instanceof
 						androidx.constraintlayout.widget.ConstraintLayout.LayoutParams slp
@@ -5681,11 +5723,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private boolean shown;
 		private boolean editing;
 		final int railW;
+		private final boolean phone;
 
 		WebBar(MainActivityDelegate a, Context ctx, float d) {
 			this.a = a;
 			this.d = d;
-			railW = (int) (64 * d);
+			phone = phoneRail(a);
+			railW = phone ? 0 : (int) (64 * d);
 			root = new FrameLayout(ctx);
 			root.setElevation(16 * d);
 			root.setVisibility(View.GONE);
@@ -5726,7 +5770,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			rs.addView(rail, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 					ViewGroup.LayoutParams.MATCH_PARENT));
 			rs.setTag("rail");
-			root.addView(rs, new FrameLayout.LayoutParams(railW, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
+			root.addView(rs, new FrameLayout.LayoutParams((int) (64 * d), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
+			if (phone) railToBottom(rs, rail, d);
 
 			// C · Altta adres + boş sayfada kısayollar (şeridin sağında)
 			bottom = new LinearLayout(ctx);
@@ -5792,6 +5837,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			var blp0 = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 					ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
 			blp0.leftMargin = railW;
+			if (phone) blp0.bottomMargin = (int) (RAIL_DP * d); // telefonda adres çubuğu şeridin üstünde
 			root.addView(bottom, blp0);
 		}
 
@@ -5825,7 +5871,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			int[] c = THEME_COLORS[themeId];
 			GradientDrawable rb = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
 					new int[]{(c[0] & 0x00FFFFFF) | 0xFA000000, (c[1] & 0x00FFFFFF) | 0xF2000000});
-			rb.setCornerRadii(new float[]{0, 0, 22 * d, 22 * d, 22 * d, 22 * d, 0, 0});
+			rb.setCornerRadii(railRadii(phone, d));
 			rb.setStroke((int) d, (CARD_STROKE & 0x00FFFFFF) | 0x66000000);
 			View rs = root.findViewWithTag("rail");
 			if (rs != null) rs.setBackground(rb);
@@ -5973,7 +6019,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private final TextView title, artist, tPos, tDur, empty;
 		private final android.widget.SeekBar seek;
 		private int styledTheme = -1;
-		private boolean shown, drive = true, dragging;
+		private boolean shown, drive = true, dragging, firstPoll;
+		private String seenTitle = "";
+		private final boolean phone;
 		private double dur;
 		private String artUrl = "";
 		private final Runnable poll = this::poll;
@@ -5997,6 +6045,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		YtmDrive(MainActivityDelegate a, Context ctx, float d) {
 			this.a = a;
 			this.d = d;
+			phone = phoneRail(a);
 			root = new FrameLayout(ctx);
 			root.setElevation(16 * d);
 			root.setVisibility(View.GONE);
@@ -6031,6 +6080,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			rs.setTag("rail");
 			root.addView(rs, new FrameLayout.LayoutParams((int) (64 * d), ViewGroup.LayoutParams.MATCH_PARENT,
 					Gravity.START));
+			if (phone) railToBottom(rs, rail, d);
 
 			// Sürüş paneli: büyük kapak · ad / sanatçı · süre · büyük düğmeler · hızlı listeler
 			panel = new LinearLayout(ctx);
@@ -6165,7 +6215,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			empty.setVisibility(View.GONE);
 
 			var plp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-			plp.leftMargin = (int) (64 * d);
+			if (phone) plp.bottomMargin = (int) (RAIL_DP * d);
+			else plp.leftMargin = (int) (64 * d);
 			root.addView(panel, plp);
 		}
 
@@ -6234,7 +6285,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			int[] c = THEME_COLORS[themeId];
 			GradientDrawable rb = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
 					new int[]{(c[0] & 0x00FFFFFF) | 0xFA000000, (c[1] & 0x00FFFFFF) | 0xF2000000});
-			rb.setCornerRadii(new float[]{0, 0, 22 * d, 22 * d, 22 * d, 22 * d, 0, 0});
+			rb.setCornerRadii(railRadii(phone, d));
 			rb.setStroke((int) d, (CARD_STROKE & 0x00FFFFFF) | 0x66000000);
 			View rs = root.findViewWithTag("rail");
 			if (rs != null) rs.setBackground(rb);
@@ -6334,7 +6385,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				root.setVisibility(on ? View.VISIBLE : View.GONE);
 				root.removeCallbacks(poll);
 				if (on) {
-					drive = homePrefs(root.getContext()).getBoolean("ytm_drive", true);
+					// Açılınca YouTube Müzik'in kendi sayfası; şarkı çalıyorsa / seçilince sürüş modu
+					drive = false;
+					firstPoll = true;
 					applyDrive();
 					poll();
 				}
@@ -6346,6 +6399,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			homePrefs(root.getContext()).edit().putBoolean("ytm_drive", on).apply();
 			applyDrive();
 			if (on) poll();
+		}
+
+		private void autoDrive() {
+			drive = true;
+			applyDrive();
 		}
 
 		private void applyDrive() {
@@ -6367,10 +6425,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private void poll() {
 			root.removeCallbacks(poll);
 			if (!shown) return;
-			if (drive) {
-				android.webkit.WebView wv = web();
-				if (wv != null) wv.evaluateJavascript(STATE_JS, this::apply);
-			}
+			// Sayfadayken de durumu oku: şarkı seçilince sürüş moduna geç
+			android.webkit.WebView wv = web();
+			if (wv != null) wv.evaluateJavascript(STATE_JS, this::apply);
 			root.postDelayed(poll, 800);
 		}
 
@@ -6380,6 +6437,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				String json = new org.json.JSONArray("[" + res + "]").getString(0);
 				org.json.JSONObject o = new org.json.JSONObject(json);
 				String t = o.optString("t", ""), ar = o.optString("ar", "");
+				boolean playing = o.optBoolean("p", false);
+				if (firstPoll) {
+					firstPoll = false;
+					seenTitle = t;
+					if (playing && !t.isEmpty() && !drive) autoDrive();
+				} else if (!t.isEmpty() && !t.equals(seenTitle)) {
+					seenTitle = t;
+					// Kullanıcı sayfadan şarkı seçti (az önce dokundu): sürüş moduna geç.
+					// Şarkı kendiliğinden değiştiyse sayfada gezinirken araya girme.
+					if (!drive && (SystemClock.uptimeMillis() - Dock.lastTouch < 10000)) autoDrive();
+				}
 				if (t.isEmpty()) t = "YouTube Müzik";
 				if (ar.isEmpty()) ar = "Bir şarkı seçin: Karışık, Beğenilenler ya da sayfadan";
 				if (!t.contentEquals(title.getText())) title.setText(t);
@@ -6481,7 +6549,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private final Runnable poll = this::poll;
 		private static final String STATE_JS = "(function(){try{var v=document.querySelector('video');var u=location.href;var w=u.indexOf('/watch')>=0;var cur='';try{cur=new URLSearchParams(location.search).get('v')||'';}catch(e){}var t='';var h=document.querySelector('.slim-video-information-title, .slim-video-metadata-header h2, h2.slim-video-information-title');if(h)t=h.textContent.trim();if(!t){t=document.title.replace(/ - YouTube$/,'');}var items=[],seen={};seen[cur]=1;if(w){var as=document.querySelectorAll('a[href*=\"/watch?v=\"]');for(var i=0;i<as.length&&items.length<12;i++){var a=as[i];var m=(a.getAttribute('href')||'').match(/[?&]v=([\\w-]{11})/);if(!m||seen[m[1]])continue;var tt='';var p=a.closest('ytm-video-with-context-renderer, ytm-compact-video-renderer, ytm-media-item, ytm-rich-item-renderer');var hh=(p||a).querySelector('h3, .media-item-headline, .compact-media-item-headline');if(hh)tt=hh.textContent.trim();if(!tt)tt=(a.getAttribute('aria-label')||'').trim();if(!tt)continue;seen[m[1]]=1;var ch='';if(p){var y=p.querySelector('.media-item-byline, .compact-media-item-byline, ytm-badge-and-byline-renderer');if(y)ch=y.textContent.trim().split('\\n')[0];}items.push({v:m[1],t:tt.substring(0,140),ch:ch.substring(0,60)});}}return JSON.stringify({u:u,w:w,v:cur,t:t,c:v?v.currentTime:0,d:(v&&isFinite(v.duration))?v.duration:0,p:v?!v.paused:false,items:items});}catch(e){return '{}';}})()";
 
+		private final boolean phone;
+
 		YtHub(MainActivityDelegate a, Context ctx, float d) {
+			phone = phoneRail(a);
 			this.a = a;
 			this.d = d;
 			root = new FrameLayout(ctx);
@@ -6524,6 +6595,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			rs.setTag("rail");
 			root.addView(rs, new FrameLayout.LayoutParams((int) (64 * d), ViewGroup.LayoutParams.MATCH_PARENT,
 					Gravity.START));
+			if (phone) railToBottom(rs, rail, d);
 
 			// ---- B · Hızlı erişim ----
 			hub = new LinearLayout(ctx);
@@ -6588,7 +6660,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					ViewGroup.LayoutParams.MATCH_PARENT));
 			hs.setTag("hub");
 			var hlp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-			hlp.leftMargin = (int) (64 * d);
+			if (phone) hlp.bottomMargin = (int) (RAIL_DP * d);
+			else hlp.leftMargin = (int) (64 * d);
 			root.addView(hs, hlp);
 
 			// ---- C · İzlerken sağda: başlık, büyük düğmeler, sıradakiler ----
@@ -6681,7 +6754,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			FrameLayout.LayoutParams sl;
 			if (o == 1) {
 				sl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, sideH, Gravity.BOTTOM);
-				sl.leftMargin = (int) (64 * d);
+				if (phone) sl.bottomMargin = (int) (RAIL_DP * d);
+				else sl.leftMargin = (int) (64 * d);
 			} else {
 				sl = new FrameLayout.LayoutParams(sideW, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END);
 			}
@@ -6772,7 +6846,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			int[] c = THEME_COLORS[themeId];
 			GradientDrawable rb = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
 					new int[]{(c[0] & 0x00FFFFFF) | 0xFA000000, (c[1] & 0x00FFFFFF) | 0xF2000000});
-			rb.setCornerRadii(new float[]{0, 0, 22 * d, 22 * d, 22 * d, 22 * d, 0, 0});
+			rb.setCornerRadii(railRadii(phone, d));
 			rb.setStroke((int) d, (CARD_STROKE & 0x00FFFFFF) | 0x66000000);
 			root.findViewWithTag("rail").setBackground(rb);
 			root.findViewWithTag("hub").setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
