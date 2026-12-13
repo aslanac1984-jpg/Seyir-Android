@@ -4224,7 +4224,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 							pushLast(v.getContext());
 						}
 					});
-					web.loadUrl("file:///android_asset/seyir/harita.html");
+					// https kökenli yükle: harita karo sunucuları geçerli bir kaynak (Referer) istiyor
+					String html;
+					try (java.io.InputStream in = ctx.getAssets().open("seyir/harita.html")) {
+						var bo = new java.io.ByteArrayOutputStream();
+						byte[] buf = new byte[8192];
+						for (int n; (n = in.read(buf)) > 0; ) bo.write(buf, 0, n);
+						html = bo.toString("UTF-8");
+					}
+					web.loadDataWithBaseURL("https://seyir.app/harita/", html, "text/html", "utf-8", null);
 					root = new FrameLayout(ctx);
 					root.setTag(TAG);
 					root.setClickable(true);
@@ -4326,16 +4334,38 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						android.os.Looper.getMainLooper());
 			} catch (Throwable ignore) {
 			}
+			if (android.os.Build.VERSION.SDK_INT >= 31) try {
+				lm.requestLocationUpdates(android.location.LocationManager.FUSED_PROVIDER, 2000, 0, locL,
+						android.os.Looper.getMainLooper());
+			} catch (Throwable ignore) {
+			}
 			pushLast(app);
+			MAPS_H.removeCallbacks(EXTRA_TICK);
+			MAPS_H.postDelayed(EXTRA_TICK, 2000);
 		}
+
+		private static long lastPushAt;
+		/** Konum gelmiyorsa Seyir'in ana sayfadaki GPS'inden (hız göstergesi) al. */
+		private static final Runnable EXTRA_TICK = new Runnable() {
+			@Override
+			public void run() {
+				if (locL == null) return;
+				if ((SystemClock.elapsedRealtime() - lastPushAt > 3000) && !Double.isNaN(Extra.lat) && (web != null)) {
+					web.evaluateJavascript(String.format(java.util.Locale.US,
+							"window.seyirLoc&&seyirLoc(%.7f,%.7f,20,%.2f,%.1f,%b,true)", Extra.lat, Extra.lon,
+							Extra.speedKmh / 3.6f, Float.isNaN(Extra.bearing) ? 0f : Extra.bearing,
+							!Float.isNaN(Extra.bearing)), null);
+				}
+				MAPS_H.postDelayed(this, 2000);
+			}
+		};
 
 		@SuppressWarnings("MissingPermission")
 		private static void pushLast(Context ctx) {
 			try {
 				var lm = (android.location.LocationManager) ctx.getSystemService(Context.LOCATION_SERVICE);
 				android.location.Location best = null;
-				for (String pr : new String[]{android.location.LocationManager.GPS_PROVIDER,
-						android.location.LocationManager.NETWORK_PROVIDER}) {
+				for (String pr : lm.getAllProviders()) {
 					android.location.Location l = lm.getLastKnownLocation(pr);
 					if ((l != null) && ((best == null) || (l.getTime() > best.getTime()))) best = l;
 				}
@@ -4352,12 +4382,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			} catch (Throwable ignore) {
 			}
 			locL = null;
+			MAPS_H.removeCallbacks(EXTRA_TICK);
 		}
 
 		private static void push(android.location.Location l) {
 			if (web == null) return;
 			boolean gps = android.location.LocationManager.GPS_PROVIDER.equals(l.getProvider());
 			if (gps) lastGpsAt = SystemClock.elapsedRealtime();
+			lastPushAt = SystemClock.elapsedRealtime();
 			String js = String.format(java.util.Locale.US, "seyirLoc&&seyirLoc(%.7f,%.7f,%.1f,%.2f,%.1f,%b,%b)",
 					l.getLatitude(), l.getLongitude(), l.getAccuracy(), l.hasSpeed() ? l.getSpeed() : 0f,
 					l.hasBearing() ? l.getBearing() : 0f, l.hasBearing(), gps);

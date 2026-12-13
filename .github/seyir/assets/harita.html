@@ -13,6 +13,8 @@
   html, body { margin:0; height:100%; background:var(--bg); color:var(--txt);
                font-family:Roboto, system-ui, sans-serif; overflow:hidden; user-select:none; }
   #map { position:absolute; inset:0; background:#191a1f; }
+  /* Gece görünümü: açık renkli haritayı koyulaştır (sürüşte göz almasın) */
+  .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.92) contrast(.88) saturate(.55); }
   .leaflet-control-attribution { background:rgba(0,0,0,.45)!important; color:#888!important; font-size:9px!important; }
   .leaflet-control-attribution a { color:#999!important; }
   .leaflet-control-zoom { display:none; }
@@ -146,9 +148,21 @@ function store(k, v) { try { if (v === undefined) return JSON.parse(localStorage
 // ---------- Harita ----------
 const last = store('seyir_last') || [41.0082, 28.9784];
 const map = L.map('map', { zoomControl:false, attributionControl:true, zoomSnap:0.5 }).setView(last, 15);
-L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-  subdomains:'abcd', maxZoom:20, attribution:'© OpenStreetMap © CARTO'
-}).addTo(map);
+// Anahtar istemeyen karolar: OpenStreetMap (koyu filtre); açılmazsa Esri sokak haritası
+const TILES = [
+  { url:'https://tile.openstreetmap.org/{z}/{x}/{y}.png', o:{ maxZoom:19, attribution:'© OpenStreetMap' } },
+  { url:'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+    o:{ maxZoom:19, attribution:'© Esri, OpenStreetMap' } }
+];
+let tileIdx = 0, tileErr = 0, tileOk = 0, tl = null;
+function setTiles(i) {
+  if (tl) tl.remove();
+  tileIdx = i; tileErr = 0; tileOk = 0;
+  tl = L.tileLayer(TILES[i].url, TILES[i].o).addTo(map);
+  tl.on('tileerror', () => { if (++tileErr >= 6 && tileOk < 2 && tileIdx + 1 < TILES.length) setTiles(tileIdx + 1); });
+  tl.on('tileload', () => tileOk++);
+}
+setTiles(0);
 
 const meIcon = L.divIcon({ className:'me', iconSize:[30,30],
   html:'<div><svg id="meArrow" viewBox="0 0 24 24"><path d="M12 3l6 16-6-4-6 4z"/></svg></div>' });
@@ -264,7 +278,7 @@ async function pick(it, start) {
   dest = it; addRecent(it); q.value = it.name; $('qx').style.display = 'flex';
   if (dMark) dMark.remove();
   dMark = L.marker([it.lat, it.lon], { icon:L.divIcon({ className:'dst', iconSize:[22,22], iconAnchor:[11,22], html:'<div></div>' }) }).addTo(map);
-  if (!pos) { map.setView([it.lat, it.lon], 16); toast('Konum bekleniyor, rota sonra çizilecek'); waitPosThen(() => pick(it, start)); return; }
+  if (!pos) { map.setView([it.lat, it.lon], 16); toast('Konumun bekleniyor (kapalı alanda GPS çekmeyebilir), rota sonra çizilecek', 4000); waitPosThen(() => pick(it, start)); return; }
   toast('Rota hesaplanıyor…', 8000);
   try {
     const rt = await getRoute(pos, it);
