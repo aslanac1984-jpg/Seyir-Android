@@ -1389,7 +1389,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			String q = strip(s, "yol tarifi", "yol", "tarifi", "navigasyon", "gotur", "beni", "nasil",
 					"giderim", "rota", "olustur", "git", "gidelim", "ver", "ac", "e", "a", "ye", "ya", "na", "ne");
 			String dest = destFrom(raw, q);
-			if (dest.isEmpty()) {
+			if (seyirMaps(a, dest)) {
+				// Haritalar uygulaması açıldı (web sayfası yok)
+			} else if (dest.isEmpty()) {
 				openWebStatic(a, "https://www.google.com/maps");
 			} else {
 				openWebStatic(a, "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination="
@@ -2771,13 +2773,37 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	 * Haritalar'ı önceden açmak gerekmez.
 	 */
 	static boolean seyirCarMaps(MainActivityDelegate a) {
+		return seyirMaps(a, null);
+	}
+
+	/**
+	 * Haritalar (web sayfası açmadan): telefonda Google Haritalar uygulaması açılır; araçta
+	 * Android Auto'nun kendi Haritalar ekranına geçilir. dest doluysa navigasyon başlar.
+	 * Haritalar telefonda yoksa / kapalıysa false döner (eski web sayfası açılır).
+	 */
+	static boolean seyirMaps(MainActivityDelegate a, String dest) {
 		try {
-			if (!a.isCarActivity() || me.aap.fermata.FermataApplication.get().isMirroringMode()) return false;
 			Context app = a.getContext().getApplicationContext();
 			if (!appEnabled(app, MAPS_PKG)) return false;
 			Intent main = app.getPackageManager().getLaunchIntentForPackage(MAPS_PKG);
 			if (main == null) return false;
-			seyirNavMaps(app, main);
+			Intent target = ((dest == null) || dest.isEmpty()) ? main
+					: new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("google.navigation:q="
+					+ android.net.Uri.encode(dest))).setPackage(MAPS_PKG);
+			target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+			if (!a.isCarActivity()) { // telefonda: Seyir öndeyken engel yok, doğrudan aç
+				a.getContext().startActivity(target);
+				return true;
+			}
+			// Araçta: önce Android Auto'ya "Haritalar'a geç" de (eski Android Auto kütüphanesi)
+			try {
+				Object act = a.getAppActivity();
+				java.lang.reflect.Method m = act.getClass().getMethod("startCarActivity", Intent.class);
+				m.invoke(act, new Intent(target).setFlags(0));
+			} catch (Throwable ignore) {
+			}
+			// Ayrıca telefonda Haritalar'ı başlat (kapalıysa önce açar) - Android Auto ona geçer
+			seyirNavMaps(app, target);
 			return true;
 		} catch (Throwable ex) {
 			Guard.log("haritalar-ac", ex);
