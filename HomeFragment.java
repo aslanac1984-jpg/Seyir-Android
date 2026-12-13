@@ -4265,9 +4265,67 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 		}
 
+		// ---- Bölünmüş ekran: harita sağ yarıda, Seyir sol yarıda (sürücü tarafı) ----
+		private static boolean split;
+		private static View.OnLayoutChangeListener splitL;
+
+		private static View seyirMain(ViewGroup fl) {
+			for (int i = 0; i < fl.getChildCount(); i++) {
+				View v = fl.getChildAt(i);
+				if (v != root) return v; // etkinliğin kendi ekranı ilk eklenen
+			}
+			return null;
+		}
+
+		static void setSplit(boolean on) {
+			if ((root == null) || !(root.getParent() instanceof FrameLayout fl)) on = false;
+			split = on;
+			if (root == null) return;
+			ViewGroup p = (ViewGroup) root.getParent();
+			if (p == null) return;
+			View main = seyirMain(p);
+			if (splitL != null) {
+				p.removeOnLayoutChangeListener(splitL);
+				splitL = null;
+			}
+			if (on) {
+				Runnable apply = () -> {
+					int w = p.getWidth() / 2;
+					if (w <= 0) return;
+					var rl = (FrameLayout.LayoutParams) root.getLayoutParams();
+					if ((rl.width != w) || (rl.gravity != Gravity.END)) {
+						rl.width = w;
+						rl.gravity = Gravity.END;
+						root.setLayoutParams(rl);
+					}
+					if ((main != null) && (main.getLayoutParams() instanceof ViewGroup.MarginLayoutParams ml)
+							&& (ml.rightMargin != w)) {
+						ml.rightMargin = w;
+						main.setLayoutParams(ml);
+					}
+				};
+				apply.run();
+				splitL = (v, l, t, r, b, ol, ot, or, ob) -> {
+					if ((r - l) != (or - ol)) v.post(apply);
+				};
+				p.addOnLayoutChangeListener(splitL);
+			} else {
+				var rl = (FrameLayout.LayoutParams) root.getLayoutParams();
+				rl.width = ViewGroup.LayoutParams.MATCH_PARENT;
+				rl.gravity = Gravity.NO_GRAVITY;
+				root.setLayoutParams(rl);
+				if ((main != null) && (main.getLayoutParams() instanceof ViewGroup.MarginLayoutParams ml)) {
+					ml.rightMargin = 0;
+					main.setLayoutParams(ml);
+				}
+			}
+			if (web != null) web.evaluateJavascript("window.seyirSplit&&seyirSplit(" + split + ")", null);
+		}
+
 		/** Haritayı gizler; navigasyon sürüyorsa arkada sesli yönlendirmeye devam eder. */
 		static boolean hide(MainActivityDelegate a) {
 			if ((root == null) || !(root.getParent() instanceof ViewGroup g)) return false;
+			if (split) setSplit(false);
 			g.removeView(root);
 			if (!navOn) {
 				stopLoc(a.getContext().getApplicationContext());
@@ -4279,6 +4337,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		/** Donanım Geri tuşu: önce haritanın kendi içinde (arama / rota önizleme), sonra kapat. */
 		static boolean back(MainActivityDelegate a) {
 			if ((root == null) || (root.getParent() == null) || (web == null)) return false;
+			if (split) return false; // bölünmüş ekranda Geri, Seyir tarafında çalışsın
 			web.evaluateJavascript("seyirBackKey()", r -> {
 				if (!"true".equals(r)) hide(a);
 			});
@@ -4529,9 +4588,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				MAPS_H.post(() -> {
 					MainActivityDelegate a = act;
 					if (a == null) return;
-					hide(a);
+					if (!split) hide(a); // bölünmüş ekranda harita yerinde kalır
 					Dock.home(a);
 				});
+			}
+
+			/** Araç ekranı: yarısı harita, yarısı Seyir. */
+			@android.webkit.JavascriptInterface
+			public void split() {
+				MAPS_H.post(() -> setSplit(!split));
 			}
 
 			/** Google Haritalar'a geç (trafik vb. için); hedef varsa navigasyonu orada başlatır. */
