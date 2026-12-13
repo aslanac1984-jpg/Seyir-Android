@@ -598,3 +598,12 @@ patch("fermata/src/main/java/me/aap/fermata/ui/view/MediaItemViewHolder.java",
       "\t\t}\n"
       "\t\tseyirV.rebind(old, wrapper);\n",
       "seyirLayoutFix")
+
+# 17) Harita kartında telefon ekranı: Seyir arkadayken ekran paylaşımı ekranı açılamıyor, telefona
+#     bildirim gidiyordu (Haritalar'ı her seferinde telefondan açmak gerekiyordu). Görünmez pencereyle
+#     arka plan engelini aşarak aç; açılmazsa eski yol (Shizuku / bildirim) devam eder.
+patch(PA,
+      "\t\t\t\tapp.startActivity(intent);\n\t\t\t} catch (Exception blocked) {\n",
+      "\t\t\t\tme.aap.fermata.ui.fragment.HomeFragment.seyirStartActivity(app, intent); // seyirProjOverlay\n"
+      "\t\t\t} catch (Exception blocked) {\n",
+      "seyirProjOverlay")

@@ -2765,6 +2765,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		return b.toString();
 	}
 
+	/** Herhangi bir ekranı (ör. ekran paylaşımı izni) arka plan engeline takılmadan açar. */
+	public static void seyirStartActivity(Context ctx, Intent i) {
+		startViaOverlay(ctx.getApplicationContext(), i);
+	}
+
 	private static void startViaOverlay(Context app, Intent i) {
 		View dot = null;
 		android.view.WindowManager wm = null;
