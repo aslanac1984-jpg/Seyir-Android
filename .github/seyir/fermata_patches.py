@@ -607,3 +607,22 @@ patch(PA,
       "\t\t\t\tme.aap.fermata.ui.fragment.HomeFragment.seyirStartActivity(app, intent); // seyirProjOverlay\n"
       "\t\t\t} catch (Exception blocked) {\n",
       "seyirProjOverlay")
+
+
+# 19) Mesajlar: Fermata'nın bildirim dinleyicisi mesaj bildirimlerini de Seyir'e iletsin
+patch("fermata/src/main/java/me/aap/fermata/media/service/MediaSessionListener.java",
+      "public class MediaSessionListener extends NotificationListenerService {\n}",
+      "public class MediaSessionListener extends NotificationListenerService {\n"
+      "\t@Override // seyirMsgHook\n"
+      "\tpublic void onNotificationPosted(android.service.notification.StatusBarNotification sbn) {\n"
+      "\t\ttry {\n"
+      "\t\t\tme.aap.fermata.ui.fragment.HomeFragment.seyirNotif(sbn);\n"
+      "\t\t} catch (Throwable ignore) {\n"
+      "\t\t}\n"
+      "\t}\n"
+      "}",
+      "seyirMsgHook")
+patch("fermata/src/main/AndroidManifest.xml",
+      'android:value="conversations|alerting|ongoing|silent" />',
+      'android:value="ongoing" /><!-- seyirMsgFilter -->',
+      "seyirMsgFilter")
