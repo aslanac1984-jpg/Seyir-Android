@@ -2550,7 +2550,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				return true;
 			}
 			try {
-				nc.startActivity(i);
+				seyirStartMaps(nc, i);
 			} catch (Exception ex) {
 				Guard.log("navigasyon", ex);
 				Toast.makeText(nc.getApplicationContext(), "Google Haritalar açılamadı: " + ex.getMessage(),
@@ -2697,10 +2697,150 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	/** Google Haritalar'ı telefonda öne getirir (kartta onun ekranı görünsün). */
 	static void openMapsApp(Context ctx) {
 		try {
-			Intent i = ctx.getPackageManager().getLaunchIntentForPackage("com.google.android.apps.maps");
-			if (i != null) ctx.getApplicationContext().startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+			Intent i = ctx.getPackageManager().getLaunchIntentForPackage(MAPS_PKG);
+			if (i != null) seyirStartMaps(ctx, i);
 		} catch (Throwable ignore) {
 		}
+	}
+
+	// ---------------- Google Haritalar: telefonda açılmamışken de hızlı açılsın ----------------
+	// Haritalar telefonda zaten açıksa araç ekranına hemen geliyor; kapalıyken Android, arka plandaki
+	// (ekranı kapalı) Seyir'in onu başlatmasını engelliyor. Üç önlem:
+	//  1) Shizuku hazırsa "am start" ile başlat (engel yok, ekran kilitliyken de çalışır)
+	//  2) Yoksa: görünmez 1 piksellik pencere aç (Android 15+ "üzerinde göster" iznini ancak
+	//     görünür bir pencere varken sayıyor), Haritalar'ı öyle başlat, pencereyi kapat
+	//  3) Araca bağlanınca Haritalar'ı bir kez arka planda ısıt (telefon kullanılmıyorken),
+	//     sonra telefonu ana ekrana döndür; böylece Haritalar hep "açık" durumda bekler
+
+	static final String MAPS_PKG = "com.google.android.apps.maps";
+	private static final android.os.Handler MAPS_H = new android.os.Handler(android.os.Looper.getMainLooper());
+	private static long mapsWarmAt;
+	private static boolean mapsWaitScreenOff;
+
+	/** Haritalar'a giden intent'i arka plan engeline takılmadan başlatır. */
+	static void seyirStartMaps(Context ctx, Intent i) {
+		Context app = ctx.getApplicationContext();
+		i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+		mapsWarmAt = SystemClock.elapsedRealtime();
+		if (seyirShizukuReady()) {
+			String cmd = amStart(i);
+			new Thread(() -> {
+				if (!seyirShell(cmd)) MAPS_H.post(() -> startViaOverlay(app, i));
+			}, "SeyirMaps").start();
+			return;
+		}
+		startViaOverlay(app, i);
+	}
+
+	private static String q(String v) {
+		return "'" + v.replace("'", "'\\''") + "'";
+	}
+
+	/** Intent'i kabuk "am start" komutuna çevirir. */
+	private static String amStart(Intent i) {
+		StringBuilder b = new StringBuilder("am start --user current");
+		if (i.getComponent() != null) b.append(" -n ").append(q(i.getComponent().flattenToShortString()));
+		if (i.getAction() != null) b.append(" -a ").append(q(i.getAction()));
+		if (i.getDataString() != null) b.append(" -d ").append(q(i.getDataString()));
+		if (i.getCategories() != null) for (String c : i.getCategories()) b.append(" -c ").append(q(c));
+		if ((i.getComponent() == null) && (i.getPackage() != null)) b.append(" -p ").append(q(i.getPackage()));
+		b.append(" -f 0x").append(Integer.toHexString(i.getFlags()));
+		return b.toString();
+	}
+
+	private static void startViaOverlay(Context app, Intent i) {
+		View dot = null;
+		android.view.WindowManager wm = null;
+		try {
+			if ((android.os.Build.VERSION.SDK_INT >= 23) && android.provider.Settings.canDrawOverlays(app)) {
+				wm = (android.view.WindowManager) app.getSystemService(Context.WINDOW_SERVICE);
+				dot = new View(app);
+				var lp = new android.view.WindowManager.LayoutParams(1, 1,
+						(android.os.Build.VERSION.SDK_INT >= 26)
+								? android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+								: android.view.WindowManager.LayoutParams.TYPE_PHONE,
+						android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+								| android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+								| android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+						android.graphics.PixelFormat.TRANSLUCENT);
+				lp.gravity = android.view.Gravity.TOP | android.view.Gravity.START;
+				wm.addView(dot, lp);
+			}
+		} catch (Throwable ex) {
+			dot = null;
+		}
+		final View d = dot;
+		final android.view.WindowManager w = wm;
+		Runnable go = () -> {
+			try {
+				app.startActivity(i);
+			} catch (Throwable ex) {
+				Guard.log("haritalar", ex);
+			}
+			if (d != null) MAPS_H.postDelayed(() -> {
+				try {
+					w.removeView(d);
+				} catch (Throwable ignore) {
+				}
+			}, 3000);
+		};
+		// Pencere sisteme "görünür" olarak işlensin diye kısa bekle
+		if (d != null) MAPS_H.postDelayed(go, 150);
+		else go.run();
+	}
+
+	/** Araca bağlanınca Haritalar'ı arka planda hazırlar (telefon kullanılıyorsa ekran kapanınca). */
+	static void seyirWarmMaps(MainActivityDelegate a) {
+		try {
+			Context app = a.getContext().getApplicationContext();
+			if (!a.getPrefs().getBooleanPref(Drive.MAPS_WARM) || !appEnabled(app, MAPS_PKG)) return;
+			if (SystemClock.elapsedRealtime() - mapsWarmAt < 15 * 60000L) return; // yakın zamanda açıldı
+			var pm = (android.os.PowerManager) app.getSystemService(Context.POWER_SERVICE);
+			var km = (android.app.KeyguardManager) app.getSystemService(Context.KEYGUARD_SERVICE);
+			if (pm.isInteractive() && !km.isKeyguardLocked()) {
+				// Telefonu şu an kullanıyorsun: araya girme, ekran kapanınca yap
+				if (mapsWaitScreenOff) return;
+				mapsWaitScreenOff = true;
+				app.registerReceiver(new android.content.BroadcastReceiver() {
+					@Override
+					public void onReceive(Context c, Intent in) {
+						mapsWaitScreenOff = false;
+						try {
+							app.unregisterReceiver(this);
+						} catch (Throwable ignore) {
+						}
+						warmNow(app);
+					}
+				}, new android.content.IntentFilter(Intent.ACTION_SCREEN_OFF));
+				return;
+			}
+			warmNow(app);
+		} catch (Throwable ex) {
+			Guard.log("haritalar-hazirla", ex);
+		}
+	}
+
+	private static void warmNow(Context app) {
+		if (SystemClock.elapsedRealtime() - mapsWarmAt < 15 * 60000L) return;
+		Intent i = app.getPackageManager().getLaunchIntentForPackage(MAPS_PKG);
+		if (i == null) return;
+		i.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
+		seyirStartMaps(app, i);
+		// Haritalar açıldıktan sonra telefonu ana ekrana döndür; Haritalar arkada hazır bekler.
+		// O arada telefonu açtıysan dokunma.
+		MAPS_H.postDelayed(() -> {
+			try {
+				var pm = (android.os.PowerManager) app.getSystemService(Context.POWER_SERVICE);
+				var km = (android.app.KeyguardManager) app.getSystemService(Context.KEYGUARD_SERVICE);
+				if (pm.isInteractive() && !km.isKeyguardLocked()) return;
+				Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+						.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
+				long t = mapsWarmAt;
+				seyirStartMaps(app, home);
+				mapsWarmAt = t;
+			} catch (Throwable ignore) {
+			}
+		}, 2500);
 	}
 
 	private void releaseMap() {
@@ -3294,7 +3434,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	public void onViewCreated(@NonNull View view, @Nullable Bundle state) {
 		super.onViewCreated(view, state);
 		view.post(() -> {
-			if (getContext() != null) Dock.install(MainActivityDelegate.get(getContext()));
+			if (getContext() == null) return;
+			MainActivityDelegate a = MainActivityDelegate.get(getContext());
+			Dock.install(a);
+			if (a.isCarActivity()) seyirWarmMaps(a);
 		});
 	}
 
@@ -7244,6 +7387,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		});
 		conn.addBooleanPref(o -> {
 			o.store = store;
+			o.pref = Drive.MAPS_WARM;
+			o.ctitle = "Haritalar'ı hazır tut";
+			o.csubtitle = "Araca bağlanınca Google Haritalar arka planda açılır; navigasyon telefonda açmadan da hemen gelir";
+		});
+		conn.addBooleanPref(o -> {
+			o.store = store;
 			o.pref = Drive.DATA_SAVER;
 			o.ctitle = "İnternet tasarrufu";
 			o.csubtitle = "Mobil veride TV ve YouTube düşük kalitede (480p) açılır; Wi-Fi'da tam kalite";
@@ -8499,6 +8648,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	// çalışmayan radyoları bulma, internet tasarrufu, tuş kısayolları
 	// =====================================================================================
 	static final class Drive {
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> MAPS_WARM =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_MAPS_WARM", true);
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> RECONNECT =
 				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_RECONNECT", true);
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> RESUME =
