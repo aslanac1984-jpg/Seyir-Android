@@ -2832,7 +2832,28 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		startViaOverlay(ctx.getApplicationContext(), i);
 	}
 
+	/**
+	 * Android 15+ "üzerinde göster" iznini ancak pencere gerçekten görünürken sayıyor; telefon
+	 * ekranı kapalıyken görünmüyor, Haritalar açılamıyordu. Ekran kapalıysa birkaç saniyeliğine
+	 * uyandır, sonra aç (araçtayken telefon ekranının kısa süre yanması normal).
+	 */
+	@SuppressWarnings("deprecation")
 	private static void startViaOverlay(Context app, Intent i) {
+		try {
+			var pm = (android.os.PowerManager) app.getSystemService(Context.POWER_SERVICE);
+			if (!pm.isInteractive()) {
+				var wl = pm.newWakeLock(android.os.PowerManager.SCREEN_DIM_WAKE_LOCK
+						| android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP, "Seyir:Maps");
+				wl.acquire(6000);
+				MAPS_H.postDelayed(() -> startViaOverlayNow(app, i), 700);
+				return;
+			}
+		} catch (Throwable ignore) {
+		}
+		startViaOverlayNow(app, i);
+	}
+
+	private static void startViaOverlayNow(Context app, Intent i) {
 		View dot = null;
 		android.view.WindowManager wm = null;
 		try {
