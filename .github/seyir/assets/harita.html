@@ -253,11 +253,64 @@ const RASTER = { version:8, sources:{ osm:{ type:'raster', tileSize:256, attribu
 const map = new maplibregl.Map({ container:'map', style:'https://tiles.openfreemap.org/styles/liberty',
   center:[last[1], last[0]], zoom:15, attributionControl:{ compact:true }, pitchWithRotate:false, fadeDuration:0 });
 let styleOk = false;
-// Binalar: gerçek yüksekliğinde, yükseldikçe açılan tonlar, gölgeli yüzler, çatı ışığı
+// ---- Harita süsü (B · Canlı doğa): ev gibi binalar, ağaçlı parklar, dalgalı su ----
+// Desenler tuvalde çizilir (internetten resim gerekmez). pixelRatio 2: keskin görünür.
+function patImg(w, h, draw) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'); draw(g, w, h);
+  return g.getImageData(0, 0, w, h);
+}
+function addPatterns() {
+  const add = (n, img) => { try { if (!map.hasImage(n)) map.addImage(n, img, { pixelRatio:2 }); } catch (e) {} };
+  // Bir kat (~3 m) ≈ 16 px: her karede bir pencere
+  const win = (wall, glass, frame, ww, wh) => patImg(16, 16, (g) => {
+    g.fillStyle = wall; g.fillRect(0, 0, 16, 16);
+    g.fillStyle = frame; g.fillRect((16 - ww) / 2 - 1, 3, ww + 2, wh + 2);
+    g.fillStyle = glass; g.fillRect((16 - ww) / 2, 4, ww, wh);
+    g.fillStyle = 'rgba(255,255,255,.45)'; g.fillRect((16 - ww) / 2, 4, ww, 2);
+  });
+  add('seyir-ev', win('#f3e6cf', '#7fa6c8', '#e2d2b4', 7, 7));
+  add('seyir-apt', win('#ebe5da', '#7c9fbf', '#d6cdbf', 9, 7));
+  add('seyir-cam', patImg(16, 16, (g) => {
+    g.fillStyle = '#9fb7cc'; g.fillRect(0, 0, 16, 16);
+    g.fillStyle = '#b9cddd'; g.fillRect(1, 2, 14, 11);
+    g.fillStyle = '#8aa3b8'; g.fillRect(0, 14, 16, 2); g.fillRect(7, 2, 1, 11);
+  }));
+  // Park / koru: açık yeşil zemin üstünde ağaç tepeleri
+  add('seyir-agac', patImg(64, 64, (g) => {
+    g.fillStyle = '#c5e3ad'; g.fillRect(0, 0, 64, 64);
+    const t = (x, y, r) => {
+      g.fillStyle = 'rgba(60,100,40,.25)'; g.beginPath(); g.arc(x + 2, y + 2, r, 0, 7); g.fill();
+      g.fillStyle = '#6fae4f'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+      g.fillStyle = '#86c266'; g.beginPath(); g.arc(x - r * .3, y - r * .3, r * .5, 0, 7); g.fill();
+    };
+    t(12, 14, 7); t(40, 10, 6); t(28, 36, 8); t(54, 40, 6); t(10, 52, 6); t(46, 58, 5);
+  }));
+  // Su: turkuaz zemin, hafif dalgalar
+  add('seyir-su', patImg(64, 32, (g) => {
+    g.fillStyle = '#7cc4e8'; g.fillRect(0, 0, 64, 32);
+    g.strokeStyle = 'rgba(233,246,253,.55)'; g.lineWidth = 1.5;
+    for (const [x, y] of [[4, 8], [36, 24]]) {
+      g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + 5, y - 3, x + 10, y); g.quadraticCurveTo(x + 15, y + 3, x + 20, y); g.stroke();
+    }
+  }));
+}
 function buildings3d() {
   try {
     const st = map.getStyle(); if (!st || !st.layers) return;
+    addPatterns();
     const src = Object.keys(st.sources || {}).find(k => st.sources[k].type === 'vector');
+    // Zemin, park, su
+    try { const bg = st.layers.find(l => l.type === 'background'); if (bg) map.setPaintProperty(bg.id, 'background-color', '#f1eee6'); } catch (e) {}
+    st.layers.forEach(l => {
+      if (l.type !== 'fill') return;
+      const sl = l['source-layer'] || '', id = l.id;
+      try {
+        if (sl === 'water' || /^water/.test(id)) map.setPaintProperty(id, 'fill-pattern', 'seyir-su');
+        else if (sl === 'park' || /park|wood|forest|cemetery/.test(id)) { map.setPaintProperty(id, 'fill-pattern', 'seyir-agac'); map.setPaintProperty(id, 'fill-opacity', 1); }
+        else if (/grass|meadow|garden/.test(id)) map.setPaintProperty(id, 'fill-color', '#cfe8b9');
+      } catch (e) {}
+    });
     let id = (st.layers.find(l => l.type === 'fill-extrusion') || {}).id;
     if (!id && src) {
       id = 'seyir-bina';
@@ -265,21 +318,34 @@ function buildings3d() {
       map.addLayer({ id, type:'fill-extrusion', source:src, 'source-layer':'building', minzoom:14 }, firstSym);
     }
     if (!id) return;
+    const lay = map.getLayer(id);
     map.setLayerZoomRange(id, 14, 24);
     const h = ['coalesce', ['get', 'render_height'], ['get', 'height'], 10];
     const b = ['coalesce', ['get', 'render_min_height'], ['get', 'min_height'], 0];
-    map.setPaintProperty(id, 'fill-extrusion-height', ['interpolate', ['linear'], ['zoom'], 14, 0, 15.2, h]);
-    map.setPaintProperty(id, 'fill-extrusion-base', ['interpolate', ['linear'], ['zoom'], 14, 0, 15.2, b]);
-    map.setPaintProperty(id, 'fill-extrusion-color', ['interpolate', ['linear'], h,
-      0, '#e4ddd3', 8, '#ddd5ca', 20, '#d2cbc4', 40, '#c6c3c4', 80, '#b9bcc4', 150, '#aeb4c0']);
-    map.setPaintProperty(id, 'fill-extrusion-opacity', 0.92);
+    const grow = v => ['interpolate', ['linear'], ['zoom'], 14, 0, 15.2, v];
+    map.setPaintProperty(id, 'fill-extrusion-height', grow(h));
+    map.setPaintProperty(id, 'fill-extrusion-base', grow(b));
+    // Duvarlar: ev (≤10 m) krem, apartman bej, yüksek bina cam
+    map.setPaintProperty(id, 'fill-extrusion-color', ['case', ['<=', h, 10], '#f3e6cf', ['<', h, 40], '#ebe5da', '#9fb7cc']);
+    try { map.setPaintProperty(id, 'fill-extrusion-pattern', ['case', ['<=', h, 10], 'seyir-ev', ['<', h, 40], 'seyir-apt', 'seyir-cam']); } catch (e) { console.log('desen', e); }
+    map.setPaintProperty(id, 'fill-extrusion-opacity', 1);
     map.setPaintProperty(id, 'fill-extrusion-vertical-gradient', true);
-    // Düz bina katmanını (varsa) yumuşat ki 3B ile çakışmasın
+    // Çatı: binanın üstüne ince bir kapak (pencere deseni çatıda görünmesin). Ev: kiremit, apartman: gri
+    if (!map.getLayer('seyir-cati') && lay) {
+      const before = (map.getStyle().layers.find((l, i, arr) => arr[i - 1] && arr[i - 1].id === id) || {}).id;
+      map.addLayer({ id:'seyir-cati', type:'fill-extrusion', source:lay.source, 'source-layer':lay.sourceLayer || 'building',
+        minzoom:15, filter:lay.filter || ['all'],
+        paint:{
+          'fill-extrusion-base':grow(h),
+          'fill-extrusion-height':grow(['+', h, ['case', ['<=', h, 10], 1.2, 0.6]]),
+          'fill-extrusion-color':['case', ['<=', h, 10], '#c8553d', ['<', h, 40], '#b9b3a8', '#8fa4b6'],
+          'fill-extrusion-opacity':1, 'fill-extrusion-vertical-gradient':false } }, before);
+    }
     st.layers.filter(l => l.type === 'fill' && /building/.test(l.id)).forEach(l => {
-      try { map.setPaintProperty(l.id, 'fill-color', '#e6e0d8'); map.setLayerZoomRange(l.id, l.minzoom || 0, 14.5); } catch (e) {}
+      try { map.setPaintProperty(l.id, 'fill-color', '#e6dccb'); map.setLayerZoomRange(l.id, l.minzoom || 0, 14.5); } catch (e) {}
     });
-    map.setLight({ anchor:'viewport', position:[1.3, 210, 35], color:'#fff8ec', intensity:0.45 });
-  } catch (e) {}
+    map.setLight({ anchor:'viewport', position:[1.3, 210, 35], color:'#fff8ec', intensity:0.4 });
+  } catch (e) { console.log('bina', e); }
 }
 map.on('style.load', () => { styleOk = true; buildings3d(); addRouteLayers(); });
 setTimeout(() => { if (!styleOk) map.setStyle(RASTER); }, 9000);
