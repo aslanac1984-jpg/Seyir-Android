@@ -4280,10 +4280,18 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					st.setMediaPlaybackRequiresUserGesture(false);
 					web.setBackgroundColor(0xFF111216);
 					web.addJavascriptInterface(new Bridge(), "Seyir");
+					OffMap.init(ctx);
 					web.setWebViewClient(new android.webkit.WebViewClient() {
 						@Override
 						public void onPageFinished(android.webkit.WebView v, String url) {
 							pushLast(v.getContext());
+						}
+
+						// İnternetsiz harita: karolar, yazı tipleri, harita kütüphanesi diskte saklanır
+						@Override
+						public android.webkit.WebResourceResponse shouldInterceptRequest(android.webkit.WebView v,
+								android.webkit.WebResourceRequest r) {
+							return OffMap.intercept(r);
 						}
 					});
 					// https kökenli yükle: harita karo sunucuları geçerli bir kaynak (Referer) istiyor
@@ -4600,8 +4608,234 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 		}
 
+		/**
+		 * İnternetsiz harita deposu. Görülen her karo kaydedilir; "Çevremi indir" ile bölge önceden indirilir.
+		 * İnternet yokken harita buradan açılır (rota hesabı ve arama yine internet ister).
+		 */
+		static final class OffMap {
+			private static java.io.File dir;
+			static volatile boolean cancel;
+			static volatile boolean running;
+
+			static void init(Context ctx) {
+				if (dir == null) {
+					dir = new java.io.File(ctx.getApplicationContext().getFilesDir(), "harita_depo");
+					//noinspection ResultOfMethodCallIgnored
+					dir.mkdirs();
+				}
+			}
+
+			private static boolean ours(String host) {
+				return (host != null) && (host.endsWith("openfreemap.org") || host.equals("cdn.jsdelivr.net"));
+			}
+
+			private static java.io.File file(String url) {
+				try {
+					var md = java.security.MessageDigest.getInstance("SHA-1");
+					byte[] h = md.digest(url.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+					StringBuilder b = new StringBuilder();
+					for (byte x : h) b.append(String.format("%02x", x));
+					return new java.io.File(dir, b.toString());
+				} catch (Exception ex) {
+					return new java.io.File(dir, Integer.toHexString(url.hashCode()));
+				}
+			}
+
+			private static String mime(String path) {
+				if (path.endsWith(".pbf") || path.endsWith(".mvt")) return "application/x-protobuf";
+				if (path.endsWith(".png")) return "image/png";
+				if (path.endsWith(".js")) return "application/javascript";
+				if (path.endsWith(".css")) return "text/css";
+				return "application/json";
+			}
+
+			/** Değişebilen dosyalar (stil, karo listesi): önce internet, olmazsa depo. Karolar: önce depo. */
+			private static boolean netFirst(String path) {
+				return !(path.endsWith(".pbf") || path.endsWith(".mvt") || path.endsWith(".png") || path.endsWith(".js")
+						|| path.endsWith(".css"));
+			}
+
+			static android.webkit.WebResourceResponse intercept(android.webkit.WebResourceRequest r) {
+				try {
+					if ((dir == null) || !"GET".equalsIgnoreCase(r.getMethod())) return null;
+					var u = r.getUrl();
+					if (!ours(u.getHost())) return null;
+					String url = u.toString(), path = u.getPath() == null ? "" : u.getPath();
+					java.io.File f = file(url);
+					byte[] data = null;
+					if (netFirst(path) || !f.exists()) {
+						data = download(url, netFirst(path) ? 5000 : 12000);
+						if (data != null) save(f, data);
+					}
+					if ((data == null) && f.exists()) data = read(f);
+					if (data == null) return null;
+					var hd = new java.util.HashMap<String, String>();
+					hd.put("Access-Control-Allow-Origin", "*");
+					hd.put("Cache-Control", "max-age=86400");
+					return new android.webkit.WebResourceResponse(mime(path), null, 200, "OK", hd,
+							new java.io.ByteArrayInputStream(data));
+				} catch (Throwable ex) {
+					return null;
+				}
+			}
+
+			static byte[] download(String url, int timeout) {
+				java.net.HttpURLConnection c = null;
+				try {
+					c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+					c.setConnectTimeout(timeout);
+					c.setReadTimeout(timeout * 2);
+					c.setRequestProperty("Referer", "https://seyir.app/harita/");
+					c.setRequestProperty("User-Agent", "SeyirAuto/1.0 (Android)");
+					if (c.getResponseCode() != 200) return null;
+					try (var in = c.getInputStream()) {
+						var out = new java.io.ByteArrayOutputStream();
+						byte[] buf = new byte[16384];
+						for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+						return out.toByteArray();
+					}
+				} catch (Throwable ex) {
+					return null;
+				} finally {
+					if (c != null) c.disconnect();
+				}
+			}
+
+			private static void save(java.io.File f, byte[] data) {
+				try {
+					java.io.File t = new java.io.File(f.getPath() + ".t" + Thread.currentThread().getId());
+					try (var o = new java.io.FileOutputStream(t)) {
+						o.write(data);
+					}
+					//noinspection ResultOfMethodCallIgnored
+					t.renameTo(f);
+				} catch (Throwable ignore) {
+				}
+			}
+
+			private static byte[] read(java.io.File f) {
+				try (var in = new java.io.FileInputStream(f)) {
+					var out = new java.io.ByteArrayOutputStream();
+					byte[] buf = new byte[16384];
+					for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+					return out.toByteArray();
+				} catch (Throwable ex) {
+					return null;
+				}
+			}
+
+			static long size() {
+				long t = 0;
+				java.io.File[] fs = dir == null ? null : dir.listFiles();
+				if (fs != null) for (var f : fs) t += f.length();
+				return t;
+			}
+
+			static void clear() {
+				java.io.File[] fs = dir == null ? null : dir.listFiles();
+				if (fs != null) for (var f : fs) //noinspection ResultOfMethodCallIgnored
+					f.delete();
+			}
+
+			private static int lonX(double lon, int z) {
+				return (int) Math.floor((lon + 180) / 360 * (1 << z));
+			}
+
+			private static int latY(double lat, int z) {
+				double r = Math.toRadians(lat);
+				return (int) Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * (1 << z));
+			}
+
+			/** JS'den: {tile:"…/{z}/{x}/{y}.pbf", lat, lon, km, zmin, zmax, extra:[…]} */
+			static void downloadRegion(String json) {
+				if (running) return;
+				running = true;
+				cancel = false;
+				new Thread(() -> {
+					int done = 0, total = 0, fail = 0;
+					try {
+						var o = new org.json.JSONObject(json);
+						String tpl = o.getString("tile");
+						double lat = o.getDouble("lat"), lon = o.getDouble("lon"), km = o.getDouble("km");
+						int zmin = o.optInt("zmin", 6), zmax = o.optInt("zmax", 14);
+						double dLat = km / 111.0, dLon = km / (111.0 * Math.cos(Math.toRadians(lat)));
+						var urls = new java.util.ArrayList<String>();
+						var ex = o.optJSONArray("extra");
+						if (ex != null) for (int i = 0; i < ex.length(); i++) urls.add(ex.getString(i));
+						for (int z = zmin; z <= zmax; z++) {
+							int x0 = lonX(lon - dLon, z), x1 = lonX(lon + dLon, z);
+							int y0 = latY(lat + dLat, z), y1 = latY(lat - dLat, z);
+							for (int x = x0; x <= x1; x++)
+								for (int y = y0; y <= y1; y++)
+									urls.add(tpl.replace("{z}", String.valueOf(z)).replace("{x}", String.valueOf(x))
+											.replace("{y}", String.valueOf(y)));
+						}
+						total = urls.size();
+						var pool = java.util.concurrent.Executors.newFixedThreadPool(6);
+						var cnt = new java.util.concurrent.atomic.AtomicInteger();
+						var bad = new java.util.concurrent.atomic.AtomicInteger();
+						final int tot = total;
+						for (String url : urls) {
+							pool.execute(() -> {
+								if (cancel) return;
+								java.io.File f = file(url);
+								if (!f.exists()) {
+									byte[] d = download(url, 12000);
+									if (d != null) save(f, d);
+									else bad.incrementAndGet();
+								}
+								int n = cnt.incrementAndGet();
+								if ((n % 25 == 0) || (n == tot)) prog(n, tot, bad.get(), false);
+							});
+						}
+						pool.shutdown();
+						//noinspection ResultOfMethodCallIgnored
+						pool.awaitTermination(2, java.util.concurrent.TimeUnit.HOURS);
+						done = cnt.get();
+						fail = bad.get();
+					} catch (Throwable ignore) {
+					}
+					running = false;
+					prog(done, total, fail, true);
+				}, "SeyirHaritaIndir").start();
+			}
+
+			private static void prog(int n, int tot, int bad, boolean end) {
+				MAPS_H.post(() -> {
+					if (web != null) web.evaluateJavascript(String.format(java.util.Locale.US,
+							"window.seyirOffProg&&seyirOffProg(%d,%d,%d,%b,%d)", n, tot, bad, end || cancel,
+							size() / (1024 * 1024)), null);
+				});
+			}
+		}
+
 		/** Sayfanın çağırdığı Java tarafı (JS köprüsü arka iş parçacığında çalışır). */
 		static final class Bridge {
+			@android.webkit.JavascriptInterface
+			public void offDownload(String json) {
+				OffMap.downloadRegion(json);
+			}
+
+			@android.webkit.JavascriptInterface
+			public void offCancel() {
+				OffMap.cancel = true;
+			}
+
+			@android.webkit.JavascriptInterface
+			public long offSizeMb() {
+				return OffMap.size() / (1024 * 1024);
+			}
+
+			@android.webkit.JavascriptInterface
+			public void offClear() {
+				OffMap.clear();
+			}
+
+			@android.webkit.JavascriptInterface
+			public boolean offRunning() {
+				return OffMap.running;
+			}
+
 			@android.webkit.JavascriptInterface
 			public boolean isCar() {
 				MainActivityDelegate a = act;
