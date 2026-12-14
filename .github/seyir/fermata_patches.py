@@ -633,3 +633,11 @@ patch("fermata/src/main/AndroidManifest.xml",
       "    <queries>\n",
       "    <queries>\n        <intent><action android:name=\"android.media.browse.MediaBrowserService\" /></intent><!-- seyirMusicQ -->\n",
       "seyirMusicQ")
+
+
+# 21) Arka ekran (Shizuku UserService): sınıf adı ve kurucuları küçültmede silinmesin
+patch("proguard-rules.pro",
+      "-keep class me.aap.fermata.auto.** { *; }\n",
+      "-keep class me.aap.fermata.auto.** { *; }\n"
+      "-keep class me.aap.fermata.ui.fragment.HomeFragment$VdService { *; } # seyirVdKeep\n",
+      "seyirVdKeep")

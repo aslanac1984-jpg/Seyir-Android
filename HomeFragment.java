@@ -3965,6 +3965,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		if (Perms.hide(a)) return true;
 		if (SeyirMap.back(a)) return true;
 		if (MusicApp.hide(a)) return true;
+		if (VdScreen.hide(a)) return true;
 		if (AppsPanel.back(a)) return true;
 		ActivityFragment f = a.getActiveFragment();
 		if (f == null) return false;
@@ -5639,6 +5640,410 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			else cover.setImageDrawable(new LineIcon(IC_YTMUSIC, 0xFF55575F, (int) (2 * root.getResources().getDisplayMetrics().density)));
 			playIc.setType(Ext.isPlaying(ctrl) ? IC_PAUSE : IC_PLAY2);
 			paintPos();
+		}
+	}
+
+	// =====================================================================================
+	// Arka ekran (Shizuku): telefon uygulaması görünmez ikinci bir ekranda çalışır, araç ekranında
+	// gösterilir. Telefonun ekranı kapalı olabilir ya da telefon başka iş için kullanılabilir.
+	// VdService, Shizuku ile kabuk (ADB) yetkisinde ayrı bir süreçte çalışır.
+	// =====================================================================================
+	@android.annotation.SuppressLint({"NewApi", "PrivateApi", "DiscouragedPrivateApi", "BlockedPrivateApi", "SoonBlockedPrivateApi"})
+	public static final class VdService extends android.os.Binder {
+		static final String DESC = "seyir.vd";
+		static final int T_CREATE = 1, T_LAUNCH = 2, T_TOUCH = 3, T_RELEASE = 4, T_KEY = 5;
+		private final Context base;
+		private android.hardware.display.VirtualDisplay vd;
+
+		public VdService() {
+			this(null);
+		}
+
+		public VdService(Context ctx) {
+			base = ctx;
+		}
+
+		/** Kabuk kimliğiyle çalışan bağlam (sistem, paket adının çağıranla eşleşmesini istiyor). */
+		private Context shellCtx() throws Exception {
+			Context b = base;
+			if (b == null) {
+				Class<?> at = Class.forName("android.app.ActivityThread");
+				Object t = at.getMethod("systemMain").invoke(null);
+				b = (Context) at.getMethod("getSystemContext").invoke(t);
+			}
+			return new android.content.ContextWrapper(b) {
+				@Override
+				public String getPackageName() {
+					return "com.android.shell";
+				}
+
+				@Override
+				public String getOpPackageName() {
+					return "com.android.shell";
+				}
+
+				@Override
+				public android.content.AttributionSource getAttributionSource() {
+					return new android.content.AttributionSource.Builder(android.os.Process.myUid())
+							.setPackageName("com.android.shell").build();
+				}
+
+				@Override
+				public Context getApplicationContext() {
+					return this;
+				}
+			};
+		}
+
+		private int create(android.view.Surface sf, int w, int h, int dpi) throws Exception {
+			release();
+			Context c = shellCtx();
+			var ctor = android.hardware.display.DisplayManager.class.getDeclaredConstructor(Context.class);
+			ctor.setAccessible(true);
+			var dm = ctor.newInstance(c);
+			int flags = 1 /*PUBLIC*/ | 8 /*OWN_CONTENT_ONLY*/ | 64 /*SUPPORTS_TOUCH*/ | 256 /*DESTROY_CONTENT_ON_REMOVAL*/
+					| 1024 /*TRUSTED*/ | 2048 /*OWN_DISPLAY_GROUP*/ | 4096 /*ALWAYS_UNLOCKED*/ | 8192 /*TOUCH_FEEDBACK_DISABLED*/;
+			if (android.os.Build.VERSION.SDK_INT >= 34) flags |= 16384 /*OWN_FOCUS*/;
+			try {
+				vd = dm.createVirtualDisplay("seyir-arka-ekran", w, h, dpi, sf, flags);
+			} catch (SecurityException ex) {
+				// Bazı sürümler güvenilir ekrana izin vermez: güvenilmez dene
+				flags &= ~(1024 | 2048 | 4096 | 16384);
+				vd = dm.createVirtualDisplay("seyir-arka-ekran", w, h, dpi, sf, flags);
+			}
+			return vd.getDisplay().getDisplayId();
+		}
+
+		private void release() {
+			if (vd != null) try {
+				vd.release();
+			} catch (Throwable ignore) {
+			}
+			vd = null;
+		}
+
+		private static String exec(String cmd) {
+			try {
+				Process p = Runtime.getRuntime().exec(new String[]{"sh", "-c", cmd});
+				var out = new java.io.ByteArrayOutputStream();
+				byte[] buf = new byte[4096];
+				try (var in = p.getInputStream()) {
+					for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+				}
+				try (var in = p.getErrorStream()) {
+					for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+				}
+				p.waitFor();
+				return out.toString();
+			} catch (Throwable ex) {
+				return String.valueOf(ex);
+			}
+		}
+
+		private Object inputMgr;
+		private java.lang.reflect.Method inject, setDisp;
+
+		private void inject(android.view.InputEvent e, int display) throws Exception {
+			if (inject == null) {
+				try {
+					Class<?> g = Class.forName("android.hardware.input.InputManagerGlobal");
+					inputMgr = g.getMethod("getInstance").invoke(null);
+					inject = g.getMethod("injectInputEvent", android.view.InputEvent.class, int.class);
+				} catch (Throwable ex) {
+					Class<?> g = android.hardware.input.InputManager.class;
+					inputMgr = g.getMethod("getInstance").invoke(null);
+					inject = g.getMethod("injectInputEvent", android.view.InputEvent.class, int.class);
+				}
+				setDisp = android.view.InputEvent.class.getMethod("setDisplayId", int.class);
+			}
+			setDisp.invoke(e, display);
+			inject.invoke(inputMgr, e, 0);
+		}
+
+		@Override
+		protected boolean onTransact(int code, android.os.Parcel data, android.os.Parcel reply, int flags)
+				throws android.os.RemoteException {
+			if ((code == 16777114) || (code == 16777115)) { // Shizuku: hizmeti kapat
+				release();
+				System.exit(0);
+				return true;
+			}
+			try {
+				switch (code) {
+					case T_CREATE -> {
+						android.view.Surface sf = android.view.Surface.CREATOR.createFromParcel(data);
+						int w = data.readInt(), h = data.readInt(), dpi = data.readInt();
+						int id;
+						String err = "";
+						try {
+							id = create(sf, w, h, dpi);
+						} catch (Throwable ex) {
+							id = -1;
+							err = String.valueOf(ex.getCause() != null ? ex.getCause() : ex);
+						}
+						if (reply != null) {
+							reply.writeInt(id);
+							reply.writeString(err);
+						}
+						return true;
+					}
+					case T_LAUNCH -> {
+						int id = data.readInt();
+						String comp = data.readString();
+						String r = exec("am start --display " + id + " -W -f 0x10000000 -n '" + comp.replace("'", "") + "'");
+						if (reply != null) reply.writeString(r);
+						return true;
+					}
+					case T_TOUCH -> {
+						int id = data.readInt(), action = data.readInt();
+						float x = data.readFloat(), y = data.readFloat();
+						long down = data.readLong();
+						long now = android.os.SystemClock.uptimeMillis();
+						var e = android.view.MotionEvent.obtain(down, now, action, x, y, 0);
+						e.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+						inject(e, id);
+						e.recycle();
+						return true;
+					}
+					case T_KEY -> {
+						int id = data.readInt(), key = data.readInt();
+						long now = android.os.SystemClock.uptimeMillis();
+						for (int act : new int[]{android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP}) {
+							var ke = new android.view.KeyEvent(now, now, act, key, 0, 0, -1, 0, 0,
+									android.view.InputDevice.SOURCE_KEYBOARD);
+							inject(ke, id);
+						}
+						return true;
+					}
+					case T_RELEASE -> {
+						release();
+						return true;
+					}
+				}
+			} catch (Throwable ex) {
+				if (reply != null) try {
+					reply.writeInt(-1);
+					reply.writeString(String.valueOf(ex));
+				} catch (Throwable ignore) {
+				}
+				return true;
+			}
+			return super.onTransact(code, data, reply, flags);
+		}
+	}
+
+	/** Araç ekranında arka ekran görünümü: uygulama burada çalışır, dokunuşlar ona gider. */
+	@android.annotation.SuppressLint("NewApi")
+	static final class VdScreen {
+		private static final String TAG = "seyir_vd";
+		private static android.os.IBinder svc;
+		private static rikka.shizuku.Shizuku.UserServiceArgs args;
+		private static final java.util.List<Runnable> waiting = new java.util.ArrayList<>();
+		private static FrameLayout root;
+		private static int displayId = -1;
+		private static String curComp, curLabel;
+		private static long downTime;
+
+		static boolean available() {
+			return seyirShizukuReady() && (android.os.Build.VERSION.SDK_INT >= 30);
+		}
+
+		private static final android.content.ServiceConnection CONN = new android.content.ServiceConnection() {
+			@Override
+			public void onServiceConnected(android.content.ComponentName n, android.os.IBinder b) {
+				svc = b;
+				for (Runnable r : new java.util.ArrayList<>(waiting)) MAPS_H.post(r);
+				waiting.clear();
+			}
+
+			@Override
+			public void onServiceDisconnected(android.content.ComponentName n) {
+				svc = null;
+				displayId = -1;
+			}
+		};
+
+		private static void withService(Context ctx, Runnable r) {
+			if ((svc != null) && svc.pingBinder()) {
+				r.run();
+				return;
+			}
+			waiting.add(r);
+			if (args == null) args = new rikka.shizuku.Shizuku.UserServiceArgs(new android.content.ComponentName(
+					ctx.getPackageName(), VdService.class.getName())).daemon(false).processNameSuffix("vd")
+					.debuggable(false).version(3);
+			try {
+				rikka.shizuku.Shizuku.bindUserService(args, CONN);
+			} catch (Throwable ex) {
+				waiting.clear();
+				toast(ctx, "Shizuku hizmeti başlatılamadı: " + ex.getMessage());
+			}
+		}
+
+		private static void toast(Context ctx, String t) {
+			MAPS_H.post(() -> Toast.makeText(ctx.getApplicationContext(), t, Toast.LENGTH_LONG).show());
+		}
+
+		static void open(MainActivityDelegate a, String pkg, String cls, String label) {
+			curComp = pkg + "/" + cls;
+			curLabel = label;
+			ViewGroup c = a.findViewById(android.R.id.content);
+			if (!(c instanceof FrameLayout fl)) return;
+			Context ctx = a.getContext();
+			float d = ctx.getResources().getDisplayMetrics().density;
+			hide(a);
+			root = new FrameLayout(ctx);
+			root.setTag(TAG);
+			root.setBackgroundColor(Color.BLACK);
+			root.setElevation(58 * d);
+			root.setClickable(true);
+			android.view.SurfaceView sv = new android.view.SurfaceView(ctx);
+			var slp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+			slp.leftMargin = (int) (64 * d);
+			root.addView(sv, slp);
+			TextView msg = new TextView(ctx);
+			msg.setTextColor(0xFFB8BAC2);
+			msg.setTextSize(16);
+			msg.setGravity(Gravity.CENTER);
+			msg.setText(label + " arka ekranda açılıyor…");
+			var mlp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+			mlp.leftMargin = (int) (64 * d);
+			root.addView(msg, mlp);
+			// Sol şerit: Geri (uygulamada geri), Ana sayfa (kapat), Kapat
+			LinearLayout rail = new LinearLayout(ctx);
+			rail.setOrientation(LinearLayout.VERTICAL);
+			rail.setGravity(Gravity.CENTER_HORIZONTAL);
+			rail.setPadding(0, (int) (10 * d), 0, (int) (10 * d));
+			rail.setBackgroundColor(0xFF0F1013);
+			View bBack = Dock.circle(ctx, d, IC_BACK, 48, GOLD, 0xFF1F2025, 0xFF34353B, 1, v -> key(4));
+			View bHome = Dock.circle(ctx, d, IC_HOME, 48, 0xFFFFFFFF, 0xFF1F2025, 0xFF34353B, 1, v -> {
+				close(a);
+				Dock.home(a);
+			});
+			View bClose = Dock.circle(ctx, d, IC_CLOSE, 48, 0xFFFFFFFF, 0xFFC9302C, 0xFFC9302C, 1, v -> close(a));
+			bBack.setContentDescription("Uygulamada geri");
+			bHome.setContentDescription("Seyir ana sayfa");
+			bClose.setContentDescription("Kapat");
+			for (View b : new View[]{bBack, bHome}) {
+				var lp = new LinearLayout.LayoutParams((int) (48 * d), (int) (48 * d));
+				lp.bottomMargin = (int) (10 * d);
+				rail.addView(b, lp);
+			}
+			rail.addView(new View(ctx), new LinearLayout.LayoutParams(1, 0, 1f));
+			rail.addView(bClose, new LinearLayout.LayoutParams((int) (48 * d), (int) (48 * d)));
+			root.addView(rail, new FrameLayout.LayoutParams((int) (64 * d), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
+			fl.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+			sv.getHolder().addCallback(new android.view.SurfaceHolder.Callback() {
+				@Override
+				public void surfaceCreated(@NonNull android.view.SurfaceHolder h) {
+				}
+
+				@Override
+				public void surfaceChanged(@NonNull android.view.SurfaceHolder h, int f, int w, int hh) {
+					if (displayId >= 0) return;
+					int dpi = ctx.getResources().getDisplayMetrics().densityDpi;
+					android.view.Surface sf = h.getSurface();
+					withService(ctx, () -> new Thread(() -> {
+						var data = android.os.Parcel.obtain();
+						var rep = android.os.Parcel.obtain();
+						try {
+							sf.writeToParcel(data, 0);
+							data.writeInt(w);
+							data.writeInt(hh);
+							data.writeInt(dpi);
+							svc.transact(VdService.T_CREATE, data, rep, 0);
+							int id = rep.readInt();
+							String err = rep.readString();
+							if (id < 0) {
+								MAPS_H.post(() -> msg.setText("Arka ekran açılamadı:\n" + err
+										+ "\n\nTelefon bu özelliğe izin vermiyor olabilir."));
+								return;
+							}
+							displayId = id;
+							var d2 = android.os.Parcel.obtain();
+							var r2 = android.os.Parcel.obtain();
+							d2.writeInt(id);
+							d2.writeString(curComp);
+							svc.transact(VdService.T_LAUNCH, d2, r2, 0);
+							String out = r2.readString();
+							d2.recycle();
+							r2.recycle();
+							MAPS_H.post(() -> {
+								if ((out != null) && out.contains("Error")) msg.setText("Uygulama açılamadı:\n" + out);
+								else msg.setVisibility(View.GONE);
+							});
+						} catch (Throwable ex) {
+							MAPS_H.post(() -> msg.setText("Arka ekran hatası: " + ex));
+						} finally {
+							data.recycle();
+							rep.recycle();
+						}
+					}, "SeyirVd").start());
+				}
+
+				@Override
+				public void surfaceDestroyed(@NonNull android.view.SurfaceHolder h) {
+					releaseDisplay();
+				}
+			});
+			sv.setOnTouchListener((v, e) -> {
+				if ((svc == null) || (displayId < 0)) return true;
+				int act = e.getActionMasked();
+				if ((act != MotionEvent.ACTION_DOWN) && (act != MotionEvent.ACTION_MOVE) && (act != MotionEvent.ACTION_UP)
+						&& (act != MotionEvent.ACTION_CANCEL)) return true;
+				if (act == MotionEvent.ACTION_DOWN) downTime = android.os.SystemClock.uptimeMillis();
+				var data = android.os.Parcel.obtain();
+				try {
+					data.writeInt(displayId);
+					data.writeInt(act);
+					data.writeFloat(e.getX());
+					data.writeFloat(e.getY());
+					data.writeLong(downTime);
+					svc.transact(VdService.T_TOUCH, data, null, android.os.IBinder.FLAG_ONEWAY);
+				} catch (Throwable ignore) {
+				} finally {
+					data.recycle();
+				}
+				return true;
+			});
+		}
+
+		private static void key(int code) {
+			if ((svc == null) || (displayId < 0)) return;
+			var data = android.os.Parcel.obtain();
+			try {
+				data.writeInt(displayId);
+				data.writeInt(code);
+				svc.transact(VdService.T_KEY, data, null, android.os.IBinder.FLAG_ONEWAY);
+			} catch (Throwable ignore) {
+			} finally {
+				data.recycle();
+			}
+		}
+
+		private static void releaseDisplay() {
+			if ((svc == null) || (displayId < 0)) return;
+			displayId = -1;
+			var data = android.os.Parcel.obtain();
+			try {
+				svc.transact(VdService.T_RELEASE, data, null, android.os.IBinder.FLAG_ONEWAY);
+			} catch (Throwable ignore) {
+			} finally {
+				data.recycle();
+			}
+		}
+
+		static boolean hide(MainActivityDelegate a) {
+			if ((root == null) || !(root.getParent() instanceof ViewGroup g)) return false;
+			g.removeView(root);
+			root = null;
+			releaseDisplay();
+			return true;
+		}
+
+		static void close(MainActivityDelegate a) {
+			hide(a);
 		}
 	}
 
@@ -10157,6 +10562,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 							if (!pin.remove(ap.pkg)) pin.add(ap.pkg);
 							savePinned(ctx, pin);
 							ad.notifyDataSetChanged();
+						} else if (a.isCarActivity() && !me.aap.fermata.FermataApplication.get().isMirroringMode()
+								&& VdScreen.available()) {
+							// Shizuku: uygulama görünmez arka ekranda çalışır, araç ekranında gösterilir
+							VdScreen.open(a, ap.pkg, ap.cls, ap.label);
 						} else if (a.isCarActivity() && !me.aap.fermata.FermataApplication.get().isMirroringMode()) {
 							// Android Auto, telefon uygulamalarını Seyir'in araç ekranında açmaya izin vermez.
 							Toast.makeText(ctx, "Araç ekranında açmak için Android Auto menüsünden "
