@@ -5297,6 +5297,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			// birkaç saniye görünür ve tam ekrandan çıkarır (küçültme düğmesiyle uğraşmadan).
 			final boolean[] webFs = {false};
 			final long[] fsShowUntil = {0};
+			final Runnable[] this_fsHide = {null};
 			final int[] liftH = {0};
 			View webBack = circle(ctx, d, IC_BACK, 50, GOLD, 0x8C0B0B0C, 0x66D9B25E, 1, v -> {
 				if (webFs[0]) {
@@ -5322,17 +5323,89 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					Gravity.BOTTOM | Gravity.START);
 			wbhlp.setMargins((int) (12 * d), 0, 0, webBackBottom + (int) (60 * d));
 			fl.addView(webBackHome, wbhlp);
+			// YouTube tam ekran: TV'deki gibi büyük düğmeler (10 sn geri · Oynat/Durdur · 10 sn ileri).
+			// Ekrana dokununca 4 sn görünür.
+			FrameLayout ytBig = new FrameLayout(ctx);
+			ytBig.setBackgroundColor(0x59000000);
+			ytBig.setElevation(19 * d);
+			ytBig.setVisibility(View.GONE);
+			LinearLayout ybRow = new LinearLayout(ctx);
+			ybRow.setOrientation(LinearLayout.HORIZONTAL);
+			ybRow.setGravity(Gravity.CENTER);
+			LineIcon ybIc = new LineIcon(IC_PAUSE, 0xFF111214, (int) (3f * d));
+			Runnable ybKeep = () -> {
+				fsShowUntil[0] = System.currentTimeMillis() + 4000;
+			};
+			java.util.function.Consumer<String> ytJs = js -> {
+				View w = findYoutubeWeb(a);
+				if (w instanceof android.webkit.WebView wv) wv.evaluateJavascript(js, r -> {
+					if ("true".equals(r)) ybIc.setType(IC_PLAY2);
+					else if ("false".equals(r)) ybIc.setType(IC_PAUSE);
+				});
+			};
+			View ybBack = circle(ctx, d, IC_PREV, 72, 0xFFFFFFFF, 0xCC0B0B0C, 0x33FFFFFF, 1, v -> {
+				ybKeep.run();
+				ytJs.accept("(function(){var v=document.querySelector('video');if(v)v.currentTime=Math.max(0,v.currentTime-10);return v?v.paused:null})()");
+			});
+			ImageView ybPlay = new ImageView(ctx);
+			ybPlay.setImageDrawable(ybIc);
+			int ybp = (int) (30 * d);
+			ybPlay.setPadding(ybp, ybp, ybp, ybp);
+			GradientDrawable ybbg = new GradientDrawable();
+			ybbg.setShape(GradientDrawable.OVAL);
+			ybbg.setColor(AMBER);
+			ybPlay.setBackground(ybbg);
+			ybPlay.setElevation(6 * d);
+			ybPlay.setContentDescription("Oynat / Durdur");
+			ybPlay.setOnClickListener(v -> {
+				ybKeep.run();
+				ytJs.accept("(function(){var v=document.querySelector('video');if(!v)return null;"
+						+ "if(v.paused){v.play();return false;}window.__seyirAllowPause=Date.now()+2000;v.pause();return true})()");
+			});
+			View ybFwd = circle(ctx, d, IC_NEXT, 72, 0xFFFFFFFF, 0xCC0B0B0C, 0x33FFFFFF, 1, v -> {
+				ybKeep.run();
+				ytJs.accept("(function(){var v=document.querySelector('video');if(v)v.currentTime=Math.min(v.duration||1e9,v.currentTime+10);return v?v.paused:null})()");
+			});
+			ybBack.setContentDescription("10 saniye geri");
+			ybFwd.setContentDescription("10 saniye ileri");
+			ybRow.addView(ybBack, new LinearLayout.LayoutParams((int) (72 * d), (int) (72 * d)));
+			var yblp = new LinearLayout.LayoutParams((int) (110 * d), (int) (110 * d));
+			yblp.setMargins((int) (32 * d), 0, (int) (32 * d), 0);
+			ybRow.addView(ybPlay, yblp);
+			ybRow.addView(ybFwd, new LinearLayout.LayoutParams((int) (72 * d), (int) (72 * d)));
+			ytBig.addView(ybRow, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+					ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+			fl.addView(ytBig, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.MATCH_PARENT));
+			// Karartmaya (düğmeler dışına) dokununca gizle
+			ytBig.setOnClickListener(v -> {
+				fsShowUntil[0] = 0;
+				setVis(ytBig, false);
+				setVis(webBack, false);
+			});
+
 			// Ekrana her dokunuşu yakalayan görünmez katman (dokunuşu yutmaz, alttakine geçer)
 			Runnable fsHide = () -> {
-				if (webFs[0] && System.currentTimeMillis() >= fsShowUntil[0]) setVis(webBack, false);
+				if (webFs[0] && System.currentTimeMillis() >= fsShowUntil[0]) {
+					setVis(webBack, false);
+					setVis(ytBig, false);
+				} else if (webFs[0]) {
+					webBack.postDelayed(this_fsHide[0], fsShowUntil[0] - System.currentTimeMillis() + 100);
+				}
 			};
+			this_fsHide[0] = fsHide;
 			View touchCatcher = new View(ctx);
 			touchCatcher.setElevation(100 * d);
 			touchCatcher.setOnTouchListener((v, e) -> {
 				if (e.getActionMasked() == MotionEvent.ACTION_DOWN) lastTouch = SystemClock.uptimeMillis();
 				if (webFs[0] && e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+					boolean wasShown = System.currentTimeMillis() < fsShowUntil[0];
 					fsShowUntil[0] = System.currentTimeMillis() + 4000;
 					setVis(webBack, true);
+					if (isYoutube(a.getActiveFragment()) && !wasShown) {
+						setVis(ytBig, true);
+						ytJs.accept("(function(){var v=document.querySelector('video');return v?v.paused:null})()");
+					}
 					webBack.removeCallbacks(fsHide);
 					webBack.postDelayed(fsHide, 4100);
 				}
@@ -5932,6 +6005,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				setVis(webHome, isWeb(f) && !show && !vbShow);
 				// Geri düğmesi: normal web ekranında hep, tam ekranda dokununca 4 sn
 				webFs[0] = isWeb(f) && !show && !vbShow;
+				if (!(webFs[0] && isYoutube(f))) setVis(ytBig, false);
 				setVis(webBack, ((show && isWeb(f)) && !browser && !ytm && !ytp)
 						|| (webFs[0] && System.currentTimeMillis() < fsShowUntil[0]));
 				// Yatay ekranda web sayfası soldan 64 dp kayar: düğmeler bu boş şeritte durur,
