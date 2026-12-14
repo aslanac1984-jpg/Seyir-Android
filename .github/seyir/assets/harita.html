@@ -277,7 +277,7 @@ window.seyirLoc = function (lat, lon, acc, spd, brg, hasBrg, gps) {
   const now = Date.now();
   if (gps) lastGps = now; else if (now - lastGps < 6000) return; // GPS varken ağ konumunu yok say
   pos = [lat, lon]; speed = spd || 0;
-  if (hasBrg && speed > 1.5) bearing = brg;
+  if (hasBrg && speed > 2.8) bearing = brg; // ~10 km/sa altında GPS yönü titrer, son yönü koru
   shown = pos;
   // Navigasyonda işaret yola otursun (Google gibi)
   if (nav && route) { const sn = snap(pos); if (sn.d < 35) shown = sn.p; }
@@ -399,6 +399,23 @@ async function search(text, auto) {
     if (!items.length) toast('Sonuç bulunamadı');
   } catch (e) { if (!auto) toast('Arama yapılamadı: internet?'); }
 }
+// Overpass: ana sunucu yoğunsa yedek sunuculara geç (her biri en fazla 12 sn)
+const OVP = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter',
+             'https://overpass.kumi.systems/api/interpreter'];
+let ovpFirst = 0;
+async function overpass(qy) {
+  for (let k = 0; k < OVP.length; k++) {
+    const i = (ovpFirst + k) % OVP.length;
+    const ac = new AbortController(); const t = setTimeout(() => ac.abort(), 12000);
+    try {
+      const r = await fetch(OVP[i] + '?data=' + encodeURIComponent(qy), { signal:ac.signal });
+      clearTimeout(t);
+      if (!r.ok) throw new Error('http ' + r.status);
+      const j = await r.json(); ovpFirst = i; return j;
+    } catch (e) { clearTimeout(t); }
+  }
+  throw new Error('overpass');
+}
 // Yakındakiler (OpenStreetMap / Overpass)
 const CATS = [['Benzinlik', '[amenity=fuel]'], ['Şarj', '[amenity=charging_station]'], ['Otopark', '[amenity=parking]'],
   ['Market', '[shop~"supermarket|convenience"]'], ['Eczane', '[amenity=pharmacy]'], ['Restoran', '[amenity=restaurant]'],
@@ -407,8 +424,7 @@ async function nearby(name, tag) {
   const c = here(); toast(name + ' aranıyor…', 8000);
   const qy = '[out:json][timeout:20];nwr' + tag + '(around:6000,' + c[0] + ',' + c[1] + ');out center 40;';
   try {
-    const r = await fetch('https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(qy));
-    const j = await r.json(); $('toast').style.display = 'none';
+    const j = await overpass(qy); $('toast').style.display = 'none';
     const items = (j.elements || []).map(e => {
       const lat = e.lat != null ? e.lat : e.center && e.center.lat, lon = e.lon != null ? e.lon : e.center && e.center.lon;
       const t = e.tags || {};
@@ -486,7 +502,8 @@ let via = null, vMark = null;
 async function getRoutes(from, to, alts) {
   const mid = via ? ';' + via.lon + ',' + via.lat : '';
   const url = 'https://router.project-osrm.org/route/v1/driving/' + from[1] + ',' + from[0] + mid + ';' + to.lon + ',' + to.lat
-    + '?overview=full&geometries=geojson&steps=true' + (alts && !via ? '&alternatives=3' : '');
+    + '?overview=full&geometries=geojson&steps=true' + (alts && !via ? '&alternatives=3' : '')
+    + (bearing != null && speed > 2.8 ? '&bearings=' + Math.round(bearing) + ',60' + (via ? ';' : '') + ';' : '');
   const r = await fetch(url); const j = await r.json();
   if (!j.routes || !j.routes.length) throw new Error('rota yok');
   return j.routes;
@@ -635,9 +652,10 @@ function startNav() {
         (s && pos ? fmtSpoken(dist(pos, ll(s))) + ' sonra ' + instr(s).toLowerCase() : ''));
   navTick();
 }
+let minD = 1e9, awayCount = 0, curSeen = -1;
 async function reroute() {
-  if (Date.now() - lastReroute < 15000 || !dest || !pos) return;
-  lastReroute = Date.now(); offCount = 0;
+  if (Date.now() - lastReroute < 10000 || !dest || !pos) return;
+  lastReroute = Date.now(); offCount = 0; awayCount = 0; minD = 1e9; curSeen = -1;
   speak('Rota yeniden hesaplanıyor');
   try { routes = await getRoutes(pos, dest, false); setRoute(routes[0]); cur = 1; said = {}; navTick(); } catch (e) {}
 }
@@ -648,6 +666,10 @@ function navTick() {
   let d = dist(pos, ll(s));
   while (s && d < 25 && s.maneuver.type !== 'arrive') { cur++; said = {}; s = steps[cur]; if (s) d = dist(pos, ll(s)); }
   if (!s) return;
+  // Ters yöne gidiliyor mu: yol üstünde kalsan da sıradaki dönüşten uzaklaşıyorsan yeniden hesapla
+  if (curSeen !== cur) { curSeen = cur; minD = d; awayCount = 0; }
+  if (d < minD) { minD = d; awayCount = 0; }
+  else if (speed > 2 && d > minD + 40) { if (++awayCount >= 3) { reroute(); return; } }
   if (s.maneuver.type === 'arrive' && d < 30) {
     if (cur < steps.length - 1) { // ara durak
       speak('Durağa ulaştınız' + (via ? ', ' + via.name : '')); toast('Durağa ulaştınız', 3000);
@@ -766,7 +788,7 @@ async function roadInfo() {
     limAt = pos; limTime = now;
     const p = shown || pos;
     const qy = '[out:json][timeout:10];way(around:25,' + p[0] + ',' + p[1] + ')[highway][maxspeed];out tags 6;';
-    fetch('https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(qy)).then(r => r.json()).then(j => {
+    overpass(qy).then(j => {
       const ws = (j.elements || []).map(e => ({ l:parseLimit(e.tags.maxspeed), r:RANK[e.tags.highway] || 0, n:e.tags.name || '' }))
         .filter(w => w.l);
       // Navigasyondaysa şu anki sokak adıyla eşleşen yolu seç, yoksa en büyük yolu
@@ -779,7 +801,7 @@ async function roadInfo() {
   if (!camsAt || dist(camsAt, pos) > 2000 || now - camsTime > 300000) {
     camsAt = pos; camsTime = now;
     const qy = '[out:json][timeout:15];node[highway=speed_camera](around:5000,' + pos[0] + ',' + pos[1] + ');out 60;';
-    fetch('https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(qy)).then(r => r.json()).then(j => {
+    overpass(qy).then(j => {
       cams = (j.elements || []).map(e => ({ id:e.id, p:[e.lat, e.lon], l:parseLimit(e.tags && e.tags.maxspeed) }));
     }).catch(() => {});
   }
