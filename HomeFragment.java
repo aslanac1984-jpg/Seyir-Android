@@ -6396,6 +6396,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 			fl.addView(ytBig, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 					ViewGroup.LayoutParams.MATCH_PARENT));
+			// Düğmeleri açan dokunuş, parmak kalkınca onları hemen kapatmasın
+			final long[] ybOpenDown = {-1};
+			ytBig.setOnTouchListener((v, e) -> e.getDownTime() == ybOpenDown[0]);
 			// Karartmaya (düğmeler dışına) dokununca gizle
 			ytBig.setOnClickListener(v -> {
 				fsShowUntil[0] = 0;
@@ -6427,6 +6430,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					setVis(webBack, true);
 					if (isYoutube(a.getActiveFragment()) && !wasShown) {
 						fsShowUntil[0] = System.currentTimeMillis() + 7000;
+						ybOpenDown[0] = e.getDownTime();
 						setVis(ytBig, true);
 						ytJs.accept("(function(){var v=document.querySelector('video');return v?v.paused:null})()");
 					}
