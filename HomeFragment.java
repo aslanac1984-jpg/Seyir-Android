@@ -1418,7 +1418,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		if (has(s, "youtube muzik", "youtube muzikte", "youtube muzikten", "yt muzik")) {
 			String q = strip(s, "youtube", "muzik", "muzikte", "muzikten", "yt");
 			q = strip(q, VERBS);
-			if (q.isEmpty()) openWebStatic(a, "https://music.youtube.com");
+			if (MusicApp.enabled(a)) {
+				if (q.isEmpty()) {
+					MusicApp.show(a);
+					MusicApp.play();
+				} else MusicApp.search(a, q);
+			} else if (q.isEmpty()) openWebStatic(a, "https://music.youtube.com");
 			else openWebStatic(a, "https://music.youtube.com/search?q=" + android.net.Uri.encode(q));
 			say(a, q.isEmpty() ? "YouTube Müzik" : "YouTube Müzik: " + q);
 			return true;
@@ -3686,7 +3691,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			case 6 -> openAssistant(a);
 			case 8 -> openPhoneApps(a);
 			case 9 -> a.showFragment(R.id.folders_fragment);
-			case 10 -> openWeb("https://music.youtube.com", a);
+			case 10 -> {
+				if (MusicApp.enabled(a)) MusicApp.show(a);
+				else openWeb("https://music.youtube.com", a);
+			}
 			case 11 -> {
 				if (SeyirMap.enabled(a)) SeyirMap.show(a, null);
 				else if (!seyirCarMaps(a)) openWeb("https://www.google.com/maps", a);
@@ -3953,6 +3961,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		if (HomeEditor.hide(a)) return true;
 		if (Perms.hide(a)) return true;
 		if (SeyirMap.back(a)) return true;
+		if (MusicApp.hide(a)) return true;
 		if (AppsPanel.back(a)) return true;
 		ActivityFragment f = a.getActiveFragment();
 		if (f == null) return false;
@@ -5161,6 +5170,468 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			} catch (Throwable ex) {
 				Guard.log("acilis", ex);
 			}
+		}
+	}
+
+	// =====================================================================================
+	// YouTube Müzik uygulamayla: telefondaki YouTube Müzik uygulaması (resmi ya da benzeri) arkada
+	// çalar; Seyir kendi müzik ekranında gösterir ve kumanda eder (Android'in müzik kontrolü,
+	// Android Auto'nun kullandığı bağlantı). Uygulama yoksa eski web sayfası açılır.
+	// =====================================================================================
+	static final class MusicApp {
+		private static final String TAG = "seyir_music";
+		private static android.media.browse.MediaBrowser browser;
+		private static android.media.session.MediaController ctrl;
+		private static FrameLayout root;
+		private static MainActivityDelegate act;
+		private static ImageView cover;
+		private static TextView tTitle, tArtist, tApp, tPos, tDur;
+		private static android.widget.SeekBar seek;
+		private static LineIcon playIc;
+		private static boolean dragging;
+
+		static boolean enabled(MainActivityDelegate a) {
+			try {
+				return a.getPrefs().getBooleanPref(Drive.YTM_APP) && (pkg(a.getContext()) != null);
+			} catch (Throwable ex) {
+				return false;
+			}
+		}
+
+		/** Telefondaki YouTube Müzik uygulaması (paket adında youtube.music geçen, müzik servisi olan). */
+		static String pkg(Context ctx) {
+			try {
+				var pm = ctx.getPackageManager();
+				String found = null;
+				for (var ri : pm.queryIntentServices(new Intent("android.media.browse.MediaBrowserService"), 0)) {
+					String p = ri.serviceInfo.packageName;
+					if (!p.contains("youtube.music")) continue;
+					if (!appEnabled(ctx, p)) continue;
+					// Resmi olmayan (reklamsız vb.) sürüm kuruluysa onu tercih et: kullanıcı onu kullanıyor
+					if ((found == null) || found.startsWith("com.google.")) found = p;
+				}
+				return found;
+			} catch (Throwable ex) {
+				return null;
+			}
+		}
+
+		private static android.content.ComponentName service(Context ctx, String p) {
+			for (var ri : ctx.getPackageManager().queryIntentServices(
+					new Intent("android.media.browse.MediaBrowserService").setPackage(p), 0))
+				return new android.content.ComponentName(p, ri.serviceInfo.name);
+			return null;
+		}
+
+		/** Önce çalışan oturum; yoksa uygulamanın müzik servisine bağlan. */
+		private static void connect(Context ctx, Runnable then) {
+			String p = pkg(ctx);
+			if (p == null) return;
+			if ((ctrl != null) && p.equals(ctrl.getPackageName())) {
+				if (then != null) then.run();
+				return;
+			}
+			try {
+				var m = (android.media.session.MediaSessionManager) ctx.getSystemService(Context.MEDIA_SESSION_SERVICE);
+				for (var c : m.getActiveSessions(new android.content.ComponentName(ctx,
+						me.aap.fermata.media.service.MediaSessionListener.class))) {
+					if (p.equals(c.getPackageName())) {
+						setCtrl(c);
+						if (then != null) then.run();
+						return;
+					}
+				}
+			} catch (Throwable ignore) {
+			}
+			var comp = service(ctx, p);
+			if (comp == null) {
+				mediaKey(ctx, p);
+				return;
+			}
+			try {
+				if (browser != null) browser.disconnect();
+			} catch (Throwable ignore) {
+			}
+			Context app = ctx.getApplicationContext();
+			browser = new android.media.browse.MediaBrowser(app, comp,
+					new android.media.browse.MediaBrowser.ConnectionCallback() {
+						@Override
+						public void onConnected() {
+							try {
+								setCtrl(new android.media.session.MediaController(app, browser.getSessionToken()));
+								if (then != null) then.run();
+							} catch (Throwable ex) {
+								mediaKey(app, p);
+							}
+						}
+
+						@Override
+						public void onConnectionFailed() {
+							// Uygulama yabancı bağlantıyı kabul etmiyor: medya tuşuyla başlat, oturum açılınca yakala
+							mediaKey(app, p);
+							MAPS_H.postDelayed(() -> connectSession(app, p, then), 2500);
+						}
+					}, null);
+			browser.connect();
+		}
+
+		private static void connectSession(Context ctx, String p, Runnable then) {
+			try {
+				var m = (android.media.session.MediaSessionManager) ctx.getSystemService(Context.MEDIA_SESSION_SERVICE);
+				for (var c : m.getActiveSessions(new android.content.ComponentName(ctx,
+						me.aap.fermata.media.service.MediaSessionListener.class))) {
+					if (p.equals(c.getPackageName())) {
+						setCtrl(c);
+						if (then != null) then.run();
+						return;
+					}
+				}
+			} catch (Throwable ignore) {
+			}
+		}
+
+		/** Uygulamaya "oynat" medya tuşu gönder (ekran açmadan son çalınanı başlatır). */
+		private static void mediaKey(Context ctx, String p) {
+			try {
+				for (int act : new int[]{android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP}) {
+					Intent i = new Intent(Intent.ACTION_MEDIA_BUTTON).setPackage(p);
+					i.putExtra(Intent.EXTRA_KEY_EVENT, new android.view.KeyEvent(act, android.view.KeyEvent.KEYCODE_MEDIA_PLAY));
+					ctx.sendBroadcast(i);
+				}
+			} catch (Throwable ignore) {
+			}
+		}
+
+		private static final android.media.session.MediaController.Callback CB =
+				new android.media.session.MediaController.Callback() {
+					@Override
+					public void onPlaybackStateChanged(android.media.session.PlaybackState state) {
+						MAPS_H.post(MusicApp::paint);
+					}
+
+					@Override
+					public void onMetadataChanged(android.media.MediaMetadata metadata) {
+						MAPS_H.post(MusicApp::paint);
+					}
+
+					@Override
+					public void onSessionDestroyed() {
+						MAPS_H.post(() -> setCtrl(null));
+					}
+				};
+
+		private static void setCtrl(android.media.session.MediaController c) {
+			if (ctrl != null) try {
+				ctrl.unregisterCallback(CB);
+			} catch (Throwable ignore) {
+			}
+			ctrl = c;
+			if (c != null) c.registerCallback(CB, MAPS_H);
+			MAPS_H.post(MusicApp::paint);
+		}
+
+		// ---- Komutlar (ses ve düğmeler) ----
+		static void play() {
+			if (act == null) return;
+			connect(act.getContext(), () -> {
+				if (!Ext.isPlaying(ctrl)) ctrl.getTransportControls().play();
+			});
+		}
+
+		static void search(MainActivityDelegate a, String q) {
+			act = a;
+			show(a);
+			connect(a.getContext(), () -> {
+				try {
+					ctrl.getTransportControls().playFromSearch(q, new Bundle());
+				} catch (Throwable ex) {
+					Guard.log("muzik-ara", ex);
+				}
+			});
+		}
+
+		private static void voiceSearch(MainActivityDelegate a) {
+			try {
+				a.startSpeechRecognizer(null, false).onCompletion((q, err) -> MAPS_H.post(() -> {
+					if ((q == null) || q.isEmpty() || q.get(0).trim().isEmpty()) return;
+					search(a, q.get(0).trim());
+				}));
+			} catch (Throwable ex) {
+				Guard.log("muzik-ses", ex);
+			}
+		}
+
+		private static void openApp(MainActivityDelegate a) {
+			String p = pkg(a.getContext());
+			if (p == null) return;
+			try {
+				if ((ctrl != null) && (ctrl.getSessionActivity() != null) && !a.isCarActivity()) {
+					ctrl.getSessionActivity().send();
+					return;
+				}
+				Intent i = a.getContext().getPackageManager().getLaunchIntentForPackage(p);
+				if (i == null) return;
+				i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+				if (a.isCarActivity()) seyirStartActivity(a.getContext(), i);
+				else a.getContext().startActivity(i);
+			} catch (Throwable ex) {
+				Guard.log("muzik-ac", ex);
+			}
+		}
+
+		// ---- Ekran ----
+		static boolean visible() {
+			return (root != null) && (root.getParent() != null);
+		}
+
+		static boolean hide(MainActivityDelegate a) {
+			if (!visible()) return false;
+			((ViewGroup) root.getParent()).removeView(root);
+			MAPS_H.removeCallbacks(TICK);
+			return true;
+		}
+
+		private static final Runnable TICK = new Runnable() {
+			@Override
+			public void run() {
+				paintPos();
+				if (visible()) MAPS_H.postDelayed(this, 1000);
+			}
+		};
+
+		static void show(MainActivityDelegate a) {
+			act = a;
+			ViewGroup c = a.findViewById(android.R.id.content);
+			if (!(c instanceof FrameLayout fl)) return;
+			Context ctx = a.getContext();
+			float d = ctx.getResources().getDisplayMetrics().density;
+			boolean phone = phoneRail(a);
+			if ((root == null) || (root.getContext() != ctx)) build(a, ctx, d, phone);
+			if (root.getParent() instanceof ViewGroup g && g != fl) g.removeView(root);
+			if (root.getParent() == null) fl.addView(root, new FrameLayout.LayoutParams(
+					ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+			root.bringToFront();
+			connect(ctx, null);
+			paint();
+			MAPS_H.removeCallbacks(TICK);
+			MAPS_H.post(TICK);
+		}
+
+		private static void build(MainActivityDelegate a, Context ctx, float d, boolean phone) {
+			root = new FrameLayout(ctx);
+			root.setTag(TAG);
+			root.setClickable(true);
+			root.setBackgroundColor(0xFF0F1013);
+			root.setElevation(55 * d);
+			root.setKeepScreenOn(false);
+
+			// Sol / alt şerit: Geri, Ana sayfa, Ara (ses), Uygulamayı aç
+			LinearLayout rail = new LinearLayout(ctx);
+			rail.setOrientation(phone ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+			rail.setGravity(Gravity.CENTER);
+			rail.setPadding((int) (10 * d), (int) (10 * d), (int) (10 * d), (int) (10 * d));
+			View bBack = Dock.circle(ctx, d, IC_BACK, 52, GOLD, 0xFF1F2025, 0xFF34353B, 1, v -> hide(a));
+			View bHome = Dock.circle(ctx, d, IC_HOME, 52, 0xFFFFFFFF, 0xFF1F2025, 0xFF34353B, 1, v -> {
+				hide(a);
+				Dock.home(a);
+			});
+			View bMic = Dock.circle(ctx, d, IC_MIC, 52, 0xFFFFFFFF, 0xFFC9302C, 0xFFC9302C, 1, v -> voiceSearch(a));
+			View bApp = Dock.circle(ctx, d, IC_YTMUSIC, 52, 0xFFFFFFFF, 0xFF1F2025, 0xFF34353B, 1, v -> openApp(a));
+			bBack.setContentDescription("Geri");
+			bHome.setContentDescription("Ana sayfa");
+			bMic.setContentDescription("Sesle ara");
+			bApp.setContentDescription("YouTube Müzik uygulamasını aç");
+			for (View b : new View[]{bBack, bHome, bMic, bApp}) {
+				var lp = new LinearLayout.LayoutParams((int) (52 * d), (int) (52 * d));
+				if (phone) lp.setMargins((int) (8 * d), 0, (int) (8 * d), 0);
+				else lp.setMargins(0, (int) (8 * d), 0, (int) (8 * d));
+				rail.addView(b, lp);
+			}
+			root.addView(rail, phone
+					? new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (72 * d), Gravity.BOTTOM)
+					: new FrameLayout.LayoutParams((int) (72 * d), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
+
+			// İçerik: kapak + bilgiler + kontroller
+			LinearLayout body = new LinearLayout(ctx);
+			body.setOrientation(phone ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+			body.setGravity(Gravity.CENTER);
+			body.setPadding((int) (20 * d), (int) (16 * d), (int) (20 * d), (int) (16 * d));
+			cover = new ImageView(ctx);
+			cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+			var cbg = new GradientDrawable();
+			cbg.setCornerRadius(18 * d);
+			cbg.setColor(0xFF1F2025);
+			cover.setBackground(cbg);
+			cover.setClipToOutline(true);
+			int cs = (int) ((phone ? 260 : 220) * d);
+			var clp = new LinearLayout.LayoutParams(cs, cs);
+			if (phone) clp.bottomMargin = (int) (20 * d);
+			else clp.rightMargin = (int) (28 * d);
+			body.addView(cover, clp);
+
+			LinearLayout info = new LinearLayout(ctx);
+			info.setOrientation(LinearLayout.VERTICAL);
+			info.setGravity(phone ? Gravity.CENTER_HORIZONTAL : Gravity.START);
+			tApp = new TextView(ctx);
+			tApp.setTextSize(13);
+			tApp.setTextColor(0xFFE8413C);
+			tApp.setTypeface(Typeface.DEFAULT_BOLD);
+			tTitle = new TextView(ctx);
+			tTitle.setTextSize(24);
+			tTitle.setTextColor(Color.WHITE);
+			tTitle.setTypeface(Typeface.DEFAULT_BOLD);
+			tTitle.setMaxLines(2);
+			tTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+			tArtist = new TextView(ctx);
+			tArtist.setTextSize(17);
+			tArtist.setTextColor(0xFFB8BAC2);
+			tArtist.setSingleLine(true);
+			tArtist.setEllipsize(android.text.TextUtils.TruncateAt.END);
+			info.addView(tApp);
+			info.addView(tTitle);
+			info.addView(tArtist);
+
+			seek = new android.widget.SeekBar(ctx);
+			seek.setMax(1000);
+			seek.setPadding((int) (4 * d), (int) (18 * d), (int) (4 * d), (int) (6 * d));
+			seek.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+				@Override
+				public void onProgressChanged(android.widget.SeekBar sb, int v, boolean user) {
+				}
+
+				@Override
+				public void onStartTrackingTouch(android.widget.SeekBar sb) {
+					dragging = true;
+				}
+
+				@Override
+				public void onStopTrackingTouch(android.widget.SeekBar sb) {
+					dragging = false;
+					long dur = duration();
+					if ((ctrl != null) && (dur > 0)) ctrl.getTransportControls().seekTo(dur * sb.getProgress() / 1000);
+				}
+			});
+			info.addView(seek, new LinearLayout.LayoutParams((int) ((phone ? 300 : 380) * d), ViewGroup.LayoutParams.WRAP_CONTENT));
+			LinearLayout times = new LinearLayout(ctx);
+			tPos = new TextView(ctx);
+			tDur = new TextView(ctx);
+			for (TextView t : new TextView[]{tPos, tDur}) {
+				t.setTextSize(13);
+				t.setTextColor(0xFF9A9BA3);
+			}
+			times.addView(tPos, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+			tDur.setGravity(Gravity.END);
+			times.addView(tDur, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+			info.addView(times, new LinearLayout.LayoutParams((int) ((phone ? 300 : 380) * d), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+			LinearLayout ctl = new LinearLayout(ctx);
+			ctl.setGravity(Gravity.CENTER);
+			ctl.setPadding(0, (int) (14 * d), 0, 0);
+			View bPrev = Dock.circle(ctx, d, IC_PREV, 68, 0xFFFFFFFF, 0xFF1F2025, 0xFF34353B, 1, v -> {
+				if (ctrl != null) Ext.cmd(ctrl, -1);
+				else play();
+			});
+			playIc = new LineIcon(IC_PLAY2, 0xFF111214, (int) (3f * d));
+			ImageView bPlay = new ImageView(ctx);
+			bPlay.setImageDrawable(playIc);
+			int pp = (int) (28 * d);
+			bPlay.setPadding(pp, pp, pp, pp);
+			var pbg = new GradientDrawable();
+			pbg.setShape(GradientDrawable.OVAL);
+			pbg.setColor(AMBER);
+			bPlay.setBackground(pbg);
+			bPlay.setContentDescription("Oynat / Durdur");
+			bPlay.setOnClickListener(v -> {
+				if (ctrl != null) Ext.cmd(ctrl, 0);
+				else play();
+			});
+			View bNext = Dock.circle(ctx, d, IC_NEXT, 68, 0xFFFFFFFF, 0xFF1F2025, 0xFF34353B, 1, v -> {
+				if (ctrl != null) Ext.cmd(ctrl, 1);
+				else play();
+			});
+			bPrev.setContentDescription("Önceki şarkı");
+			bNext.setContentDescription("Sonraki şarkı");
+			ctl.addView(bPrev, new LinearLayout.LayoutParams((int) (68 * d), (int) (68 * d)));
+			var plp = new LinearLayout.LayoutParams((int) (100 * d), (int) (100 * d));
+			plp.setMargins((int) (26 * d), 0, (int) (26 * d), 0);
+			ctl.addView(bPlay, plp);
+			ctl.addView(bNext, new LinearLayout.LayoutParams((int) (68 * d), (int) (68 * d)));
+			info.addView(ctl);
+			body.addView(info);
+
+			var blp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+			if (phone) blp.bottomMargin = (int) (72 * d);
+			else blp.leftMargin = (int) (72 * d);
+			android.widget.ScrollView sv = new android.widget.ScrollView(ctx);
+			sv.setFillViewport(true);
+			sv.addView(body, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+			root.addView(sv, blp);
+		}
+
+		private static long duration() {
+			try {
+				var md = (ctrl == null) ? null : ctrl.getMetadata();
+				return (md == null) ? 0 : md.getLong(android.media.MediaMetadata.METADATA_KEY_DURATION);
+			} catch (Throwable ex) {
+				return 0;
+			}
+		}
+
+		private static String fmt(long ms) {
+			long t = Math.max(0, ms / 1000);
+			return (t / 60) + ":" + String.format(java.util.Locale.ROOT, "%02d", t % 60);
+		}
+
+		private static void paintPos() {
+			if ((tPos == null) || (ctrl == null)) return;
+			var st = ctrl.getPlaybackState();
+			long dur = duration();
+			long pos = 0;
+			if (st != null) {
+				pos = st.getPosition();
+				if (st.getState() == android.media.session.PlaybackState.STATE_PLAYING)
+					pos += (long) ((SystemClock.elapsedRealtime() - st.getLastPositionUpdateTime()) * st.getPlaybackSpeed());
+			}
+			if (dur > 0) pos = Math.min(pos, dur);
+			tPos.setText(fmt(pos));
+			tDur.setText((dur > 0) ? fmt(dur) : "");
+			if (!dragging) seek.setProgress((dur > 0) ? (int) (pos * 1000 / dur) : 0);
+		}
+
+		private static void paint() {
+			if ((root == null) || (tTitle == null)) return;
+			Context ctx = root.getContext();
+			String p = pkg(ctx);
+			String appName = "YouTube Müzik";
+			try {
+				var pm = ctx.getPackageManager();
+				if (p != null) appName = String.valueOf(pm.getApplicationLabel(pm.getApplicationInfo(p, 0)));
+			} catch (Throwable ignore) {
+			}
+			tApp.setText(appName.toUpperCase(new java.util.Locale("tr")));
+			if (ctrl == null) {
+				tTitle.setText("Çalmak için oynat düğmesine bas");
+				tArtist.setText("ya da mikrofona dokunup şarkı / sanatçı söyle");
+				cover.setImageDrawable(new LineIcon(IC_YTMUSIC, 0xFF55575F, (int) (2 * root.getResources().getDisplayMetrics().density)));
+				playIc.setType(IC_PLAY2);
+				return;
+			}
+			var md = ctrl.getMetadata();
+			String title = null, artist = null;
+			android.graphics.Bitmap art = null;
+			if (md != null) {
+				title = md.getString(android.media.MediaMetadata.METADATA_KEY_TITLE);
+				artist = md.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST);
+				art = md.getBitmap(android.media.MediaMetadata.METADATA_KEY_ALBUM_ART);
+				if (art == null) art = md.getBitmap(android.media.MediaMetadata.METADATA_KEY_ART);
+				if (art == null) art = md.getBitmap(android.media.MediaMetadata.METADATA_KEY_DISPLAY_ICON);
+			}
+			tTitle.setText(((title == null) || title.isEmpty()) ? appName : title);
+			tArtist.setText((artist == null) ? "" : artist);
+			if (art != null) cover.setImageBitmap(art);
+			else cover.setImageDrawable(new LineIcon(IC_YTMUSIC, 0xFF55575F, (int) (2 * root.getResources().getDisplayMetrics().density)));
+			playIc.setType(Ext.isPlaying(ctrl) ? IC_PAUSE : IC_PLAY2);
+			paintPos();
 		}
 	}
 
@@ -8656,6 +9127,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		});
 		conn.addBooleanPref(o -> {
 			o.store = store;
+			o.pref = Drive.YTM_APP;
+			o.ctitle = "YouTube Müzik uygulamayla";
+			o.csubtitle = "Telefondaki YouTube Müzik uygulaması arkada çalar, Seyir'in müzik ekranından kumanda edilir. "
+					+ "Uygulama yoksa ya da kapalıysa web sayfası açılır";
+		});
+		conn.addBooleanPref(o -> {
+			o.store = store;
 			o.pref = Drive.YT_PLAIN;
 			o.ctitle = "YouTube normal açılsın";
 			o.csubtitle = "YouTube kendi sayfası ve oynatıcısıyla (tam ekran dahil) açılır. Kapalıysa Seyir'in "
@@ -9938,6 +10416,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	// çalışmayan radyoları bulma, internet tasarrufu, tuş kısayolları
 	// =====================================================================================
 	static final class Drive {
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> YTM_APP =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_YTM_APP", true);
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> YT_PLAIN =
 				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_YT_PLAIN", true);
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> MSG_READ =

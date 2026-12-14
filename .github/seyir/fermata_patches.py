@@ -626,3 +626,10 @@ patch("fermata/src/main/AndroidManifest.xml",
       'android:value="conversations|alerting|ongoing|silent" />',
       'android:value="ongoing" /><!-- seyirMsgFilter -->',
       "seyirMsgFilter")
+
+
+# 20) YouTube Müzik uygulamayla: müzik servislerini görebilmek için (paket görünürlüğü)
+patch("fermata/src/main/AndroidManifest.xml",
+      "    <queries>\n",
+      "    <queries>\n        <intent><action android:name=\"android.media.browse.MediaBrowserService\" /></intent><!-- seyirMusicQ -->\n",
+      "seyirMusicQ")
