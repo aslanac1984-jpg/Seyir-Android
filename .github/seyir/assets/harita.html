@@ -279,9 +279,9 @@ window.seyirLoc = function (lat, lon, acc, spd, brg, hasBrg, gps) {
   pos = [lat, lon]; speed = spd || 0;
   if (hasBrg && speed > 2.8) bearing = brg; // ~10 km/sa altında GPS yönü titrer, son yönü koru
   shown = pos;
-  // Navigasyonda işaret yola otursun (Google gibi)
-  if (nav && route) { const sn = snap(pos); if (sn.d < 35) shown = sn.p; }
-  me.setLngLat([shown[1], shown[0]]); if (!meAdded) { me.addTo(map); meAdded = true; }
+  // Navigasyonda işaret yola otursun (Google gibi) - yalnız bulunduğun kısma, ileriye atlamasın
+  if (nav && route) { const sn = snapNear(pos); if (sn.d < 20) shown = sn.p; }
+  moveMe(shown);
   me.setRotation(bearing || 0);
   $('meArrow').style.opacity = bearing == null ? 0 : 1;
   $('spdV').textContent = Math.round(speed * 3.6);
@@ -290,6 +290,21 @@ window.seyirLoc = function (lat, lon, acc, spd, brg, hasBrg, gps) {
   store('seyir_last', pos);
   if (nav) navTick();
 };
+// İşaret bir sonraki konuma yumuşak kaysın (sıçramasın, öne kaçmasın)
+let meFrom = null, meTo = null, meT0 = 0, meRaf = 0;
+function moveMe(p) {
+  if (!meAdded) { me.setLngLat([p[1], p[0]]).addTo(map); meAdded = true; meTo = p; return; }
+  const ll0 = me.getLngLat(); meFrom = [ll0.lat, ll0.lng]; meTo = p; meT0 = performance.now();
+  // Çok uzak sıçrama (ilk GPS, tünel çıkışı): kaydırmadan yerleştir
+  if (dist(meFrom, meTo) > 150) { me.setLngLat([p[1], p[0]]); return; }
+  cancelAnimationFrame(meRaf);
+  const step = now => {
+    const t = Math.min(1, (now - meT0) / 900);
+    me.setLngLat([meFrom[1] + (meTo[1] - meFrom[1]) * t, meFrom[0] + (meTo[0] - meFrom[0]) * t]);
+    if (t < 1) meRaf = requestAnimationFrame(step);
+  };
+  meRaf = requestAnimationFrame(step);
+}
 function camera() {
   if (!shown) return;
   const c = [shown[1], shown[0]];
@@ -509,6 +524,7 @@ async function getRoutes(from, to, alts) {
   return j.routes;
 }
 function setRoute(rt) {
+  snapIdx = 0;
   route = rt; route.pts = rt.geometry.coordinates.map(c => [c[1], c[0]]);
   steps = []; rt.legs.forEach(l => l.steps.forEach(s => steps.push(s)));
   paintRoutes();
@@ -622,6 +638,23 @@ function arrowSvg(s) {
 
 // ---------- Navigasyon ----------
 const ll = s => [s.maneuver.location[1], s.maneuver.location[0]];
+// Rotada nerede olduğun: yalnız son bilinen yerin yakınındaki kısımda ara (yol kendine yakın geçse de ileri atlamaz)
+let snapIdx = 0;
+function snapNear(p) {
+  const pts = route.pts; let best = { d:1e9, p, i:snapIdx };
+  const kx = Math.cos(toRad(p[0])) * R * Math.PI / 180, ky = R * Math.PI / 180;
+  const a0 = Math.max(1, snapIdx - 3), a1 = Math.min(pts.length, snapIdx + 30);
+  for (let i = a0; i < a1; i++) {
+    const ax = (pts[i-1][1] - p[1]) * kx, ay = (pts[i-1][0] - p[0]) * ky;
+    const bx = (pts[i][1] - p[1]) * kx, by = (pts[i][0] - p[0]) * ky;
+    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+    let t = l2 ? -(ax * dx + ay * dy) / l2 : 0; t = Math.max(0, Math.min(1, t));
+    const ex = ax + t * dx, ey = ay + t * dy, d = Math.sqrt(ex * ex + ey * ey);
+    if (d < best.d) best = { d, p:[p[0] + ey / ky, p[1] + ex / kx], i };
+  }
+  if (best.d < 30) snapIdx = best.i; else { const g = snap(p); if (g.d < 30) snapIdx = g.i; }
+  return best;
+}
 function snap(p) {
   const pts = route.pts; let best = { d:1e9, p };
   const kx = Math.cos(toRad(p[0])) * R * Math.PI / 180, ky = R * Math.PI / 180;
@@ -631,7 +664,7 @@ function snap(p) {
     const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
     let t = l2 ? -(ax * dx + ay * dy) / l2 : 0; t = Math.max(0, Math.min(1, t));
     const ex = ax + t * dx, ey = ay + t * dy, d = Math.sqrt(ex * ex + ey * ey);
-    if (d < best.d) best = { d, p:[p[0] + ey / ky, p[1] + ex / kx] };
+    if (d < best.d) best = { d, p:[p[0] + ey / ky, p[1] + ex / kx], i };
   }
   return best;
 }
