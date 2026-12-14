@@ -7891,17 +7891,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (imm != null) imm.hideSoftInputFromWindow(v.getWindowToken(), 0);
 		}
 
+		/**
+		 * Geri: YouTube'u kapatıp doğrudan Seyir ana sayfasına döner (videoyu da kapatır).
+		 * Eskiden sayfa geçmişinde geri gidiyordu; izlenen videolar arasında dönüp duruyor,
+		 * YouTube'dan çıkılamıyordu.
+		 */
 		private void back() {
-			android.webkit.WebView wv = web();
-			if (!hubMode && (wv != null) && wv.canGoBack()) {
-				wv.goBack();
-				return;
-			}
-			if (!hubMode) {
-				hubMode = true;
-				refresh();
-				return;
-			}
 			if (!seyirBack(a)) a.onBackPressed();
 		}
 
