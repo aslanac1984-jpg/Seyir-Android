@@ -5804,7 +5804,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				wbar.update(browser);
 				boolean ytm = show && Dock.isYtMusic(a, f);
 				ytmD.update(ytm);
-				boolean ytp = show && isYoutube(f);
+				// Normal YouTube (ayar): Seyir'in YouTube ekranı (hızlı erişim, yan liste, bölme) kapalı,
+				// YouTube kendi sayfası ve oynatıcısıyla açılır; Seyir'in Geri / Ana sayfa düğmeleri kalır
+				boolean ytp = show && isYoutube(f) && !ytPlain(a);
 				ytH.update(ytp);
 				if (bar.getVisibility() != (barShow ? View.VISIBLE : View.GONE))
 					bar.setVisibility(barShow ? View.VISIBLE : View.GONE);
@@ -5962,7 +5964,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					wb3.leftMargin = wbLeft;
 					webBackHome.setLayoutParams(wb3);
 				}
-				setVis(ytSplit, isYoutube(f) && !show && !vbShow);
+				setVis(ytSplit, isYoutube(f) && !show && !vbShow && !ytPlain(a));
 				setVis(splitBtn, isYoutube(f) || (video && !home0 && !isWeb(f)));
 				if (isYoutube(f)) applyYoutubeSplit(a, false);
 
@@ -6029,11 +6031,21 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		private static boolean ytSplitOn(MainActivityDelegate a) {
+			if (ytPlain(a)) return false;
 			return a.getContext().getSharedPreferences("seyir_home", Context.MODE_PRIVATE)
 					.getBoolean("yt_split", false);
 		}
 
 		/** YouTube: video solda, sıradaki videolar / sayfa sağda. Seçim hatırlanır. */
+		/** Ayar: YouTube normal (kendi sayfası ve oynatıcısı) mı açılsın. */
+		static boolean ytPlain(MainActivityDelegate a) {
+			try {
+				return a.getPrefs().getBooleanPref(Drive.YT_PLAIN);
+			} catch (Throwable ex) {
+				return true;
+			}
+		}
+
 		static void toggleYoutubeSplit(MainActivityDelegate a) {
 			boolean on = !ytSplitOn(a);
 			a.getContext().getSharedPreferences("seyir_home", Context.MODE_PRIVATE).edit()
@@ -8466,6 +8478,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		});
 		conn.addBooleanPref(o -> {
 			o.store = store;
+			o.pref = Drive.YT_PLAIN;
+			o.ctitle = "YouTube normal açılsın";
+			o.csubtitle = "YouTube kendi sayfası ve oynatıcısıyla (tam ekran dahil) açılır. Kapalıysa Seyir'in "
+					+ "YouTube ekranı (hızlı erişim, yan liste, bölme)";
+		});
+		conn.addBooleanPref(o -> {
+			o.store = store;
 			o.pref = Drive.MSG_READ;
 			o.ctitle = "Araçta gelen mesajları sesli oku";
 			o.csubtitle = "WhatsApp, SMS, Telegram... araç ekranında kart olarak çıkar; açıksa sesli de okunur. "
@@ -9741,6 +9760,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	// çalışmayan radyoları bulma, internet tasarrufu, tuş kısayolları
 	// =====================================================================================
 	static final class Drive {
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> YT_PLAIN =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_YT_PLAIN", true);
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> MSG_READ =
 				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_MSG_READ", true);
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> SEYIR_MAP =
