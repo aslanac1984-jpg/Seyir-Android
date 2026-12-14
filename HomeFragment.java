@@ -3692,7 +3692,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			case 8 -> openPhoneApps(a);
 			case 9 -> a.showFragment(R.id.folders_fragment);
 			case 10 -> {
-				if (MusicApp.enabled(a)) MusicApp.show(a);
+				// Telefonda: YouTube Müzik uygulamasının kendisi açılır (şarkı seçmek için);
+				// araçta: Seyir'in büyük müzik ekranı (uygulama arkada çalar)
+				if (MusicApp.enabled(a) && !a.isCarActivity()) MusicApp.openApp(a);
+				else if (MusicApp.enabled(a)) MusicApp.show(a);
 				else openWeb("https://music.youtube.com", a);
 			}
 			case 11 -> {
@@ -5361,14 +5364,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 		}
 
-		private static void openApp(MainActivityDelegate a) {
+		static void openApp(MainActivityDelegate a) {
 			String p = pkg(a.getContext());
 			if (p == null) return;
 			try {
-				if ((ctrl != null) && (ctrl.getSessionActivity() != null) && !a.isCarActivity()) {
-					ctrl.getSessionActivity().send();
-					return;
-				}
+				// Not: oturumun kendi PendingIntent'i Android 14+ arka plan kuralına takılıyordu; uygulamayı
+				// doğrudan aç (telefonda Seyir öndeyken engel yok)
 				Intent i = a.getContext().getPackageManager().getLaunchIntentForPackage(p);
 				if (i == null) return;
 				i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
