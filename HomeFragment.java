@@ -6659,6 +6659,94 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			ybRow.addView(ybFwd, new LinearLayout.LayoutParams((int) (72 * d), (int) (72 * d)));
 			ytBig.addView(ybRow, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
 					ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+			// Alt çubuk: geçen süre · ilerleme çubuğu (sürükleyince o yere atlar) · toplam süre
+			LinearLayout ybBar = new LinearLayout(ctx);
+			ybBar.setOrientation(LinearLayout.HORIZONTAL);
+			ybBar.setGravity(Gravity.CENTER_VERTICAL);
+			ybBar.setPadding((int) (16 * d), (int) (6 * d), (int) (16 * d), (int) (6 * d));
+			GradientDrawable ybBarBg = new GradientDrawable();
+			ybBarBg.setCornerRadius(22 * d);
+			ybBarBg.setColor(0xB30B0B0C);
+			ybBar.setBackground(ybBarBg);
+			TextView ybCur = new TextView(ctx), ybDur = new TextView(ctx);
+			for (TextView t : new TextView[]{ybCur, ybDur}) {
+				t.setTextColor(0xFFFFFFFF);
+				t.setTextSize(17);
+				t.setTypeface(Typeface.DEFAULT_BOLD);
+				t.setText("0:00");
+			}
+			android.widget.SeekBar ybSeek = new android.widget.SeekBar(ctx);
+			ybSeek.setMax(1000);
+			ybSeek.setProgressTintList(android.content.res.ColorStateList.valueOf(AMBER));
+			ybSeek.setThumbTintList(android.content.res.ColorStateList.valueOf(AMBER));
+			ybSeek.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0x66FFFFFF));
+			final double[] ybLen = {0};
+			final boolean[] ybDrag = {false};
+			ybSeek.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+				@Override
+				public void onProgressChanged(android.widget.SeekBar b, int p, boolean user) {
+					if (user && (ybLen[0] > 0)) ybCur.setText(ytTime(ybLen[0] * p / 1000));
+				}
+
+				@Override
+				public void onStartTrackingTouch(android.widget.SeekBar b) {
+					ybDrag[0] = true;
+					fsShowUntil[0] = System.currentTimeMillis() + 7000;
+				}
+
+				@Override
+				public void onStopTrackingTouch(android.widget.SeekBar b) {
+					ybDrag[0] = false;
+					fsShowUntil[0] = System.currentTimeMillis() + 7000;
+					if (ybLen[0] <= 0) return;
+					double t = ybLen[0] * b.getProgress() / 1000;
+					ytJs.accept(String.format(java.util.Locale.US,
+							"(function(){var v=document.querySelector('video');if(v)v.currentTime=%.1f;return v?v.paused:null})()", t));
+				}
+			});
+			ybBar.addView(ybCur);
+			var sklp = new LinearLayout.LayoutParams(0, (int) (40 * d), 1f);
+			sklp.setMargins((int) (6 * d), 0, (int) (6 * d), 0);
+			ybBar.addView(ybSeek, sklp);
+			ybBar.addView(ybDur);
+			var ybblp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+			ybblp.setMargins((int) (90 * d), 0, (int) (24 * d), (int) (20 * d));
+			ytBig.addView(ybBar, ybblp);
+			// Görünürken süreyi her yarım saniyede güncelle
+			Runnable[] ybTick = {null};
+			ybTick[0] = () -> {
+				if (ytBig.getVisibility() != View.VISIBLE) return;
+				View w = findYoutubeWeb(a);
+				if (w instanceof android.webkit.WebView wv) wv.evaluateJavascript(
+						"(function(){var v=document.querySelector('video');return v?(v.currentTime+'|'+(v.duration||0)):''})()", r -> {
+							try {
+								String t = r == null ? "" : r.replace("\"", "");
+								int k = t.indexOf('|');
+								if (k < 0) return;
+								double c = Double.parseDouble(t.substring(0, k)), len = Double.parseDouble(t.substring(k + 1));
+								if (Double.isNaN(len) || Double.isInfinite(len)) len = 0;
+								ybLen[0] = len;
+								if (ybDrag[0]) return;
+								ybCur.setText(ytTime(c));
+								ybDur.setText(len > 0 ? ytTime(len) : "CANLI");
+								ybSeek.setEnabled(len > 0);
+								ybSeek.setProgress(len > 0 ? (int) (c * 1000 / len) : 0);
+							} catch (Throwable ignore) {
+							}
+						});
+				ytBig.postDelayed(ybTick[0], 500);
+			};
+			ytBig.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
+				if ((ytBig.getVisibility() == View.VISIBLE) && (ytBig.getTag() == null)) {
+					ytBig.setTag(Boolean.TRUE);
+					ytBig.removeCallbacks(ybTick[0]);
+					ytBig.post(ybTick[0]);
+				} else if ((ytBig.getVisibility() != View.VISIBLE) && (ytBig.getTag() != null)) {
+					ytBig.setTag(null);
+					ytBig.removeCallbacks(ybTick[0]);
+				}
+			});
 			fl.addView(ytBig, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 					ViewGroup.LayoutParams.MATCH_PARENT));
 			// Düğmeleri açan dokunuş, parmak kalkınca onları hemen kapatmasın
@@ -11870,6 +11958,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			android.util.Log.e("Seyir", "Shizuku komutu başarısız: " + cmd, ex);
 			return false;
 		}
+	}
+
+	static String ytTime(double sec) {
+		long t = Math.max(0, Math.round(sec));
+		long h = t / 3600, m = (t % 3600) / 60, ss = t % 60;
+		return h > 0 ? String.format(java.util.Locale.US, "%d:%02d:%02d", h, m, ss)
+				: String.format(java.util.Locale.US, "%d:%02d", m, ss);
 	}
 
 	/** Shizuku komutunun çıktısı (arka planda çağrılmalı). */
