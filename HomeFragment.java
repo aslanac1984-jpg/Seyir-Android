@@ -1427,6 +1427,24 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			return true;
 		}
 
+		// --- "Haritaları aç Arnavutköy", "haritada Esenler'i göster": yer adı varsa oraya rota ---
+		String[] MAPW = {"harita", "haritalar", "haritalari", "haritayi", "haritada", "haritadan", "haritalarda",
+				"haritalardan", "haritalari ac", "haritay"};
+		if (has(s, MAPW) && !only(s, MAPW)) {
+			String q = strip(s, POLITE);
+			q = strip(q, MAPW);
+			q = strip(q, VERBS);
+			q = strip(q, "rota", "rotayi", "yonlendir", "yonlendirme", "ile", "icin", "e", "a", "ye", "ya", "ne", "na");
+			String dest = destFrom(raw, q);
+			if (!dest.isEmpty()) {
+				if (SeyirMap.enabled(a)) SeyirMap.show(a, dest);
+				else if (!seyirMaps(a, dest)) openWebStatic(a,
+						"https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=" + android.net.Uri.encode(dest));
+				say(a, "Yol tarifi: " + dest);
+				return true;
+			}
+		}
+
 		// --- YouTube Müzik / YouTube araması ---
 		if (has(s, "youtube muzik", "youtube muzikte", "youtube muzikten", "yt muzik")) {
 			String q = strip(s, "youtube", "muzik", "muzikte", "muzikten", "yt");
@@ -1518,7 +1536,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	private static String destFrom(String raw, String normQ) {
 		if (normQ.isEmpty()) return "";
 		// Söylenen cümlenin ilk kelimelerinden aynı sayıda kelime al (Türkçe harfler korunsun)
-		String[] rw = raw.trim().replaceAll("[\\p{Punct}]", " ").split("\\s+");
+		String[] rw = raw.trim().replaceAll("['’`´]\\p{L}*", "").replaceAll("[\\p{Punct}]", " ").split("\\s+");
 		String[] nw = normQ.split(" ");
 		for (int i = 0; i + nw.length <= rw.length; i++) {
 			StringBuilder b = new StringBuilder();
