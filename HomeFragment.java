@@ -5072,6 +5072,98 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 	}
 
+	// =====================================================================================
+	// Açılış animasyonu (A · Dönen halka): kehribar halka döner, ortada oynat üçgeni,
+	// "SEYİR" yazısı geniş harf aralığından yerine oturarak belirir; ~1,8 sn sonra kaybolur.
+	// =====================================================================================
+	static final class Splash {
+		private static final java.util.WeakHashMap<Object, Boolean> SHOWN = new java.util.WeakHashMap<>();
+
+		static void show(MainActivityDelegate a) {
+			try {
+				Object key = a.getAppActivity();
+				if ((key == null) || SHOWN.containsKey(key)) return;
+				SHOWN.put(key, true);
+				ViewGroup c = a.findViewById(android.R.id.content);
+				if (!(c instanceof FrameLayout fl)) return;
+				Context ctx = a.getContext();
+				float d = ctx.getResources().getDisplayMetrics().density;
+				FrameLayout root = new FrameLayout(ctx);
+				root.setBackgroundColor(0xFF0D0E11);
+				root.setElevation(200 * d);
+				root.setClickable(true);
+				LinearLayout row = new LinearLayout(ctx);
+				row.setOrientation(LinearLayout.HORIZONTAL);
+				row.setGravity(Gravity.CENTER);
+				final float[] ang = {0};
+				View ring = new View(ctx) {
+					final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+					final android.graphics.Path tri = new android.graphics.Path();
+
+					@Override
+					protected void onDraw(android.graphics.Canvas cv) {
+						float w = getWidth(), h = getHeight(), sw = 6 * d, r = Math.min(w, h) / 2 - sw;
+						p.setStyle(android.graphics.Paint.Style.STROKE);
+						p.setStrokeWidth(sw);
+						p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+						p.setColor(0x33F0A93A);
+						cv.drawCircle(w / 2, h / 2, r, p);
+						p.setColor(0xFFF0A93A);
+						cv.drawArc(w / 2 - r, h / 2 - r, w / 2 + r, h / 2 + r, ang[0], 215, false, p);
+						p.setStyle(android.graphics.Paint.Style.FILL);
+						float t = r * 0.42f;
+						tri.reset();
+						tri.moveTo(w / 2 - t * 0.7f, h / 2 - t);
+						tri.lineTo(w / 2 + t, h / 2);
+						tri.lineTo(w / 2 - t * 0.7f, h / 2 + t);
+						tri.close();
+						cv.drawPath(tri, p);
+					}
+				};
+				TextView word = new TextView(ctx);
+				word.setText("SEYİR");
+				word.setTextColor(0xFFF4F1EA);
+				word.setTextSize(44);
+				word.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+				word.setLetterSpacing(0.9f);
+				word.setAlpha(0f);
+				row.addView(ring, new LinearLayout.LayoutParams((int) (96 * d), (int) (96 * d)));
+				var wlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+				wlp.leftMargin = (int) (22 * d);
+				row.addView(word, wlp);
+				root.addView(row, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+						ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+				fl.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+						ViewGroup.LayoutParams.MATCH_PARENT));
+				android.animation.ValueAnimator spin = android.animation.ValueAnimator.ofFloat(0, 360);
+				spin.setDuration(1100);
+				spin.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+				spin.setInterpolator(new android.view.animation.LinearInterpolator());
+				spin.addUpdateListener(v -> {
+					ang[0] = (float) v.getAnimatedValue() - 90;
+					ring.invalidate();
+				});
+				spin.start();
+				android.animation.ValueAnimator txt = android.animation.ValueAnimator.ofFloat(0, 1);
+				txt.setStartDelay(250);
+				txt.setDuration(700);
+				txt.setInterpolator(new android.view.animation.DecelerateInterpolator());
+				txt.addUpdateListener(v -> {
+					float f = (float) v.getAnimatedValue();
+					word.setAlpha(f);
+					word.setLetterSpacing(0.9f - 0.7f * f);
+				});
+				txt.start();
+				root.postDelayed(() -> root.animate().alpha(0f).setDuration(350).withEndAction(() -> {
+					spin.cancel();
+					if (root.getParent() instanceof ViewGroup g) g.removeView(root);
+				}).start(), 1800);
+			} catch (Throwable ex) {
+				Guard.log("acilis", ex);
+			}
+		}
+	}
+
 	// ---- Sürücü şeridi: araçta solda dikey, telefonda altta yatay ----
 	static final int RAIL_DP = 64;
 
@@ -5121,6 +5213,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			} catch (Throwable ignore) {
 			}
 			Msgs.attach(a);
+			Splash.show(a);
 			ViewGroup content = a.findViewById(android.R.id.content);
 			if (!(content instanceof FrameLayout fl) || fl.findViewWithTag(TAG) != null) return;
 			Context ctx = fl.getContext();
