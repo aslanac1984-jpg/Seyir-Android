@@ -1449,7 +1449,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		if (has(s, "youtube muzik", "youtube muzikte", "youtube muzikten", "yt muzik")) {
 			String q = strip(s, "youtube", "muzik", "muzikte", "muzikten", "yt");
 			q = strip(q, VERBS);
-			if (MusicApp.enabled(a)) {
+			if (MusicApp.enabled(a) && !a.isCarActivity()) {
 				if (q.isEmpty()) {
 					MusicApp.show(a);
 					MusicApp.play();
@@ -3726,8 +3726,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			case 10 -> {
 				// Telefonda: YouTube Müzik uygulamasının kendisi açılır (şarkı seçmek için);
 				// araçta: Seyir'in büyük müzik ekranı (uygulama arkada çalar)
+				// Araçta: YouTube Müzik'in kendi sayfası Seyir'in içinde (şarkı seçince sürüş ekranı)
 				if (MusicApp.enabled(a) && !a.isCarActivity()) MusicApp.openApp(a);
-				else if (MusicApp.enabled(a)) MusicApp.show(a);
 				else openWeb("https://music.youtube.com", a);
 			}
 			case 11 -> {
