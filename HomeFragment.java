@@ -6627,7 +6627,25 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					}
 				});
 			};
-			View ybBack = circle(ctx, d, IC_PREV, 72, 0xFFFFFFFF, 0xCC0B0B0C, 0x33FFFFFF, 1, v -> {
+			// Önceki / sonraki video: YouTube'un kendi düğmesi, yoksa sıradaki listeden ilk video / geri
+			View ybPrevV = circle(ctx, d, IC_PREV, 64, 0xFFFFFFFF, 0xCC0B0B0C, 0x33FFFFFF, 1, v -> {
+				ybKeep.run();
+				ytJs.accept("(function(){var b=document.querySelector('.player-control-previous-button:not([disabled]),"
+						+ ".ytp-prev-button,[aria-label*=\"Önceki\"],[aria-label*=\"Previous\"]');"
+						+ "if(b&&b.offsetParent!==null){b.click();}else{history.back();}return null})()");
+			});
+			View ybNextV = circle(ctx, d, IC_NEXT, 64, 0xFFFFFFFF, 0xCC0B0B0C, 0x33FFFFFF, 1, v -> {
+				ybKeep.run();
+				ytJs.accept("(function(){var b=document.querySelector('.player-control-next-button:not([disabled]),"
+						+ ".ytp-next-button,[aria-label*=\"Sonraki\"],[aria-label*=\"Next\"]');"
+						+ "if(b&&b.offsetParent!==null){b.click();return null;}"
+						+ "var l=document.querySelectorAll('a[href*=\"/watch?v=\"]'),cur=location.search;"
+						+ "for(var i=0;i<l.length;i++){var h=l[i].getAttribute('href');if(h&&cur.indexOf(h.split('v=')[1].split('&')[0])<0){location.href=h;break;}}"
+						+ "return null})()");
+			});
+			ybPrevV.setContentDescription("Önceki video");
+			ybNextV.setContentDescription("Sonraki video");
+			View ybBack = seekCircle(ctx, d, "−10", v -> {
 				ybKeep.run();
 				ytJs.accept("(function(){var v=document.querySelector('video');if(v)v.currentTime=Math.max(0,v.currentTime-10);return v?v.paused:null})()");
 			});
@@ -6646,17 +6664,23 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				ytJs.accept("(function(){var v=document.querySelector('video');if(!v)return null;"
 						+ "if(v.paused){v.play();return false;}window.__seyirAllowPause=Date.now()+2000;v.pause();return true})()");
 			});
-			View ybFwd = circle(ctx, d, IC_NEXT, 72, 0xFFFFFFFF, 0xCC0B0B0C, 0x33FFFFFF, 1, v -> {
+			View ybFwd = seekCircle(ctx, d, "+10", v -> {
 				ybKeep.run();
 				ytJs.accept("(function(){var v=document.querySelector('video');if(v)v.currentTime=Math.min(v.duration||1e9,v.currentTime+10);return v?v.paused:null})()");
 			});
 			ybBack.setContentDescription("10 saniye geri");
 			ybFwd.setContentDescription("10 saniye ileri");
-			ybRow.addView(ybBack, new LinearLayout.LayoutParams((int) (72 * d), (int) (72 * d)));
+			var pvlp = new LinearLayout.LayoutParams((int) (64 * d), (int) (64 * d));
+			pvlp.setMargins(0, 0, (int) (22 * d), 0);
+			ybRow.addView(ybPrevV, pvlp);
+			ybRow.addView(ybBack, new LinearLayout.LayoutParams((int) (64 * d), (int) (64 * d)));
 			var yblp = new LinearLayout.LayoutParams((int) (110 * d), (int) (110 * d));
-			yblp.setMargins((int) (32 * d), 0, (int) (32 * d), 0);
+			yblp.setMargins((int) (26 * d), 0, (int) (26 * d), 0);
 			ybRow.addView(ybPlay, yblp);
-			ybRow.addView(ybFwd, new LinearLayout.LayoutParams((int) (72 * d), (int) (72 * d)));
+			ybRow.addView(ybFwd, new LinearLayout.LayoutParams((int) (64 * d), (int) (64 * d)));
+			var nvlp = new LinearLayout.LayoutParams((int) (64 * d), (int) (64 * d));
+			nvlp.setMargins((int) (22 * d), 0, 0, 0);
+			ybRow.addView(ybNextV, nvlp);
 			ytBig.addView(ybRow, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
 					ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 			// Alt çubuk: geçen süre · ilerleme çubuğu (sürükleyince o yere atlar) · toplam süre
@@ -7832,6 +7856,24 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (ad == null) return null;
 			BrowsableItem p = ad.getParent();
 			return (p != null && p.getParent() == null) ? p : null;
+		}
+
+		/** Yazılı yuvarlak düğme (−10 / +10 saniye). */
+		private static View seekCircle(Context ctx, float d, String text, View.OnClickListener l) {
+			TextView t = new TextView(ctx);
+			t.setText(text);
+			t.setTextColor(0xFFFFFFFF);
+			t.setTextSize(19);
+			t.setTypeface(Typeface.DEFAULT_BOLD);
+			t.setGravity(Gravity.CENTER);
+			GradientDrawable bg = new GradientDrawable();
+			bg.setShape(GradientDrawable.OVAL);
+			bg.setColor(0xCC0B0B0C);
+			bg.setStroke((int) d, 0x33FFFFFF);
+			t.setBackground(bg);
+			t.setClickable(true);
+			t.setOnClickListener(l);
+			return t;
 		}
 
 		private static View circle(Context ctx, float d, int icon, int sizeDp, int iconColor, int bgColor,
