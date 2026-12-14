@@ -253,7 +253,35 @@ const RASTER = { version:8, sources:{ osm:{ type:'raster', tileSize:256, attribu
 const map = new maplibregl.Map({ container:'map', style:'https://tiles.openfreemap.org/styles/liberty',
   center:[last[1], last[0]], zoom:15, attributionControl:{ compact:true }, pitchWithRotate:false, fadeDuration:0 });
 let styleOk = false;
-map.on('style.load', () => { styleOk = true; addRouteLayers(); });
+// Binalar: gerçek yüksekliğinde, yükseldikçe açılan tonlar, gölgeli yüzler, çatı ışığı
+function buildings3d() {
+  try {
+    const st = map.getStyle(); if (!st || !st.layers) return;
+    const src = Object.keys(st.sources || {}).find(k => st.sources[k].type === 'vector');
+    let id = (st.layers.find(l => l.type === 'fill-extrusion') || {}).id;
+    if (!id && src) {
+      id = 'seyir-bina';
+      const firstSym = (st.layers.find(l => l.type === 'symbol') || {}).id;
+      map.addLayer({ id, type:'fill-extrusion', source:src, 'source-layer':'building', minzoom:14 }, firstSym);
+    }
+    if (!id) return;
+    map.setLayerZoomRange(id, 14, 24);
+    const h = ['coalesce', ['get', 'render_height'], ['get', 'height'], 10];
+    const b = ['coalesce', ['get', 'render_min_height'], ['get', 'min_height'], 0];
+    map.setPaintProperty(id, 'fill-extrusion-height', ['interpolate', ['linear'], ['zoom'], 14, 0, 15.2, h]);
+    map.setPaintProperty(id, 'fill-extrusion-base', ['interpolate', ['linear'], ['zoom'], 14, 0, 15.2, b]);
+    map.setPaintProperty(id, 'fill-extrusion-color', ['interpolate', ['linear'], h,
+      0, '#e4ddd3', 8, '#ddd5ca', 20, '#d2cbc4', 40, '#c6c3c4', 80, '#b9bcc4', 150, '#aeb4c0']);
+    map.setPaintProperty(id, 'fill-extrusion-opacity', 0.92);
+    map.setPaintProperty(id, 'fill-extrusion-vertical-gradient', true);
+    // Düz bina katmanını (varsa) yumuşat ki 3B ile çakışmasın
+    st.layers.filter(l => l.type === 'fill' && /building/.test(l.id)).forEach(l => {
+      try { map.setPaintProperty(l.id, 'fill-color', '#e6e0d8'); map.setLayerZoomRange(l.id, l.minzoom || 0, 14.5); } catch (e) {}
+    });
+    map.setLight({ anchor:'viewport', position:[1.3, 210, 35], color:'#fff8ec', intensity:0.45 });
+  } catch (e) {}
+}
+map.on('style.load', () => { styleOk = true; buildings3d(); addRouteLayers(); });
 setTimeout(() => { if (!styleOk) map.setStyle(RASTER); }, 9000);
 map.on('error', e => { if (!styleOk && e && e.error && /style/i.test(String(e.error.message || ''))) map.setStyle(RASTER); });
 
@@ -262,7 +290,7 @@ const meEl = document.createElement('div'); meEl.className = 'me';
 meEl.innerHTML = '<div class="ring"><svg id="meArrow" viewBox="0 0 24 24"><path d="M12 3l6 16-6-4-6 4z"/></svg></div>';
 const me = new maplibregl.Marker({ element:meEl, rotationAlignment:'map', pitchAlignment:'map' });
 let meAdded = false, pos = null, shown = null, speed = 0, bearing = null, follow = true, lastGps = 0;
-let northUp = store('seyir_north') === true;
+let northUp = false; try { store('seyir_north', false); } catch (e) {}
 
 let backT = null;
 map.on('dragstart', () => {
@@ -285,7 +313,18 @@ window.seyirLoc = function (lat, lon, acc, spd, brg, hasBrg, gps) {
   if (hasBrg && speed > 2.8) bearing = brg; // ~10 km/sa altında GPS yönü titrer, son yönü koru
   shown = pos;
   // Navigasyonda işaret yola otursun (Google gibi) - yalnız bulunduğun kısma, ileriye atlamasın
-  if (nav && route) { const sn = snapNear(pos); onRoute = sn.d < 40; if (sn.d < 20) shown = sn.p; }
+  if (nav && route) {
+    const sn = snapNear(pos);
+    // Rotanın o kısmının yönü ile gidiş yönün çok farklıysa (yan yola saptın) rotada sayma
+    let agree = true;
+    if (bearing != null && speed > 3 && sn.i > 0) {
+      const sb = bearingTo(route.pts[sn.i - 1], route.pts[sn.i]);
+      let df = Math.abs(sb - bearing) % 360; if (df > 180) df = 360 - df;
+      agree = df < 55;
+    }
+    onRoute = sn.d < 30 && agree;
+    if (onRoute && sn.d < 15) shown = sn.p;
+  }
   moveMe(shown);
   const hb = heading();
   me.setRotation(hb != null ? hb : 0);
@@ -297,16 +336,22 @@ window.seyirLoc = function (lat, lon, acc, spd, brg, hasBrg, gps) {
   if (nav) navTick();
 };
 // İşaret bir sonraki konuma yumuşak kaysın (sıçramasın, öne kaçmasın)
-let meFrom = null, meTo = null, meT0 = 0, meRaf = 0;
+let passFrom = 0, meFrom = null, meTo = null, meT0 = 0, meRaf = 0;
 function moveMe(p) {
   if (!meAdded) { me.setLngLat([p[1], p[0]]).addTo(map); meAdded = true; meTo = p; return; }
   const ll0 = me.getLngLat(); meFrom = [ll0.lat, ll0.lng]; meTo = p; meT0 = performance.now();
+  passFrom = (route && route.cum && passFrac >= 0) ? passFrac * (route.cum[route.cum.length - 1] || 1) : userAt;
+  if (passFrom > userAt + 30 || passFrom < userAt - 200) passFrom = userAt;
   // Çok uzak sıçrama (ilk GPS, tünel çıkışı): kaydırmadan yerleştir
   if (dist(meFrom, meTo) > 150) { me.setLngLat([p[1], p[0]]); return; }
   cancelAnimationFrame(meRaf);
   const step = now => {
     const t = Math.min(1, (now - meT0) / 900);
     me.setLngLat([meFrom[1] + (meTo[1] - meFrom[1]) * t, meFrom[0] + (meTo[0] - meFrom[0]) * t]);
+    if (nav && onRoute && route && route.cum) {
+      const tot = route.cum[route.cum.length - 1] || 1;
+      passRoute((passFrom + (userAt - passFrom) * t) / tot);
+    }
     if (t < 1) meRaf = requestAnimationFrame(step);
   };
   meRaf = requestAnimationFrame(step);
@@ -330,6 +375,7 @@ function heading() {
       // Yolda hızlıyken GPS yönü; rotadan çok farklıysa (ör. yanlış sapma) yine GPS
       return bearing;
     }
+    if (!onRoute && bearing != null && speed > 2) return bearing;
     const rb = routeBearing();
     if (rb != null) return rb;
   }
@@ -356,7 +402,7 @@ $('bCenter').onclick = () => {
 };
 $('bCenter').classList.add('on');
 $('bCompass').onclick = () => {
-  if (nav) { northUp = !northUp; store('seyir_north', northUp); toast(northUp ? 'Kuzey yukarı' : 'Gidiş yönü yukarı', 1200); camera(); }
+  if (nav) { northUp = !northUp; toast(northUp ? 'Kuzey yukarı' : 'Gidiş yönü yukarı', 1200); camera(); }
   else map.easeTo({ bearing:0, pitch:0, duration:500 });
 };
 
@@ -527,12 +573,13 @@ map.on('click', closeSearch);
 function addRouteLayers() {
   if (map.getSource('alts')) return;
   map.addSource('alts', { type:'geojson', data:EMPTY });
-  map.addSource('route', { type:'geojson', data:EMPTY });
+  map.addSource('route', { type:'geojson', data:EMPTY, lineMetrics:true });
   const lay = { 'line-cap':'round', 'line-join':'round' };
   map.addLayer({ id:'alts-case', type:'line', source:'alts', layout:lay, paint:{ 'line-color':'#7f868c', 'line-width':10 } });
   map.addLayer({ id:'alts-line', type:'line', source:'alts', layout:lay, paint:{ 'line-color':'#bcc5ce', 'line-width':6 } });
   map.addLayer({ id:'route-case', type:'line', source:'route', layout:lay, paint:{ 'line-color':'#1967d2', 'line-width':12 } });
   map.addLayer({ id:'route-line', type:'line', source:'route', layout:lay, paint:{ 'line-color':'#4285f4', 'line-width':8 } });
+  passFrac = -1;
   paintRoutes();
 }
 map.on('click', 'alts-case', e => {
@@ -540,10 +587,22 @@ map.on('click', 'alts-case', e => {
   const f = e.features && e.features[0];
   if (f && f.properties && f.properties.i != null) chooseRoute(+f.properties.i);
 });
-let trimAt = -1;
+let trimAt = -1, passFrac = -1;
+// Rotanın geçilen kısmını gizle: rota baştan sona 0..1, ok nerdeyse orası kesilir
+function passRoute(frac) {
+  if (!map.getLayer('route-line')) return;
+  frac = Math.max(0, Math.min(0.9999, frac));
+  if (Math.abs(frac - passFrac) < 0.00005) return;
+  passFrac = frac;
+  const g = c => frac <= 0 ? null : ['step', ['line-progress'], 'rgba(0,0,0,0)', frac, c];
+  try {
+    if (frac <= 0) { map.setPaintProperty('route-line', 'line-gradient', undefined); map.setPaintProperty('route-case', 'line-gradient', undefined); }
+    else { map.setPaintProperty('route-line', 'line-gradient', g('#4285f4')); map.setPaintProperty('route-case', 'line-gradient', g('#1967d2')); }
+  } catch (e) {}
+}
 function trimRoute() {
   if (!onRoute || !map.getSource('route') || snapIdx === trimAt) return;
-  trimAt = snapIdx;
+  trimAt = snapIdx; return;
   const c = route.geometry.coordinates.slice(Math.max(0, snapIdx - 1));
   if (shown && c.length) c[0] = [shown[1], shown[0]];
   map.getSource('route').setData({ type:'Feature', properties:{}, geometry:{ type:'LineString', coordinates:c } });
@@ -551,7 +610,7 @@ function trimRoute() {
 function feat(rt, i) { return { type:'Feature', properties:{ i }, geometry:rt.geometry }; }
 function paintRoutes() {
   if (!map.getSource('route')) return;
-  trimAt = -1;
+  trimAt = -1; passRoute(0); passFrac = -1;
   const ri = routes.indexOf(route);
   map.getSource('route').setData(route ? { type:'FeatureCollection', features:[feat(route, ri)] } : EMPTY);
   map.getSource('alts').setData({ type:'FeatureCollection',
@@ -731,6 +790,7 @@ function fmtSpoken(m) {
 }
 function startNav() {
   if (!route) return;
+  northUp = false;
   nav = true; cur = 1; said = {}; offCount = 0; awayCount = 0; maxAt = 0; userAt = 0; snapIdx = 0; onRoute = false;
   try { S.navState(true); } catch (e) {}
   follow = true; $('bCenter').classList.add('on');
@@ -742,17 +802,21 @@ function startNav() {
         (s && pos ? fmtSpoken(dist(pos, ll(s))) + ' sonra ' + instr(s).toLowerCase() : ''));
   navTick();
 }
-let awayCount = 0;
+let awayCount = 0, rerouting = false;
 async function reroute() {
-  if (Date.now() - lastReroute < 10000 || !dest || !pos) return;
+  if (Date.now() - lastReroute < 6000 || !dest || !pos || rerouting) return;
   lastReroute = Date.now(); offCount = 0; awayCount = 0; onRoute = false;
   speak('Rota yeniden hesaplanıyor');
-  try { routes = await getRoutes(pos, dest, false); setRoute(routes[0]); cur = 1; said = {}; navTick(); } catch (e) {}
+  rerouting = true;
+  try { routes = await getRoutes(pos, dest, false); setRoute(routes[0]); cur = 1; said = {}; paintRoutes(); navTick(); }
+  catch (e) { lastReroute = Date.now() - 3000; } // ağ hatasında 3 sn sonra tekrar dene
+  rerouting = false;
 }
 function navTick() {
   if (!nav || !pos || !steps.length) return;
   // Yoldan çıktın: 60 m'den uzakta 3 kez → yeniden hesapla
-  if (!onRoute && snap(pos).d > 60) { if (++offCount >= 3) { reroute(); return; } } else offCount = 0;
+  // Yoldan çıktın: rotadan 30 m uzak (ya da ters yönde) 2 ölçüm → hemen yeniden hesapla
+  if (!onRoute) { const g = snap(pos).d; if (g > 30 || (g > 12 && speed > 3)) { if (++offCount >= 2) { reroute(); return; } } else offCount = 0; } else offCount = 0;
   let s = steps[cur]; if (!s) return;
   let d;
   if (onRoute) {
