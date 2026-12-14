@@ -5298,6 +5298,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			final boolean[] webFs = {false};
 			final long[] fsShowUntil = {0};
 			final Runnable[] this_fsHide = {null};
+			final boolean[] ybPaused = {false};
 			final int[] liftH = {0};
 			View webBack = circle(ctx, d, IC_BACK, 50, GOLD, 0x8C0B0B0C, 0x66D9B25E, 1, v -> {
 				if (webFs[0]) {
@@ -5334,13 +5335,18 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			ybRow.setGravity(Gravity.CENTER);
 			LineIcon ybIc = new LineIcon(IC_PAUSE, 0xFF111214, (int) (3f * d));
 			Runnable ybKeep = () -> {
-				fsShowUntil[0] = System.currentTimeMillis() + 4000;
+				fsShowUntil[0] = System.currentTimeMillis() + 7000;
 			};
 			java.util.function.Consumer<String> ytJs = js -> {
 				View w = findYoutubeWeb(a);
 				if (w instanceof android.webkit.WebView wv) wv.evaluateJavascript(js, r -> {
-					if ("true".equals(r)) ybIc.setType(IC_PLAY2);
-					else if ("false".equals(r)) ybIc.setType(IC_PAUSE);
+					if ("true".equals(r)) {
+						ybIc.setType(IC_PLAY2);
+						ybPaused[0] = true;
+					} else if ("false".equals(r)) {
+						ybIc.setType(IC_PAUSE);
+						ybPaused[0] = false;
+					}
 				});
 			};
 			View ybBack = circle(ctx, d, IC_PREV, 72, 0xFFFFFFFF, 0xCC0B0B0C, 0x33FFFFFF, 1, v -> {
@@ -5386,6 +5392,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 			// Ekrana her dokunuşu yakalayan görünmez katman (dokunuşu yutmaz, alttakine geçer)
 			Runnable fsHide = () -> {
+				// Video durdurulmuşsa büyük düğmeler ekranda kalsın (TV'deki gibi)
+				if (webFs[0] && ybPaused[0] && (ytBig.getVisibility() == View.VISIBLE)) {
+					fsShowUntil[0] = System.currentTimeMillis() + 2000;
+				}
 				if (webFs[0] && System.currentTimeMillis() >= fsShowUntil[0]) {
 					setVis(webBack, false);
 					setVis(ytBig, false);
@@ -5403,6 +5413,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					fsShowUntil[0] = System.currentTimeMillis() + 4000;
 					setVis(webBack, true);
 					if (isYoutube(a.getActiveFragment()) && !wasShown) {
+						fsShowUntil[0] = System.currentTimeMillis() + 7000;
 						setVis(ytBig, true);
 						ytJs.accept("(function(){var v=document.querySelector('video');return v?v.paused:null})()");
 					}
