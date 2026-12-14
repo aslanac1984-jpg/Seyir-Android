@@ -1304,6 +1304,19 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			"bana", "bi", "bir", "biraz", "hadi", "ara", "bul", "kanalini", "kanali", "kanal", "da", "de",
 			"ta", "te", "yi", "yu", "i", "u"};
 
+	private static final String[] POLITE = {"acar misin", "acarmisin", "acabilir misin", "acabilirmisin",
+			"acmani istiyorum", "acin", "acalim", "misin", "mısın", "musun", "gosterir misin", "gosterirmisin",
+			"gecer misin", "gec", "git", "gidelim", "ekranini", "ekrani", "ekrana", "sayfasini", "uygulamasini"};
+
+	/** Cümlede yalnız bu bölümün adı ve "aç / açar mısın / göster" gibi sözler varsa doğru. */
+	private static boolean only(String s, String... words) {
+		if (!has(s, words)) return false;
+		String t = strip(s, POLITE);
+		t = strip(t, words);
+		t = strip(t, VERBS);
+		return t.isEmpty();
+	}
+
 	private static boolean seyirVoice(MainActivityDelegate a, String raw) {
 		String s = norm(raw);
 		if (s.isEmpty()) return false;
@@ -1442,28 +1455,28 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		// --- Bölümler ---
-		if (s.matches("(tv|televizyon)( ac| acar misin| goster)?")) {
+		if (only(s, "tv", "televizyon", "televizyonu", "tvyi")) {
 			openAddonStatic(a, "tv");
 			return true;
 		}
-		if (s.matches("(radyo|radyolar)( ac| acar misin| goster| dinle)?")) {
+		if (only(s, "radyo", "radyolar", "radyolari", "radyoyu")) {
 			a.showFragment(R.id.folders_fragment);
 			return true;
 		}
-		if (s.matches("(harita|haritalar|haritayi)( ac| goster)?")) {
+		if (only(s, "harita", "haritalar", "haritalari", "haritayi", "haritay", "navigasyon", "navigasyonu")) {
 			if (SeyirMap.enabled(a)) SeyirMap.show(a, null);
 			else if (!seyirCarMaps(a)) openWebStatic(a, "https://www.google.com/maps");
 			return true;
 		}
-		if (s.matches("(internet|web|tarayici|google)( ac| goster)?")) {
+		if (only(s, "internet", "interneti", "web", "tarayici", "tarayiciyi", "google", "googlei")) {
 			openWebStatic(a, "https://www.google.com");
 			return true;
 		}
-		if (s.matches("(favoriler|favorilerim|favori)( ac| goster| cal)?")) {
+		if (only(s, "favoriler", "favorilerim", "favorilerimi", "favorileri", "favori")) {
 			a.showFragment(R.id.favorites_fragment);
 			return true;
 		}
-		if (s.matches("(ayarlar|ayar)( ac| goster)?")) {
+		if (only(s, "ayarlar", "ayarlari", "ayar")) {
 			a.showFragment(R.id.settings_fragment);
 			return true;
 		}
