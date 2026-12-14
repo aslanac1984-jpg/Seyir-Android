@@ -129,8 +129,86 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		SharedPreferences hp = homePrefs(ctx);
 		int border = hp.getInt("border_color", 0);
 		if (border != 0) CARD_STROKE = (border & 0x00FFFFFF) | 0xB3000000;
+		// Vurgu rengi: bütün Seyir düğmeleri, simgeleri, çizgileri ve ayar ekranları
+		int acc = hp.getInt("accent_color", 0);
+		ACCENT_USER = acc;
+		if (acc != 0) {
+			AMBER = acc;
+			GOLD = acc;
+		}
+		// Kart rengi: kartlar ve paneller seçilen rengin koyu tonunda
+		int card = hp.getInt("card_color", 0);
+		if (card != 0) {
+			CARD = mixC(card, 0xFF121316, 0.80f);
+			if (hp.getInt("border_color", 0) == 0) CARD_STROKE = mixC(card, 0xFF121316, 0.60f);
+		}
 		int player = hp.getInt("player_color", 0);
 		PLAYER = (player != 0) ? player : AMBER;
+	}
+
+	/** Kullanıcının seçtiği vurgu rengi (0: temanın rengi). */
+	static int ACCENT_USER;
+
+	static int mixC(int a, int b, float t) {
+		int r = (int) (((a >> 16) & 255) * (1 - t) + ((b >> 16) & 255) * t);
+		int g = (int) (((a >> 8) & 255) * (1 - t) + ((b >> 8) & 255) * t);
+		int bl = (int) ((a & 255) * (1 - t) + (b & 255) * t);
+		return 0xFF000000 | (r << 16) | (g << 8) | bl;
+	}
+
+	/**
+	 * Fermata'nın kendi ekranları (ayarlar, listeler, menüler) altın renkle derlenmiş. Vurgu rengi seçildiyse
+	 * ekrandaki altın yazı ve simgeleri seçilen renge boyar.
+	 */
+	static final class Recolor {
+		private static final int OLD = 0xFFD9B25E;
+		private static final java.util.WeakHashMap<View, Boolean> HOOKED = new java.util.WeakHashMap<>();
+
+		static void attach(MainActivityDelegate a) {
+			View root = a.findViewById(android.R.id.content);
+			if ((root == null) || HOOKED.containsKey(root)) return;
+			HOOKED.put(root, Boolean.TRUE);
+			final boolean[] queued = {false};
+			Runnable run = () -> {
+				queued[0] = false;
+				if (ACCENT_USER != 0) walk(root, ACCENT_USER);
+			};
+			root.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
+				if (queued[0] || (ACCENT_USER == 0)) return;
+				queued[0] = true;
+				root.postDelayed(run, 250);
+			});
+		}
+
+		private static boolean gold(int c) {
+			int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+			return (Math.abs(r - 0xD9) < 12) && (Math.abs(g - 0xB2) < 12) && (Math.abs(b - 0x5E) < 14);
+		}
+
+		private static boolean gold(android.content.res.ColorStateList l) {
+			return (l != null) && gold(l.getDefaultColor());
+		}
+
+		private static void walk(View v, int acc) {
+			try {
+				if (v instanceof TextView t) {
+					if (gold(t.getCurrentTextColor())) t.setTextColor((t.getCurrentTextColor() & 0xFF000000) | (acc & 0xFFFFFF));
+					if (gold(t.getCompoundDrawableTintList()))
+						t.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(acc));
+				}
+				if (v instanceof android.widget.CompoundButton cb && gold(cb.getButtonTintList()))
+					cb.setButtonTintList(android.content.res.ColorStateList.valueOf(acc));
+				if (v instanceof ImageView iv && gold(iv.getImageTintList()))
+					iv.setImageTintList(android.content.res.ColorStateList.valueOf(acc));
+				if (v instanceof android.widget.ProgressBar pb && gold(pb.getProgressTintList())) {
+					pb.setProgressTintList(android.content.res.ColorStateList.valueOf(acc));
+					if (pb instanceof android.widget.SeekBar sb) sb.setThumbTintList(android.content.res.ColorStateList.valueOf(acc));
+				}
+				if (gold(v.getBackgroundTintList())) v.setBackgroundTintList(android.content.res.ColorStateList.valueOf(acc));
+				if (v instanceof ViewGroup g) for (int i = 0; i < g.getChildCount(); i++) walk(g.getChildAt(i), acc);
+			} catch (Throwable ignore) {
+			}
+		}
 	}
 	// Kart simge rengi ve simge dairesi zemini (NAMES ile aynı sırada)
 	private static final int[] TILE_FG = {0xFF6FA8DC, 0xFFA98BE0, 0xFFE07A72, 0xFF6CC49A, 0xFFE0A34A, 0xFF8FA3E8,
@@ -6398,6 +6476,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			} catch (Throwable ignore) {
 			}
 			Msgs.attach(a);
+			Recolor.attach(a);
 			Splash.show(a);
 			ViewGroup content = a.findViewById(android.R.id.content);
 			if (!(content instanceof FrameLayout fl) || fl.findViewWithTag(TAG) != null) return;
@@ -10684,6 +10763,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 
 			// Kenarlık ve oynatıcı rengi
+			colorPicker(ctx, d, body, "VURGU RENGİ (düğmeler, simgeler, ayarlar · bütün Seyir)", "accent_color");
+			colorPicker(ctx, d, body, "KART VE PANEL RENGİ", "card_color");
 			colorPicker(ctx, d, body, "KART KENARLIĞI RENGİ", "border_color");
 			colorPicker(ctx, d, body, "OYNATICI RENGİ", "player_color");
 			colorPicker(ctx, d, body, "ARKA PLAN RENGİ", "bg_tint");
