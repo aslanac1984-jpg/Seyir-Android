@@ -1760,6 +1760,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			"ml.seyir-mini ytm-mobile-topbar-renderer,html.seyir-mini #header-bar,html.seyir-mini ytm-pivot-bar-renderer,ht" +
 			"ml.seyir-mini .player-controls-content,html.seyir-mini ytm-playlist-panel-entry-point,html.seyir-mini .playlis" +
 			"t-entry-point{display:none!important}html.seyir-mini,html.seyir-mini body{overflow:hidden!important}" +
+			// Dikey (telefon): yan yana bölme yerine video sayfanın tamamını kaplasın; liste Seyir'de altta
+			"@media (orientation:portrait){html.seyir-split #player-container-id,html.seyir-split .player-container{" +
+			"width:100vw!important;height:100vh!important}html.seyir-split body,html.seyir-split ytm-app{" +
+			"margin-left:0!important;width:100vw!important;max-width:100vw!important}html.seyir-split ytm-mobile-topbar-renderer," +
+			"html.seyir-split #header-bar,html.seyir-split ytm-pivot-bar-renderer{display:none!important}" +
+			"html.seyir-split,html.seyir-split body{overflow:hidden!important}}" +
 			"';})();";
 
 	/** Küçük ekranda YouTube sayfasının yalnızca videosu görünsün (üst çubuk, liste gizli). */
