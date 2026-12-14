@@ -287,8 +287,9 @@ window.seyirLoc = function (lat, lon, acc, spd, brg, hasBrg, gps) {
   // Navigasyonda işaret yola otursun (Google gibi) - yalnız bulunduğun kısma, ileriye atlamasın
   if (nav && route) { const sn = snapNear(pos); onRoute = sn.d < 40; if (sn.d < 20) shown = sn.p; }
   moveMe(shown);
-  me.setRotation(bearing || 0);
-  $('meArrow').style.opacity = bearing == null ? 0 : 1;
+  const hb = heading();
+  me.setRotation(hb != null ? hb : 0);
+  $('meArrow').style.opacity = hb == null ? 0 : 1;
   $('spdV').textContent = Math.round(speed * 3.6);
   roadInfo();
   if (follow) camera();
@@ -310,13 +311,38 @@ function moveMe(p) {
   };
   meRaf = requestAnimationFrame(step);
 }
+// Gidiş yönü: hızlıyken GPS yönü; yavaşken / dururken rotanın yönü (gideceğin yol hep yukarıda)
+function routeBearing() {
+  if (!route || !pos) return null;
+  const pts = route.pts;
+  let i0, from;
+  if (onRoute) { i0 = Math.max(0, snapIdx - 1); from = shown || pts[i0]; }
+  else { const g = snap(pos); i0 = Math.max(0, (g.i || 1) - 1); from = pos; }
+  let j = i0 + 1, acc = 0;
+  while (j < pts.length - 1 && acc < 40) { acc += dist(pts[j - 1], pts[j]); j++; }
+  j = Math.min(j, pts.length - 1);
+  if (dist(from, pts[j]) < 3) return null;
+  return bearingTo(from, pts[j]);
+}
+function heading() {
+  if (nav) {
+    if (speed > 5 && bearing != null && onRoute) {
+      // Yolda hızlıyken GPS yönü; rotadan çok farklıysa (ör. yanlış sapma) yine GPS
+      return bearing;
+    }
+    const rb = routeBearing();
+    if (rb != null) return rb;
+  }
+  return bearing;
+}
 function camera() {
   if (!shown) return;
   const c = [shown[1], shown[0]];
   if (nav) {
     const z = speed > 22 ? 15.5 : speed > 11 ? 16.5 : 17.5;
     const h = map.getContainer().clientHeight;
-    map.easeTo({ center:c, zoom:z, bearing:northUp ? 0 : (bearing != null ? bearing : map.getBearing()), pitch:northUp ? 0 : 50,
+    const hb = heading();
+    map.easeTo({ center:c, zoom:z, bearing:northUp ? 0 : (hb != null ? hb : map.getBearing()), pitch:northUp ? 0 : 50,
                  padding:{ top:Math.round(h * 0.35), bottom:0, left:0, right:0 }, duration:900 });
   } else {
     map.easeTo({ center:c, padding:{ top:0, bottom:0, left:0, right:0 }, duration:600 });
