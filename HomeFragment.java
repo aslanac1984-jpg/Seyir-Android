@@ -5295,6 +5295,41 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 		}
 
+		private static long quietUntil;
+
+		/**
+		 * Araçta müzik uygulamasına bağlanırken uygulama telefonda kendi ekranını açabiliyor.
+		 * Shizuku varsa: telefonda önde ne vardıysa (kilit ekranı, ana ekran, başka uygulama) ona geri dön,
+		 * müzik arkada çalmaya devam eder.
+		 */
+		private static void keepPhoneQuiet(Context ctx) {
+			String p = pkg(ctx);
+			long now = System.currentTimeMillis();
+			if ((p == null) || (now < quietUntil) || !seyirShizukuReady()) return;
+			quietUntil = now + 8000;
+			var pm = (android.os.PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+			boolean wasOff = (pm != null) && !pm.isInteractive();
+			new Thread(() -> {
+				String before = seyirTopPkg();
+				if (p.equals(before)) return; // zaten telefonda açıktı: dokunma
+				for (int k = 0; k < 16; k++) {
+					try {
+						Thread.sleep(500);
+					} catch (InterruptedException ex) {
+						return;
+					}
+					if (!p.equals(seyirTopPkg())) continue;
+					boolean home = (before == null) || before.contains("launcher") || before.contains("home")
+							|| before.equals("com.android.systemui");
+					if (home) seyirShell("am start -a android.intent.action.MAIN -c android.intent.category.HOME");
+					else seyirShell("monkey -p " + before + " -c android.intent.category.LAUNCHER 1");
+					// Ekran kapalıydı ve uygulama açtıysa: ekranı yine kapat
+					if (wasOff && pm.isInteractive()) seyirShell("input keyevent 223");
+					return;
+				}
+			}, "SeyirMusicQuiet").start();
+		}
+
 		/** Uygulamaya "oynat" medya tuşu gönder (ekran açmadan son çalınanı başlatır). */
 		private static void mediaKey(Context ctx, String p) {
 			try {
@@ -5420,6 +5455,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (root.getParent() == null) fl.addView(root, new FrameLayout.LayoutParams(
 					ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 			root.bringToFront();
+			if (a.isCarActivity() && (ctrl == null)) keepPhoneQuiet(ctx);
 			connect(ctx, null);
 			paint();
 			MAPS_H.removeCallbacks(TICK);
@@ -11565,6 +11601,32 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			android.util.Log.e("Seyir", "Shizuku komutu başarısız: " + cmd, ex);
 			return false;
 		}
+	}
+
+	/** Shizuku komutunun çıktısı (arka planda çağrılmalı). */
+	static String seyirShellOut(String cmd) {
+		try {
+			java.lang.reflect.Method m = rikka.shizuku.Shizuku.class.getDeclaredMethod("newProcess",
+					String[].class, String[].class, String.class);
+			m.setAccessible(true);
+			Process pr = (Process) m.invoke(null, new String[]{"sh", "-c", cmd}, null, null);
+			var out = new java.io.ByteArrayOutputStream();
+			byte[] buf = new byte[4096];
+			try (var in = pr.getInputStream()) {
+				for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+			}
+			pr.waitFor();
+			return out.toString();
+		} catch (Throwable ex) {
+			return "";
+		}
+	}
+
+	/** Telefonda şu an önde olan uygulamanın paketi (Shizuku ile). */
+	static String seyirTopPkg() {
+		String o = seyirShellOut("dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity'");
+		var mt = java.util.regex.Pattern.compile(" u\\d+ ([\\w.]+)/").matcher(o);
+		return mt.find() ? mt.group(1) : null;
 	}
 
 	/** Ekran paylaşımı sorusu bir daha sorulmasın (adb appops ile aynı). */
