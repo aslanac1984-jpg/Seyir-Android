@@ -10,6 +10,9 @@ on:
       - '.github/seyir/**'
       - '.github/workflows/build.yml'
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -188,8 +191,25 @@ jobs:
           fi
           ls -l Seyir-Auto.apk
 
+      # Telefondan kolay indirme: depo > Releases > "Seyir Auto (son sürüm)" (depolama kotasına sayılmaz)
+      - name: APK son surum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp Seyir-Auto.apk "Seyir-Auto-${{ github.run_number }}.apk"
+          gh release view son -R "${{ github.repository }}" >/dev/null 2>&1 || \
+            gh release create son -R "${{ github.repository }}" --title "Seyir Auto (son sürüm)" \
+              --notes "Her derlemede güncellenir." --prerelease
+          for a in $(gh release view son -R "${{ github.repository }}" --json assets --jq '.assets[].name'); do
+            gh release delete-asset son "$a" -R "${{ github.repository }}" -y || true
+          done
+          gh release upload son "Seyir-Auto-${{ github.run_number }}.apk" -R "${{ github.repository }}" --clobber
+          gh release edit son -R "${{ github.repository }}" --notes "Son derleme: ${{ github.run_number }} · dal: ${{ github.ref_name }}"
+
       - name: APK yukle
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: Seyir-Auto-APK-${{ github.run_number }}
           path: Seyir-Auto.apk
+          retention-days: 3

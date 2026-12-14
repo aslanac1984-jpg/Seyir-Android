@@ -1418,7 +1418,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		if (has(s, "youtube muzik", "youtube muzikte", "youtube muzikten", "yt muzik")) {
 			String q = strip(s, "youtube", "muzik", "muzikte", "muzikten", "yt");
 			q = strip(q, VERBS);
-			if (q.isEmpty()) openWebStatic(a, "https://music.youtube.com");
+			if (MusicApp.enabled(a)) {
+				if (q.isEmpty()) {
+					MusicApp.show(a);
+					MusicApp.play();
+				} else MusicApp.search(a, q);
+			} else if (q.isEmpty()) openWebStatic(a, "https://music.youtube.com");
 			else openWebStatic(a, "https://music.youtube.com/search?q=" + android.net.Uri.encode(q));
 			say(a, q.isEmpty() ? "YouTube Müzik" : "YouTube Müzik: " + q);
 			return true;
@@ -1760,6 +1765,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			"ml.seyir-mini ytm-mobile-topbar-renderer,html.seyir-mini #header-bar,html.seyir-mini ytm-pivot-bar-renderer,ht" +
 			"ml.seyir-mini .player-controls-content,html.seyir-mini ytm-playlist-panel-entry-point,html.seyir-mini .playlis" +
 			"t-entry-point{display:none!important}html.seyir-mini,html.seyir-mini body{overflow:hidden!important}" +
+			// Dikey (telefon): yan yana bölme yerine video sayfanın tamamını kaplasın; liste Seyir'de altta
+			"@media (orientation:portrait){html.seyir-split #player-container-id,html.seyir-split .player-container{" +
+			"width:100vw!important;height:100vh!important}html.seyir-split body,html.seyir-split ytm-app{" +
+			"margin-left:0!important;width:100vw!important;max-width:100vw!important}html.seyir-split ytm-mobile-topbar-renderer," +
+			"html.seyir-split #header-bar,html.seyir-split ytm-pivot-bar-renderer{display:none!important}" +
+			"html.seyir-split,html.seyir-split body{overflow:hidden!important}}" +
 			"';})();";
 
 	/** Küçük ekranda YouTube sayfasının yalnızca videosu görünsün (üst çubuk, liste gizli). */
@@ -3680,7 +3691,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			case 6 -> openAssistant(a);
 			case 8 -> openPhoneApps(a);
 			case 9 -> a.showFragment(R.id.folders_fragment);
-			case 10 -> openWeb("https://music.youtube.com", a);
+			case 10 -> {
+				// Telefonda: YouTube Müzik uygulamasının kendisi açılır (şarkı seçmek için);
+				// araçta: Seyir'in büyük müzik ekranı (uygulama arkada çalar)
+				if (MusicApp.enabled(a) && !a.isCarActivity()) MusicApp.openApp(a);
+				else if (MusicApp.enabled(a)) MusicApp.show(a);
+				else openWeb("https://music.youtube.com", a);
+			}
 			case 11 -> {
 				if (SeyirMap.enabled(a)) SeyirMap.show(a, null);
 				else if (!seyirCarMaps(a)) openWeb("https://www.google.com/maps", a);
@@ -3947,6 +3964,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		if (HomeEditor.hide(a)) return true;
 		if (Perms.hide(a)) return true;
 		if (SeyirMap.back(a)) return true;
+		if (MusicApp.hide(a)) return true;
+		if (VdScreen.hide(a)) return true;
 		if (AppsPanel.back(a)) return true;
 		ActivityFragment f = a.getActiveFragment();
 		if (f == null) return false;
@@ -5066,6 +5085,968 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 	}
 
+	// =====================================================================================
+	// Açılış animasyonu (A · Dönen halka): kehribar halka döner, ortada oynat üçgeni,
+	// "SEYİR" yazısı geniş harf aralığından yerine oturarak belirir; ~1,8 sn sonra kaybolur.
+	// =====================================================================================
+	static final class Splash {
+		private static final java.util.WeakHashMap<Object, Boolean> SHOWN = new java.util.WeakHashMap<>();
+
+		static void show(MainActivityDelegate a) {
+			try {
+				Object key = a.getAppActivity();
+				if ((key == null) || SHOWN.containsKey(key)) return;
+				SHOWN.put(key, true);
+				ViewGroup c = a.findViewById(android.R.id.content);
+				if (!(c instanceof FrameLayout fl)) return;
+				Context ctx = a.getContext();
+				float d = ctx.getResources().getDisplayMetrics().density;
+				FrameLayout root = new FrameLayout(ctx);
+				root.setBackgroundColor(0xFF0D0E11);
+				root.setElevation(200 * d);
+				root.setClickable(true);
+				LinearLayout row = new LinearLayout(ctx);
+				row.setOrientation(LinearLayout.HORIZONTAL);
+				row.setGravity(Gravity.CENTER);
+				final float[] ang = {0};
+				View ring = new View(ctx) {
+					final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+					final android.graphics.Path tri = new android.graphics.Path();
+
+					@Override
+					protected void onDraw(android.graphics.Canvas cv) {
+						float w = getWidth(), h = getHeight(), sw = 6 * d, r = Math.min(w, h) / 2 - sw;
+						p.setStyle(android.graphics.Paint.Style.STROKE);
+						p.setStrokeWidth(sw);
+						p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+						p.setColor(0x33F0A93A);
+						cv.drawCircle(w / 2, h / 2, r, p);
+						p.setColor(0xFFF0A93A);
+						cv.drawArc(w / 2 - r, h / 2 - r, w / 2 + r, h / 2 + r, ang[0], 215, false, p);
+						p.setStyle(android.graphics.Paint.Style.FILL);
+						float t = r * 0.42f;
+						tri.reset();
+						tri.moveTo(w / 2 - t * 0.7f, h / 2 - t);
+						tri.lineTo(w / 2 + t, h / 2);
+						tri.lineTo(w / 2 - t * 0.7f, h / 2 + t);
+						tri.close();
+						cv.drawPath(tri, p);
+					}
+				};
+				TextView word = new TextView(ctx);
+				word.setText("SEYİR");
+				word.setTextColor(0xFFF4F1EA);
+				word.setTextSize(44);
+				word.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+				word.setLetterSpacing(0.9f);
+				word.setAlpha(0f);
+				row.addView(ring, new LinearLayout.LayoutParams((int) (96 * d), (int) (96 * d)));
+				var wlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+				wlp.leftMargin = (int) (22 * d);
+				row.addView(word, wlp);
+				root.addView(row, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+						ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+				fl.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+						ViewGroup.LayoutParams.MATCH_PARENT));
+				android.animation.ValueAnimator spin = android.animation.ValueAnimator.ofFloat(0, 360);
+				spin.setDuration(1100);
+				spin.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+				spin.setInterpolator(new android.view.animation.LinearInterpolator());
+				spin.addUpdateListener(v -> {
+					ang[0] = (float) v.getAnimatedValue() - 90;
+					ring.invalidate();
+				});
+				spin.start();
+				android.animation.ValueAnimator txt = android.animation.ValueAnimator.ofFloat(0, 1);
+				txt.setStartDelay(250);
+				txt.setDuration(700);
+				txt.setInterpolator(new android.view.animation.DecelerateInterpolator());
+				txt.addUpdateListener(v -> {
+					float f = (float) v.getAnimatedValue();
+					word.setAlpha(f);
+					word.setLetterSpacing(0.9f - 0.7f * f);
+				});
+				txt.start();
+				root.postDelayed(() -> root.animate().alpha(0f).setDuration(350).withEndAction(() -> {
+					spin.cancel();
+					if (root.getParent() instanceof ViewGroup g) g.removeView(root);
+				}).start(), 1800);
+			} catch (Throwable ex) {
+				Guard.log("acilis", ex);
+			}
+		}
+	}
+
+	// =====================================================================================
+	// YouTube Müzik uygulamayla: telefondaki YouTube Müzik uygulaması (resmi ya da benzeri) arkada
+	// çalar; Seyir kendi müzik ekranında gösterir ve kumanda eder (Android'in müzik kontrolü,
+	// Android Auto'nun kullandığı bağlantı). Uygulama yoksa eski web sayfası açılır.
+	// =====================================================================================
+	static final class MusicApp {
+		private static final String TAG = "seyir_music";
+		private static android.media.browse.MediaBrowser browser;
+		private static android.media.session.MediaController ctrl;
+		private static FrameLayout root;
+		private static MainActivityDelegate act;
+		private static ImageView cover;
+		private static TextView tTitle, tArtist, tApp, tPos, tDur;
+		private static android.widget.SeekBar seek;
+		private static LineIcon playIc;
+		private static boolean dragging, builtPortrait;
+
+		static boolean enabled(MainActivityDelegate a) {
+			try {
+				return a.getPrefs().getBooleanPref(Drive.YTM_APP) && (pkg(a.getContext()) != null);
+			} catch (Throwable ex) {
+				return false;
+			}
+		}
+
+		/** Telefondaki YouTube Müzik uygulaması (paket adında youtube.music geçen, müzik servisi olan). */
+		static String pkg(Context ctx) {
+			try {
+				var pm = ctx.getPackageManager();
+				String found = null;
+				for (var ri : pm.queryIntentServices(new Intent("android.media.browse.MediaBrowserService"), 0)) {
+					String p = ri.serviceInfo.packageName;
+					if (!p.contains("youtube.music")) continue;
+					if (!appEnabled(ctx, p)) continue;
+					// Resmi olmayan (reklamsız vb.) sürüm kuruluysa onu tercih et: kullanıcı onu kullanıyor
+					if ((found == null) || found.startsWith("com.google.")) found = p;
+				}
+				return found;
+			} catch (Throwable ex) {
+				return null;
+			}
+		}
+
+		private static android.content.ComponentName service(Context ctx, String p) {
+			for (var ri : ctx.getPackageManager().queryIntentServices(
+					new Intent("android.media.browse.MediaBrowserService").setPackage(p), 0))
+				return new android.content.ComponentName(p, ri.serviceInfo.name);
+			return null;
+		}
+
+		/** Önce çalışan oturum; yoksa uygulamanın müzik servisine bağlan. */
+		private static void connect(Context ctx, Runnable then) {
+			String p = pkg(ctx);
+			if (p == null) return;
+			if ((ctrl != null) && p.equals(ctrl.getPackageName())) {
+				if (then != null) then.run();
+				return;
+			}
+			try {
+				var m = (android.media.session.MediaSessionManager) ctx.getSystemService(Context.MEDIA_SESSION_SERVICE);
+				for (var c : m.getActiveSessions(new android.content.ComponentName(ctx,
+						me.aap.fermata.media.service.MediaSessionListener.class))) {
+					if (p.equals(c.getPackageName())) {
+						setCtrl(c);
+						if (then != null) then.run();
+						return;
+					}
+				}
+			} catch (Throwable ignore) {
+			}
+			var comp = service(ctx, p);
+			if (comp == null) {
+				mediaKey(ctx, p);
+				return;
+			}
+			try {
+				if (browser != null) browser.disconnect();
+			} catch (Throwable ignore) {
+			}
+			Context app = ctx.getApplicationContext();
+			browser = new android.media.browse.MediaBrowser(app, comp,
+					new android.media.browse.MediaBrowser.ConnectionCallback() {
+						@Override
+						public void onConnected() {
+							try {
+								setCtrl(new android.media.session.MediaController(app, browser.getSessionToken()));
+								if (then != null) then.run();
+							} catch (Throwable ex) {
+								mediaKey(app, p);
+							}
+						}
+
+						@Override
+						public void onConnectionFailed() {
+							// Uygulama yabancı bağlantıyı kabul etmiyor: medya tuşuyla başlat, oturum açılınca yakala
+							mediaKey(app, p);
+							MAPS_H.postDelayed(() -> connectSession(app, p, then), 2500);
+						}
+					}, null);
+			browser.connect();
+		}
+
+		private static void connectSession(Context ctx, String p, Runnable then) {
+			try {
+				var m = (android.media.session.MediaSessionManager) ctx.getSystemService(Context.MEDIA_SESSION_SERVICE);
+				for (var c : m.getActiveSessions(new android.content.ComponentName(ctx,
+						me.aap.fermata.media.service.MediaSessionListener.class))) {
+					if (p.equals(c.getPackageName())) {
+						setCtrl(c);
+						if (then != null) then.run();
+						return;
+					}
+				}
+			} catch (Throwable ignore) {
+			}
+		}
+
+		/** Uygulamaya "oynat" medya tuşu gönder (ekran açmadan son çalınanı başlatır). */
+		private static void mediaKey(Context ctx, String p) {
+			try {
+				for (int act : new int[]{android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP}) {
+					Intent i = new Intent(Intent.ACTION_MEDIA_BUTTON).setPackage(p);
+					i.putExtra(Intent.EXTRA_KEY_EVENT, new android.view.KeyEvent(act, android.view.KeyEvent.KEYCODE_MEDIA_PLAY));
+					ctx.sendBroadcast(i);
+				}
+			} catch (Throwable ignore) {
+			}
+		}
+
+		private static final android.media.session.MediaController.Callback CB =
+				new android.media.session.MediaController.Callback() {
+					@Override
+					public void onPlaybackStateChanged(android.media.session.PlaybackState state) {
+						MAPS_H.post(MusicApp::paint);
+					}
+
+					@Override
+					public void onMetadataChanged(android.media.MediaMetadata metadata) {
+						MAPS_H.post(MusicApp::paint);
+					}
+
+					@Override
+					public void onSessionDestroyed() {
+						MAPS_H.post(() -> setCtrl(null));
+					}
+				};
+
+		private static void setCtrl(android.media.session.MediaController c) {
+			if (ctrl != null) try {
+				ctrl.unregisterCallback(CB);
+			} catch (Throwable ignore) {
+			}
+			ctrl = c;
+			if (c != null) c.registerCallback(CB, MAPS_H);
+			MAPS_H.post(MusicApp::paint);
+		}
+
+		// ---- Komutlar (ses ve düğmeler) ----
+		static void play() {
+			if (act == null) return;
+			connect(act.getContext(), () -> {
+				if (!Ext.isPlaying(ctrl)) ctrl.getTransportControls().play();
+			});
+		}
+
+		static void search(MainActivityDelegate a, String q) {
+			act = a;
+			show(a);
+			connect(a.getContext(), () -> {
+				try {
+					ctrl.getTransportControls().playFromSearch(q, new Bundle());
+				} catch (Throwable ex) {
+					Guard.log("muzik-ara", ex);
+				}
+			});
+		}
+
+		private static void voiceSearch(MainActivityDelegate a) {
+			try {
+				a.startSpeechRecognizer(null, false).onCompletion((q, err) -> MAPS_H.post(() -> {
+					if ((q == null) || q.isEmpty() || q.get(0).trim().isEmpty()) return;
+					search(a, q.get(0).trim());
+				}));
+			} catch (Throwable ex) {
+				Guard.log("muzik-ses", ex);
+			}
+		}
+
+		static void openApp(MainActivityDelegate a) {
+			String p = pkg(a.getContext());
+			if (p == null) return;
+			try {
+				// Not: oturumun kendi PendingIntent'i Android 14+ arka plan kuralına takılıyordu; uygulamayı
+				// doğrudan aç (telefonda Seyir öndeyken engel yok)
+				Intent i = a.getContext().getPackageManager().getLaunchIntentForPackage(p);
+				if (i == null) return;
+				i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+				if (a.isCarActivity()) seyirStartActivity(a.getContext(), i);
+				else a.getContext().startActivity(i);
+			} catch (Throwable ex) {
+				Guard.log("muzik-ac", ex);
+			}
+		}
+
+		// ---- Ekran ----
+		static boolean visible() {
+			return (root != null) && (root.getParent() != null);
+		}
+
+		static boolean hide(MainActivityDelegate a) {
+			if (!visible()) return false;
+			((ViewGroup) root.getParent()).removeView(root);
+			MAPS_H.removeCallbacks(TICK);
+			return true;
+		}
+
+		private static final Runnable TICK = new Runnable() {
+			@Override
+			public void run() {
+				paintPos();
+				if (visible()) MAPS_H.postDelayed(this, 1000);
+			}
+		};
+
+		static void show(MainActivityDelegate a) {
+			act = a;
+			ViewGroup c = a.findViewById(android.R.id.content);
+			if (!(c instanceof FrameLayout fl)) return;
+			Context ctx = a.getContext();
+			float d = ctx.getResources().getDisplayMetrics().density;
+			// Dik ekranda düğmeler altta, yatayda (araç ya da yan çevrilmiş telefon) solda
+			boolean land = fl.getWidth() > fl.getHeight();
+			boolean phone = !land;
+			if ((root == null) || (root.getContext() != ctx) || (builtPortrait != phone)) {
+				if ((root != null) && (root.getParent() instanceof ViewGroup g0)) g0.removeView(root);
+				builtPortrait = phone;
+				build(a, ctx, d, phone);
+			}
+			if (root.getParent() instanceof ViewGroup g && g != fl) g.removeView(root);
+			if (root.getParent() == null) fl.addView(root, new FrameLayout.LayoutParams(
+					ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+			root.bringToFront();
+			connect(ctx, null);
+			paint();
+			MAPS_H.removeCallbacks(TICK);
+			MAPS_H.post(TICK);
+		}
+
+		private static void build(MainActivityDelegate a, Context ctx, float d, boolean phone) {
+			root = new FrameLayout(ctx);
+			root.setTag(TAG);
+			root.setClickable(true);
+			root.setBackgroundColor(0xFF0F1013);
+			root.setElevation(55 * d);
+			root.setKeepScreenOn(false);
+
+			// Sol / alt şerit: Geri, Ana sayfa, Ara (ses), Uygulamayı aç
+			LinearLayout rail = new LinearLayout(ctx);
+			rail.setOrientation(phone ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+			rail.setGravity(Gravity.CENTER);
+			rail.setPadding((int) (10 * d), (int) (10 * d), (int) (10 * d), (int) (10 * d));
+			View bBack = Dock.circle(ctx, d, IC_BACK, 52, GOLD, 0xFF1F2025, 0xFF34353B, 1, v -> hide(a));
+			View bHome = Dock.circle(ctx, d, IC_HOME, 52, 0xFFFFFFFF, 0xFF1F2025, 0xFF34353B, 1, v -> {
+				hide(a);
+				Dock.home(a);
+			});
+			View bMic = Dock.circle(ctx, d, IC_MIC, 52, 0xFFFFFFFF, 0xFFC9302C, 0xFFC9302C, 1, v -> voiceSearch(a));
+			View bApp = Dock.circle(ctx, d, IC_YTMUSIC, 52, 0xFFFFFFFF, 0xFF1F2025, 0xFF34353B, 1, v -> openApp(a));
+			bBack.setContentDescription("Geri");
+			bHome.setContentDescription("Ana sayfa");
+			bMic.setContentDescription("Sesle ara");
+			bApp.setContentDescription("YouTube Müzik uygulamasını aç");
+			for (View b : new View[]{bBack, bHome, bMic, bApp}) {
+				var lp = new LinearLayout.LayoutParams((int) (52 * d), (int) (52 * d));
+				if (phone) lp.setMargins((int) (8 * d), 0, (int) (8 * d), 0);
+				else lp.setMargins(0, (int) (8 * d), 0, (int) (8 * d));
+				rail.addView(b, lp);
+			}
+			root.addView(rail, phone
+					? new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (72 * d), Gravity.BOTTOM)
+					: new FrameLayout.LayoutParams((int) (72 * d), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
+
+			// İçerik: kapak + bilgiler + kontroller
+			LinearLayout body = new LinearLayout(ctx);
+			body.setOrientation(phone ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+			body.setGravity(Gravity.CENTER);
+			body.setPadding((int) (20 * d), (int) (16 * d), (int) (20 * d), (int) (16 * d));
+			cover = new ImageView(ctx);
+			cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+			var cbg = new GradientDrawable();
+			cbg.setCornerRadius(18 * d);
+			cbg.setColor(0xFF1F2025);
+			cover.setBackground(cbg);
+			cover.setClipToOutline(true);
+			int cs = (int) ((phone ? 260 : 220) * d);
+			var clp = new LinearLayout.LayoutParams(cs, cs);
+			if (phone) clp.bottomMargin = (int) (20 * d);
+			else clp.rightMargin = (int) (28 * d);
+			body.addView(cover, clp);
+
+			LinearLayout info = new LinearLayout(ctx);
+			info.setOrientation(LinearLayout.VERTICAL);
+			info.setGravity(phone ? Gravity.CENTER_HORIZONTAL : Gravity.START);
+			tApp = new TextView(ctx);
+			tApp.setTextSize(13);
+			tApp.setTextColor(0xFFE8413C);
+			tApp.setTypeface(Typeface.DEFAULT_BOLD);
+			tTitle = new TextView(ctx);
+			tTitle.setTextSize(24);
+			tTitle.setTextColor(Color.WHITE);
+			tTitle.setTypeface(Typeface.DEFAULT_BOLD);
+			tTitle.setMaxLines(2);
+			tTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+			tArtist = new TextView(ctx);
+			tArtist.setTextSize(17);
+			tArtist.setTextColor(0xFFB8BAC2);
+			tArtist.setSingleLine(true);
+			tArtist.setEllipsize(android.text.TextUtils.TruncateAt.END);
+			info.addView(tApp);
+			info.addView(tTitle);
+			info.addView(tArtist);
+
+			seek = new android.widget.SeekBar(ctx);
+			seek.setMax(1000);
+			seek.setPadding((int) (4 * d), (int) (18 * d), (int) (4 * d), (int) (6 * d));
+			seek.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+				@Override
+				public void onProgressChanged(android.widget.SeekBar sb, int v, boolean user) {
+				}
+
+				@Override
+				public void onStartTrackingTouch(android.widget.SeekBar sb) {
+					dragging = true;
+				}
+
+				@Override
+				public void onStopTrackingTouch(android.widget.SeekBar sb) {
+					dragging = false;
+					long dur = duration();
+					if ((ctrl != null) && (dur > 0)) ctrl.getTransportControls().seekTo(dur * sb.getProgress() / 1000);
+				}
+			});
+			info.addView(seek, new LinearLayout.LayoutParams((int) ((phone ? 300 : 380) * d), ViewGroup.LayoutParams.WRAP_CONTENT));
+			LinearLayout times = new LinearLayout(ctx);
+			tPos = new TextView(ctx);
+			tDur = new TextView(ctx);
+			for (TextView t : new TextView[]{tPos, tDur}) {
+				t.setTextSize(13);
+				t.setTextColor(0xFF9A9BA3);
+			}
+			times.addView(tPos, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+			tDur.setGravity(Gravity.END);
+			times.addView(tDur, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+			info.addView(times, new LinearLayout.LayoutParams((int) ((phone ? 300 : 380) * d), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+			LinearLayout ctl = new LinearLayout(ctx);
+			ctl.setGravity(Gravity.CENTER);
+			ctl.setPadding(0, (int) (14 * d), 0, 0);
+			View bPrev = Dock.circle(ctx, d, IC_PREV, 68, 0xFFFFFFFF, 0xFF1F2025, 0xFF34353B, 1, v -> {
+				if (ctrl != null) Ext.cmd(ctrl, -1);
+				else play();
+			});
+			playIc = new LineIcon(IC_PLAY2, 0xFF111214, (int) (3f * d));
+			ImageView bPlay = new ImageView(ctx);
+			bPlay.setImageDrawable(playIc);
+			int pp = (int) (28 * d);
+			bPlay.setPadding(pp, pp, pp, pp);
+			var pbg = new GradientDrawable();
+			pbg.setShape(GradientDrawable.OVAL);
+			pbg.setColor(AMBER);
+			bPlay.setBackground(pbg);
+			bPlay.setContentDescription("Oynat / Durdur");
+			bPlay.setOnClickListener(v -> {
+				if (ctrl != null) Ext.cmd(ctrl, 0);
+				else play();
+			});
+			View bNext = Dock.circle(ctx, d, IC_NEXT, 68, 0xFFFFFFFF, 0xFF1F2025, 0xFF34353B, 1, v -> {
+				if (ctrl != null) Ext.cmd(ctrl, 1);
+				else play();
+			});
+			bPrev.setContentDescription("Önceki şarkı");
+			bNext.setContentDescription("Sonraki şarkı");
+			ctl.addView(bPrev, new LinearLayout.LayoutParams((int) (68 * d), (int) (68 * d)));
+			var plp = new LinearLayout.LayoutParams((int) (100 * d), (int) (100 * d));
+			plp.setMargins((int) (26 * d), 0, (int) (26 * d), 0);
+			ctl.addView(bPlay, plp);
+			ctl.addView(bNext, new LinearLayout.LayoutParams((int) (68 * d), (int) (68 * d)));
+			info.addView(ctl);
+			body.addView(info);
+
+			var blp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+			if (phone) blp.bottomMargin = (int) (72 * d);
+			else blp.leftMargin = (int) (72 * d);
+			android.widget.ScrollView sv = new android.widget.ScrollView(ctx);
+			sv.setFillViewport(true);
+			sv.addView(body, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+			root.addView(sv, blp);
+		}
+
+		private static long duration() {
+			try {
+				var md = (ctrl == null) ? null : ctrl.getMetadata();
+				return (md == null) ? 0 : md.getLong(android.media.MediaMetadata.METADATA_KEY_DURATION);
+			} catch (Throwable ex) {
+				return 0;
+			}
+		}
+
+		private static String fmt(long ms) {
+			long t = Math.max(0, ms / 1000);
+			return (t / 60) + ":" + String.format(java.util.Locale.ROOT, "%02d", t % 60);
+		}
+
+		private static void paintPos() {
+			if ((tPos == null) || (ctrl == null)) return;
+			var st = ctrl.getPlaybackState();
+			long dur = duration();
+			long pos = 0;
+			if (st != null) {
+				pos = st.getPosition();
+				if (st.getState() == android.media.session.PlaybackState.STATE_PLAYING)
+					pos += (long) ((SystemClock.elapsedRealtime() - st.getLastPositionUpdateTime()) * st.getPlaybackSpeed());
+			}
+			if (dur > 0) pos = Math.min(pos, dur);
+			tPos.setText(fmt(pos));
+			tDur.setText((dur > 0) ? fmt(dur) : "");
+			if (!dragging) seek.setProgress((dur > 0) ? (int) (pos * 1000 / dur) : 0);
+		}
+
+		private static void paint() {
+			if ((root == null) || (tTitle == null)) return;
+			Context ctx = root.getContext();
+			String p = pkg(ctx);
+			String appName = "YouTube Müzik";
+			try {
+				var pm = ctx.getPackageManager();
+				if (p != null) appName = String.valueOf(pm.getApplicationLabel(pm.getApplicationInfo(p, 0)));
+			} catch (Throwable ignore) {
+			}
+			tApp.setText(appName.toUpperCase(new java.util.Locale("tr")));
+			if (ctrl == null) {
+				tTitle.setText("Çalmak için oynat düğmesine bas");
+				tArtist.setText("ya da mikrofona dokunup şarkı / sanatçı söyle");
+				cover.setImageDrawable(new LineIcon(IC_YTMUSIC, 0xFF55575F, (int) (2 * root.getResources().getDisplayMetrics().density)));
+				playIc.setType(IC_PLAY2);
+				return;
+			}
+			var md = ctrl.getMetadata();
+			String title = null, artist = null;
+			android.graphics.Bitmap art = null;
+			if (md != null) {
+				title = md.getString(android.media.MediaMetadata.METADATA_KEY_TITLE);
+				artist = md.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST);
+				art = md.getBitmap(android.media.MediaMetadata.METADATA_KEY_ALBUM_ART);
+				if (art == null) art = md.getBitmap(android.media.MediaMetadata.METADATA_KEY_ART);
+				if (art == null) art = md.getBitmap(android.media.MediaMetadata.METADATA_KEY_DISPLAY_ICON);
+			}
+			tTitle.setText(((title == null) || title.isEmpty()) ? appName : title);
+			tArtist.setText((artist == null) ? "" : artist);
+			if (art != null) cover.setImageBitmap(art);
+			else cover.setImageDrawable(new LineIcon(IC_YTMUSIC, 0xFF55575F, (int) (2 * root.getResources().getDisplayMetrics().density)));
+			playIc.setType(Ext.isPlaying(ctrl) ? IC_PAUSE : IC_PLAY2);
+			paintPos();
+		}
+	}
+
+	// =====================================================================================
+	// Arka ekran (Shizuku): telefon uygulaması görünmez ikinci bir ekranda çalışır, araç ekranında
+	// gösterilir. Telefonun ekranı kapalı olabilir ya da telefon başka iş için kullanılabilir.
+	// VdService, Shizuku ile kabuk (ADB) yetkisinde ayrı bir süreçte çalışır.
+	// =====================================================================================
+	@android.annotation.SuppressLint({"NewApi", "PrivateApi", "DiscouragedPrivateApi", "BlockedPrivateApi", "SoonBlockedPrivateApi"})
+	public static final class VdService extends android.os.Binder {
+		static final String DESC = "seyir.vd";
+		static final int T_CREATE = 1, T_LAUNCH = 2, T_TOUCH = 3, T_RELEASE = 4, T_KEY = 5;
+		private final Context base;
+		private android.hardware.display.VirtualDisplay vd;
+
+		public VdService() {
+			this(null);
+		}
+
+		public VdService(Context ctx) {
+			base = ctx;
+		}
+
+		/** Kabuk kimliğiyle çalışan bağlam (sistem, paket adının çağıranla eşleşmesini istiyor). */
+		private Context shellCtx() throws Exception {
+			Context b = base;
+			if (b == null) {
+				Class<?> at = Class.forName("android.app.ActivityThread");
+				Object t = at.getMethod("systemMain").invoke(null);
+				b = (Context) at.getMethod("getSystemContext").invoke(t);
+			}
+			return new android.content.ContextWrapper(b) {
+				@Override
+				public String getPackageName() {
+					return "com.android.shell";
+				}
+
+				@Override
+				public String getOpPackageName() {
+					return "com.android.shell";
+				}
+
+				@Override
+				public android.content.AttributionSource getAttributionSource() {
+					return new android.content.AttributionSource.Builder(android.os.Process.myUid())
+							.setPackageName("com.android.shell").build();
+				}
+
+				@Override
+				public Context getApplicationContext() {
+					return this;
+				}
+			};
+		}
+
+		private int create(android.view.Surface sf, int w, int h, int dpi) throws Exception {
+			release();
+			Context c = shellCtx();
+			var ctor = android.hardware.display.DisplayManager.class.getDeclaredConstructor(Context.class);
+			ctor.setAccessible(true);
+			var dm = ctor.newInstance(c);
+			int flags = 1 /*PUBLIC*/ | 8 /*OWN_CONTENT_ONLY*/ | 64 /*SUPPORTS_TOUCH*/ | 256 /*DESTROY_CONTENT_ON_REMOVAL*/
+					| 1024 /*TRUSTED*/ | 2048 /*OWN_DISPLAY_GROUP*/ | 4096 /*ALWAYS_UNLOCKED*/ | 8192 /*TOUCH_FEEDBACK_DISABLED*/;
+			if (android.os.Build.VERSION.SDK_INT >= 34) flags |= 16384 /*OWN_FOCUS*/;
+			try {
+				vd = dm.createVirtualDisplay("seyir-arka-ekran", w, h, dpi, sf, flags);
+			} catch (SecurityException ex) {
+				// Bazı sürümler güvenilir ekrana izin vermez: güvenilmez dene
+				flags &= ~(1024 | 2048 | 4096 | 16384);
+				vd = dm.createVirtualDisplay("seyir-arka-ekran", w, h, dpi, sf, flags);
+			}
+			return vd.getDisplay().getDisplayId();
+		}
+
+		private void release() {
+			if (vd != null) try {
+				vd.release();
+			} catch (Throwable ignore) {
+			}
+			vd = null;
+		}
+
+		private static String exec(String cmd) {
+			try {
+				Process p = Runtime.getRuntime().exec(new String[]{"sh", "-c", cmd});
+				var out = new java.io.ByteArrayOutputStream();
+				byte[] buf = new byte[4096];
+				try (var in = p.getInputStream()) {
+					for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+				}
+				try (var in = p.getErrorStream()) {
+					for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+				}
+				p.waitFor();
+				return out.toString();
+			} catch (Throwable ex) {
+				return String.valueOf(ex);
+			}
+		}
+
+		private Object inputMgr;
+		private java.lang.reflect.Method inject, setDisp;
+
+		private void inject(android.view.InputEvent e, int display) throws Exception {
+			if (inject == null) {
+				try {
+					Class<?> g = Class.forName("android.hardware.input.InputManagerGlobal");
+					inputMgr = g.getMethod("getInstance").invoke(null);
+					inject = g.getMethod("injectInputEvent", android.view.InputEvent.class, int.class);
+				} catch (Throwable ex) {
+					Class<?> g = android.hardware.input.InputManager.class;
+					inputMgr = g.getMethod("getInstance").invoke(null);
+					inject = g.getMethod("injectInputEvent", android.view.InputEvent.class, int.class);
+				}
+				setDisp = android.view.InputEvent.class.getMethod("setDisplayId", int.class);
+			}
+			setDisp.invoke(e, display);
+			inject.invoke(inputMgr, e, 0);
+		}
+
+		@Override
+		protected boolean onTransact(int code, android.os.Parcel data, android.os.Parcel reply, int flags)
+				throws android.os.RemoteException {
+			if ((code == 16777114) || (code == 16777115)) { // Shizuku: hizmeti kapat
+				release();
+				System.exit(0);
+				return true;
+			}
+			try {
+				switch (code) {
+					case T_CREATE -> {
+						android.view.Surface sf = android.view.Surface.CREATOR.createFromParcel(data);
+						int w = data.readInt(), h = data.readInt(), dpi = data.readInt();
+						int id;
+						String err = "";
+						try {
+							id = create(sf, w, h, dpi);
+						} catch (Throwable ex) {
+							id = -1;
+							err = String.valueOf(ex.getCause() != null ? ex.getCause() : ex);
+						}
+						if (reply != null) {
+							reply.writeInt(id);
+							reply.writeString(err);
+						}
+						return true;
+					}
+					case T_LAUNCH -> {
+						int id = data.readInt();
+						String comp = data.readString();
+						String r = exec("am start --display " + id + " -W -f 0x10000000 -n '" + comp.replace("'", "") + "'");
+						if (reply != null) reply.writeString(r);
+						return true;
+					}
+					case T_TOUCH -> {
+						int id = data.readInt(), action = data.readInt();
+						float x = data.readFloat(), y = data.readFloat();
+						long down = data.readLong();
+						long now = android.os.SystemClock.uptimeMillis();
+						var e = android.view.MotionEvent.obtain(down, now, action, x, y, 0);
+						e.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+						inject(e, id);
+						e.recycle();
+						return true;
+					}
+					case T_KEY -> {
+						int id = data.readInt(), key = data.readInt();
+						long now = android.os.SystemClock.uptimeMillis();
+						for (int act : new int[]{android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP}) {
+							var ke = new android.view.KeyEvent(now, now, act, key, 0, 0, -1, 0, 0,
+									android.view.InputDevice.SOURCE_KEYBOARD);
+							inject(ke, id);
+						}
+						return true;
+					}
+					case T_RELEASE -> {
+						release();
+						return true;
+					}
+				}
+			} catch (Throwable ex) {
+				if (reply != null) try {
+					reply.writeInt(-1);
+					reply.writeString(String.valueOf(ex));
+				} catch (Throwable ignore) {
+				}
+				return true;
+			}
+			return super.onTransact(code, data, reply, flags);
+		}
+	}
+
+	/** Araç ekranında arka ekran görünümü: uygulama burada çalışır, dokunuşlar ona gider. */
+	@android.annotation.SuppressLint("NewApi")
+	static final class VdScreen {
+		private static final String TAG = "seyir_vd";
+		private static android.os.IBinder svc;
+		private static rikka.shizuku.Shizuku.UserServiceArgs args;
+		private static final java.util.List<Runnable> waiting = new java.util.ArrayList<>();
+		private static FrameLayout root;
+		private static int displayId = -1;
+		private static String curComp, curLabel;
+		private static long downTime;
+
+		static boolean available() {
+			return seyirShizukuReady() && (android.os.Build.VERSION.SDK_INT >= 30);
+		}
+
+		private static final android.content.ServiceConnection CONN = new android.content.ServiceConnection() {
+			@Override
+			public void onServiceConnected(android.content.ComponentName n, android.os.IBinder b) {
+				svc = b;
+				for (Runnable r : new java.util.ArrayList<>(waiting)) MAPS_H.post(r);
+				waiting.clear();
+			}
+
+			@Override
+			public void onServiceDisconnected(android.content.ComponentName n) {
+				svc = null;
+				displayId = -1;
+			}
+		};
+
+		private static void withService(Context ctx, Runnable r) {
+			if ((svc != null) && svc.pingBinder()) {
+				r.run();
+				return;
+			}
+			waiting.add(r);
+			if (args == null) args = new rikka.shizuku.Shizuku.UserServiceArgs(new android.content.ComponentName(
+					ctx.getPackageName(), VdService.class.getName())).daemon(false).processNameSuffix("vd")
+					.debuggable(false).version(3);
+			try {
+				rikka.shizuku.Shizuku.bindUserService(args, CONN);
+			} catch (Throwable ex) {
+				waiting.clear();
+				toast(ctx, "Shizuku hizmeti başlatılamadı: " + ex.getMessage());
+			}
+		}
+
+		private static void toast(Context ctx, String t) {
+			MAPS_H.post(() -> Toast.makeText(ctx.getApplicationContext(), t, Toast.LENGTH_LONG).show());
+		}
+
+		static void open(MainActivityDelegate a, String pkg, String cls, String label) {
+			curComp = pkg + "/" + cls;
+			curLabel = label;
+			ViewGroup c = a.findViewById(android.R.id.content);
+			if (!(c instanceof FrameLayout fl)) return;
+			Context ctx = a.getContext();
+			float d = ctx.getResources().getDisplayMetrics().density;
+			hide(a);
+			root = new FrameLayout(ctx);
+			root.setTag(TAG);
+			root.setBackgroundColor(Color.BLACK);
+			root.setElevation(58 * d);
+			root.setClickable(true);
+			android.view.SurfaceView sv = new android.view.SurfaceView(ctx);
+			var slp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+			slp.leftMargin = (int) (64 * d);
+			root.addView(sv, slp);
+			TextView msg = new TextView(ctx);
+			msg.setTextColor(0xFFB8BAC2);
+			msg.setTextSize(16);
+			msg.setGravity(Gravity.CENTER);
+			msg.setText(label + " arka ekranda açılıyor…");
+			var mlp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+			mlp.leftMargin = (int) (64 * d);
+			root.addView(msg, mlp);
+			// Sol şerit: Geri (uygulamada geri), Ana sayfa (kapat), Kapat
+			LinearLayout rail = new LinearLayout(ctx);
+			rail.setOrientation(LinearLayout.VERTICAL);
+			rail.setGravity(Gravity.CENTER_HORIZONTAL);
+			rail.setPadding(0, (int) (10 * d), 0, (int) (10 * d));
+			rail.setBackgroundColor(0xFF0F1013);
+			View bBack = Dock.circle(ctx, d, IC_BACK, 48, GOLD, 0xFF1F2025, 0xFF34353B, 1, v -> key(4));
+			View bHome = Dock.circle(ctx, d, IC_HOME, 48, 0xFFFFFFFF, 0xFF1F2025, 0xFF34353B, 1, v -> {
+				close(a);
+				Dock.home(a);
+			});
+			View bClose = Dock.circle(ctx, d, IC_CLOSE, 48, 0xFFFFFFFF, 0xFFC9302C, 0xFFC9302C, 1, v -> close(a));
+			bBack.setContentDescription("Uygulamada geri");
+			bHome.setContentDescription("Seyir ana sayfa");
+			bClose.setContentDescription("Kapat");
+			for (View b : new View[]{bBack, bHome}) {
+				var lp = new LinearLayout.LayoutParams((int) (48 * d), (int) (48 * d));
+				lp.bottomMargin = (int) (10 * d);
+				rail.addView(b, lp);
+			}
+			rail.addView(new View(ctx), new LinearLayout.LayoutParams(1, 0, 1f));
+			rail.addView(bClose, new LinearLayout.LayoutParams((int) (48 * d), (int) (48 * d)));
+			root.addView(rail, new FrameLayout.LayoutParams((int) (64 * d), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
+			fl.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+			sv.getHolder().addCallback(new android.view.SurfaceHolder.Callback() {
+				@Override
+				public void surfaceCreated(@NonNull android.view.SurfaceHolder h) {
+				}
+
+				@Override
+				public void surfaceChanged(@NonNull android.view.SurfaceHolder h, int f, int w, int hh) {
+					if (displayId >= 0) return;
+					int dpi = ctx.getResources().getDisplayMetrics().densityDpi;
+					android.view.Surface sf = h.getSurface();
+					withService(ctx, () -> new Thread(() -> {
+						var data = android.os.Parcel.obtain();
+						var rep = android.os.Parcel.obtain();
+						try {
+							sf.writeToParcel(data, 0);
+							data.writeInt(w);
+							data.writeInt(hh);
+							data.writeInt(dpi);
+							svc.transact(VdService.T_CREATE, data, rep, 0);
+							int id = rep.readInt();
+							String err = rep.readString();
+							if (id < 0) {
+								MAPS_H.post(() -> msg.setText("Arka ekran açılamadı:\n" + err
+										+ "\n\nTelefon bu özelliğe izin vermiyor olabilir."));
+								return;
+							}
+							displayId = id;
+							var d2 = android.os.Parcel.obtain();
+							var r2 = android.os.Parcel.obtain();
+							d2.writeInt(id);
+							d2.writeString(curComp);
+							svc.transact(VdService.T_LAUNCH, d2, r2, 0);
+							String out = r2.readString();
+							d2.recycle();
+							r2.recycle();
+							MAPS_H.post(() -> {
+								if ((out != null) && out.contains("Error")) msg.setText("Uygulama açılamadı:\n" + out);
+								else msg.setVisibility(View.GONE);
+							});
+						} catch (Throwable ex) {
+							MAPS_H.post(() -> msg.setText("Arka ekran hatası: " + ex));
+						} finally {
+							data.recycle();
+							rep.recycle();
+						}
+					}, "SeyirVd").start());
+				}
+
+				@Override
+				public void surfaceDestroyed(@NonNull android.view.SurfaceHolder h) {
+					releaseDisplay();
+				}
+			});
+			sv.setOnTouchListener((v, e) -> {
+				if ((svc == null) || (displayId < 0)) return true;
+				int act = e.getActionMasked();
+				if ((act != MotionEvent.ACTION_DOWN) && (act != MotionEvent.ACTION_MOVE) && (act != MotionEvent.ACTION_UP)
+						&& (act != MotionEvent.ACTION_CANCEL)) return true;
+				if (act == MotionEvent.ACTION_DOWN) downTime = android.os.SystemClock.uptimeMillis();
+				var data = android.os.Parcel.obtain();
+				try {
+					data.writeInt(displayId);
+					data.writeInt(act);
+					data.writeFloat(e.getX());
+					data.writeFloat(e.getY());
+					data.writeLong(downTime);
+					svc.transact(VdService.T_TOUCH, data, null, android.os.IBinder.FLAG_ONEWAY);
+				} catch (Throwable ignore) {
+				} finally {
+					data.recycle();
+				}
+				return true;
+			});
+		}
+
+		private static void key(int code) {
+			if ((svc == null) || (displayId < 0)) return;
+			var data = android.os.Parcel.obtain();
+			try {
+				data.writeInt(displayId);
+				data.writeInt(code);
+				svc.transact(VdService.T_KEY, data, null, android.os.IBinder.FLAG_ONEWAY);
+			} catch (Throwable ignore) {
+			} finally {
+				data.recycle();
+			}
+		}
+
+		private static void releaseDisplay() {
+			if ((svc == null) || (displayId < 0)) return;
+			displayId = -1;
+			var data = android.os.Parcel.obtain();
+			try {
+				svc.transact(VdService.T_RELEASE, data, null, android.os.IBinder.FLAG_ONEWAY);
+			} catch (Throwable ignore) {
+			} finally {
+				data.recycle();
+			}
+		}
+
+		static boolean hide(MainActivityDelegate a) {
+			if ((root == null) || !(root.getParent() instanceof ViewGroup g)) return false;
+			g.removeView(root);
+			root = null;
+			releaseDisplay();
+			return true;
+		}
+
+		static void close(MainActivityDelegate a) {
+			hide(a);
+		}
+	}
+
 	// ---- Sürücü şeridi: araçta solda dikey, telefonda altta yatay ----
 	static final int RAIL_DP = 64;
 
@@ -5115,6 +6096,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			} catch (Throwable ignore) {
 			}
 			Msgs.attach(a);
+			Splash.show(a);
 			ViewGroup content = a.findViewById(android.R.id.content);
 			if (!(content instanceof FrameLayout fl) || fl.findViewWithTag(TAG) != null) return;
 			Context ctx = fl.getContext();
@@ -5291,6 +6273,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			// birkaç saniye görünür ve tam ekrandan çıkarır (küçültme düğmesiyle uğraşmadan).
 			final boolean[] webFs = {false};
 			final long[] fsShowUntil = {0};
+			final Runnable[] this_fsHide = {null};
+			final boolean[] ybPaused = {false};
 			final int[] liftH = {0};
 			View webBack = circle(ctx, d, IC_BACK, 50, GOLD, 0x8C0B0B0C, 0x66D9B25E, 1, v -> {
 				if (webFs[0]) {
@@ -5316,17 +6300,99 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					Gravity.BOTTOM | Gravity.START);
 			wbhlp.setMargins((int) (12 * d), 0, 0, webBackBottom + (int) (60 * d));
 			fl.addView(webBackHome, wbhlp);
+			// YouTube tam ekran: TV'deki gibi büyük düğmeler (10 sn geri · Oynat/Durdur · 10 sn ileri).
+			// Ekrana dokununca 4 sn görünür.
+			FrameLayout ytBig = new FrameLayout(ctx);
+			ytBig.setBackgroundColor(0x59000000);
+			ytBig.setElevation(19 * d);
+			ytBig.setVisibility(View.GONE);
+			LinearLayout ybRow = new LinearLayout(ctx);
+			ybRow.setOrientation(LinearLayout.HORIZONTAL);
+			ybRow.setGravity(Gravity.CENTER);
+			LineIcon ybIc = new LineIcon(IC_PAUSE, 0xFF111214, (int) (3f * d));
+			Runnable ybKeep = () -> {
+				fsShowUntil[0] = System.currentTimeMillis() + 7000;
+			};
+			java.util.function.Consumer<String> ytJs = js -> {
+				View w = findYoutubeWeb(a);
+				if (w instanceof android.webkit.WebView wv) wv.evaluateJavascript(js, r -> {
+					if ("true".equals(r)) {
+						ybIc.setType(IC_PLAY2);
+						ybPaused[0] = true;
+					} else if ("false".equals(r)) {
+						ybIc.setType(IC_PAUSE);
+						ybPaused[0] = false;
+					}
+				});
+			};
+			View ybBack = circle(ctx, d, IC_PREV, 72, 0xFFFFFFFF, 0xCC0B0B0C, 0x33FFFFFF, 1, v -> {
+				ybKeep.run();
+				ytJs.accept("(function(){var v=document.querySelector('video');if(v)v.currentTime=Math.max(0,v.currentTime-10);return v?v.paused:null})()");
+			});
+			ImageView ybPlay = new ImageView(ctx);
+			ybPlay.setImageDrawable(ybIc);
+			int ybp = (int) (30 * d);
+			ybPlay.setPadding(ybp, ybp, ybp, ybp);
+			GradientDrawable ybbg = new GradientDrawable();
+			ybbg.setShape(GradientDrawable.OVAL);
+			ybbg.setColor(AMBER);
+			ybPlay.setBackground(ybbg);
+			ybPlay.setElevation(6 * d);
+			ybPlay.setContentDescription("Oynat / Durdur");
+			ybPlay.setOnClickListener(v -> {
+				ybKeep.run();
+				ytJs.accept("(function(){var v=document.querySelector('video');if(!v)return null;"
+						+ "if(v.paused){v.play();return false;}window.__seyirAllowPause=Date.now()+2000;v.pause();return true})()");
+			});
+			View ybFwd = circle(ctx, d, IC_NEXT, 72, 0xFFFFFFFF, 0xCC0B0B0C, 0x33FFFFFF, 1, v -> {
+				ybKeep.run();
+				ytJs.accept("(function(){var v=document.querySelector('video');if(v)v.currentTime=Math.min(v.duration||1e9,v.currentTime+10);return v?v.paused:null})()");
+			});
+			ybBack.setContentDescription("10 saniye geri");
+			ybFwd.setContentDescription("10 saniye ileri");
+			ybRow.addView(ybBack, new LinearLayout.LayoutParams((int) (72 * d), (int) (72 * d)));
+			var yblp = new LinearLayout.LayoutParams((int) (110 * d), (int) (110 * d));
+			yblp.setMargins((int) (32 * d), 0, (int) (32 * d), 0);
+			ybRow.addView(ybPlay, yblp);
+			ybRow.addView(ybFwd, new LinearLayout.LayoutParams((int) (72 * d), (int) (72 * d)));
+			ytBig.addView(ybRow, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+					ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+			fl.addView(ytBig, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.MATCH_PARENT));
+			// Karartmaya (düğmeler dışına) dokununca gizle
+			ytBig.setOnClickListener(v -> {
+				fsShowUntil[0] = 0;
+				setVis(ytBig, false);
+				setVis(webBack, false);
+			});
+
 			// Ekrana her dokunuşu yakalayan görünmez katman (dokunuşu yutmaz, alttakine geçer)
 			Runnable fsHide = () -> {
-				if (webFs[0] && System.currentTimeMillis() >= fsShowUntil[0]) setVis(webBack, false);
+				// Video durdurulmuşsa büyük düğmeler ekranda kalsın (TV'deki gibi)
+				if (webFs[0] && ybPaused[0] && (ytBig.getVisibility() == View.VISIBLE)) {
+					fsShowUntil[0] = System.currentTimeMillis() + 2000;
+				}
+				if (webFs[0] && System.currentTimeMillis() >= fsShowUntil[0]) {
+					setVis(webBack, false);
+					setVis(ytBig, false);
+				} else if (webFs[0]) {
+					webBack.postDelayed(this_fsHide[0], fsShowUntil[0] - System.currentTimeMillis() + 100);
+				}
 			};
+			this_fsHide[0] = fsHide;
 			View touchCatcher = new View(ctx);
 			touchCatcher.setElevation(100 * d);
 			touchCatcher.setOnTouchListener((v, e) -> {
 				if (e.getActionMasked() == MotionEvent.ACTION_DOWN) lastTouch = SystemClock.uptimeMillis();
 				if (webFs[0] && e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+					boolean wasShown = System.currentTimeMillis() < fsShowUntil[0];
 					fsShowUntil[0] = System.currentTimeMillis() + 4000;
 					setVis(webBack, true);
+					if (isYoutube(a.getActiveFragment()) && !wasShown) {
+						fsShowUntil[0] = System.currentTimeMillis() + 7000;
+						setVis(ytBig, true);
+						ytJs.accept("(function(){var v=document.querySelector('video');return v?v.paused:null})()");
+					}
 					webBack.removeCallbacks(fsHide);
 					webBack.postDelayed(fsHide, 4100);
 				}
@@ -5798,7 +6864,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				wbar.update(browser);
 				boolean ytm = show && Dock.isYtMusic(a, f);
 				ytmD.update(ytm);
-				boolean ytp = show && isYoutube(f);
+				// Normal YouTube (ayar): Seyir'in YouTube ekranı (hızlı erişim, yan liste, bölme) kapalı,
+				// YouTube kendi sayfası ve oynatıcısıyla açılır; Seyir'in Geri / Ana sayfa düğmeleri kalır
+				boolean ytp = show && isYoutube(f) && !ytPlain(a);
 				ytH.update(ytp);
 				if (bar.getVisibility() != (barShow ? View.VISIBLE : View.GONE))
 					bar.setVisibility(barShow ? View.VISIBLE : View.GONE);
@@ -5924,6 +6992,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				setVis(webHome, isWeb(f) && !show && !vbShow);
 				// Geri düğmesi: normal web ekranında hep, tam ekranda dokununca 4 sn
 				webFs[0] = isWeb(f) && !show && !vbShow;
+				if (!(webFs[0] && isYoutube(f))) setVis(ytBig, false);
 				setVis(webBack, ((show && isWeb(f)) && !browser && !ytm && !ytp)
 						|| (webFs[0] && System.currentTimeMillis() < fsShowUntil[0]));
 				// Yatay ekranda web sayfası soldan 64 dp kayar: düğmeler bu boş şeritte durur,
@@ -5956,7 +7025,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					wb3.leftMargin = wbLeft;
 					webBackHome.setLayoutParams(wb3);
 				}
-				setVis(ytSplit, isYoutube(f) && !show && !vbShow);
+				setVis(ytSplit, isYoutube(f) && !show && !vbShow && !ytPlain(a));
 				setVis(splitBtn, isYoutube(f) || (video && !home0 && !isWeb(f)));
 				if (isYoutube(f)) applyYoutubeSplit(a, false);
 
@@ -6023,11 +7092,21 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		private static boolean ytSplitOn(MainActivityDelegate a) {
+			if (ytPlain(a)) return false;
 			return a.getContext().getSharedPreferences("seyir_home", Context.MODE_PRIVATE)
 					.getBoolean("yt_split", false);
 		}
 
 		/** YouTube: video solda, sıradaki videolar / sayfa sağda. Seçim hatırlanır. */
+		/** Ayar: YouTube normal (kendi sayfası ve oynatıcısı) mı açılsın. */
+		static boolean ytPlain(MainActivityDelegate a) {
+			try {
+				return a.getPrefs().getBooleanPref(Drive.YT_PLAIN);
+			} catch (Throwable ex) {
+				return true;
+			}
+		}
+
 		static void toggleYoutubeSplit(MainActivityDelegate a) {
 			boolean on = !ytSplitOn(a);
 			a.getContext().getSharedPreferences("seyir_home", Context.MODE_PRIVATE).edit()
@@ -7885,17 +8964,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (imm != null) imm.hideSoftInputFromWindow(v.getWindowToken(), 0);
 		}
 
+		/**
+		 * Geri: YouTube'u kapatıp doğrudan Seyir ana sayfasına döner (videoyu da kapatır).
+		 * Eskiden sayfa geçmişinde geri gidiyordu; izlenen videolar arasında dönüp duruyor,
+		 * YouTube'dan çıkılamıyordu.
+		 */
 		private void back() {
-			android.webkit.WebView wv = web();
-			if (!hubMode && (wv != null) && wv.canGoBack()) {
-				wv.goBack();
-				return;
-			}
-			if (!hubMode) {
-				hubMode = true;
-				refresh();
-				return;
-			}
 			if (!seyirBack(a)) a.onBackPressed();
 		}
 
@@ -8462,6 +9536,20 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			o.pref = Drive.RESUME;
 			o.ctitle = "Kaldığın yerden başla";
 			o.csubtitle = "Seyir açılınca en son dinlenen radyo ya da kanal kendiliğinden açılır";
+		});
+		conn.addBooleanPref(o -> {
+			o.store = store;
+			o.pref = Drive.YTM_APP;
+			o.ctitle = "YouTube Müzik uygulamayla";
+			o.csubtitle = "Telefondaki YouTube Müzik uygulaması arkada çalar, Seyir'in müzik ekranından kumanda edilir. "
+					+ "Uygulama yoksa ya da kapalıysa web sayfası açılır";
+		});
+		conn.addBooleanPref(o -> {
+			o.store = store;
+			o.pref = Drive.YT_PLAIN;
+			o.ctitle = "YouTube normal açılsın";
+			o.csubtitle = "YouTube kendi sayfası ve oynatıcısıyla (tam ekran dahil) açılır. Kapalıysa Seyir'in "
+					+ "YouTube ekranı (hızlı erişim, yan liste, bölme)";
 		});
 		conn.addBooleanPref(o -> {
 			o.store = store;
@@ -9474,6 +10562,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 							if (!pin.remove(ap.pkg)) pin.add(ap.pkg);
 							savePinned(ctx, pin);
 							ad.notifyDataSetChanged();
+						} else if (a.isCarActivity() && !me.aap.fermata.FermataApplication.get().isMirroringMode()
+								&& VdScreen.available()) {
+							// Shizuku: uygulama görünmez arka ekranda çalışır, araç ekranında gösterilir
+							VdScreen.open(a, ap.pkg, ap.cls, ap.label);
 						} else if (a.isCarActivity() && !me.aap.fermata.FermataApplication.get().isMirroringMode()) {
 							// Android Auto, telefon uygulamalarını Seyir'in araç ekranında açmaya izin vermez.
 							Toast.makeText(ctx, "Araç ekranında açmak için Android Auto menüsünden "
@@ -9740,6 +10832,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	// çalışmayan radyoları bulma, internet tasarrufu, tuş kısayolları
 	// =====================================================================================
 	static final class Drive {
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> YTM_APP =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_YTM_APP", true);
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> YT_PLAIN =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_YT_PLAIN", true);
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> MSG_READ =
 				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_MSG_READ", true);
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> SEYIR_MAP =
