@@ -3651,7 +3651,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			mirror = me.aap.fermata.FermataApplication.get().isMirroringMode();
 		} catch (Throwable ignore) {
 		}
-		if (!a.isCarActivity() || mirror) {
+		if (!a.isCarActivity() || mirror || VdScreen.available()) {
+			// Shizuku varsa yansıtmaya geçme: uygulamalar Seyir'in araç ekranında, arka ekranda açılır
 			AppsPanel.show(a);
 			return;
 		}
