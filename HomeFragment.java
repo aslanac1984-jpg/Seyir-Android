@@ -6322,7 +6322,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				}
 			});
 			webBack.setContentDescription("Geri");
-			webBack.setElevation(18 * d);
+			webBack.setElevation(21 * d);
 			webBack.setVisibility(View.GONE);
 			final int webBackBottom = (int) (60 * d);
 			var wblp = new FrameLayout.LayoutParams((int) (50 * d), (int) (50 * d),
@@ -6331,7 +6331,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			fl.addView(webBack, wblp);
 			View webBackHome = circle(ctx, d, IC_HOME, 50, 0xFFFFFFFF, 0x8C0B0B0C, 0x55FFFFFF, 1, v -> home(a));
 			webBackHome.setContentDescription("Ana ekran");
-			webBackHome.setElevation(18 * d);
+			webBackHome.setElevation(21 * d);
 			webBackHome.setVisibility(View.GONE);
 			var wbhlp = new FrameLayout.LayoutParams((int) (50 * d), (int) (50 * d),
 					Gravity.BOTTOM | Gravity.START);
