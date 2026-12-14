@@ -5188,7 +5188,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private static TextView tTitle, tArtist, tApp, tPos, tDur;
 		private static android.widget.SeekBar seek;
 		private static LineIcon playIc;
-		private static boolean dragging;
+		private static boolean dragging, builtPortrait;
 
 		static boolean enabled(MainActivityDelegate a) {
 			try {
@@ -5405,8 +5405,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (!(c instanceof FrameLayout fl)) return;
 			Context ctx = a.getContext();
 			float d = ctx.getResources().getDisplayMetrics().density;
-			boolean phone = phoneRail(a);
-			if ((root == null) || (root.getContext() != ctx)) build(a, ctx, d, phone);
+			// Dik ekranda düğmeler altta, yatayda (araç ya da yan çevrilmiş telefon) solda
+			boolean land = fl.getWidth() > fl.getHeight();
+			boolean phone = !land;
+			if ((root == null) || (root.getContext() != ctx) || (builtPortrait != phone)) {
+				if ((root != null) && (root.getParent() instanceof ViewGroup g0)) g0.removeView(root);
+				builtPortrait = phone;
+				build(a, ctx, d, phone);
+			}
 			if (root.getParent() instanceof ViewGroup g && g != fl) g.removeView(root);
 			if (root.getParent() == null) fl.addView(root, new FrameLayout.LayoutParams(
 					ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
