@@ -5478,7 +5478,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		static void persist() {
 			MAPS_H.removeCallbacks(SAVE);
-			MAPS_H.postDelayed(SAVE, 1500);
+			MAPS_H.postDelayed(SAVE, 400);
 		}
 
 		private static void saveNow() {
@@ -5634,6 +5634,16 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			String conv = cs(e.getCharSequence(android.app.Notification.EXTRA_CONVERSATION_TITLE));
 			String who = cs(e.getCharSequence(android.app.Notification.EXTRA_TITLE));
 			String text = cs(e.getCharSequence(android.app.Notification.EXTRA_TEXT));
+			// Kendi adımız (WhatsApp'ta "Siz"): bizim yazdıklarımız ayrı bir kişi gibi görünmesin
+			String self = cs(e.getCharSequence("android.selfDisplayName"));
+			try {
+				if (self.isEmpty() && (e.getParcelable("android.messagingUser") instanceof android.app.Person sp))
+					self = cs(sp.getName());
+			} catch (Throwable ignore) {
+			}
+			final String selfName = self;
+			String title = conv.isEmpty() ? who : conv;
+			boolean mineLast = false;
 			// Sohbet biçimi: son mesaj ve gönderen
 			try {
 				android.os.Parcelable[] ms = e.getParcelableArray(android.app.Notification.EXTRA_MESSAGES);
@@ -5643,7 +5653,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					if (snd.isEmpty() && (b.getParcelable("sender_person") instanceof android.app.Person pp))
 						snd = cs(pp.getName());
 					if (!t.isEmpty()) text = t;
-					if (!snd.isEmpty()) who = conv.isEmpty() ? snd : (conv + " · " + snd);
+					if (snd.isEmpty() || isSelf(snd, selfName)) {
+						mineLast = true;
+						who = title;
+					} else {
+						who = conv.isEmpty() ? snd : (conv + " · " + snd);
+					}
 				}
 			} catch (Throwable ignore) {
 			}
@@ -5662,8 +5677,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						String snd = cs(b.getCharSequence("sender"));
 						if (snd.isEmpty() && (b.getParcelable("sender_person") instanceof android.app.Person pp))
 							snd = cs(pp.getName());
-						String w = snd.isEmpty() ? who : (conv.isEmpty() ? snd : (conv + " · " + snd));
-						if (!conv.isEmpty() && snd.isEmpty()) w = who;
+						boolean meI = snd.isEmpty() || isSelf(snd, selfName);
+						String w = meI ? title : (conv.isEmpty() ? snd : (conv + " · " + snd));
 						boolean dup = false;
 						synchronized (list) {
 							for (M o : list)
@@ -5680,7 +5695,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						pm.text = t;
 						long tm = b.getLong("time", 0);
 						pm.at = (tm > 0) ? tm : System.currentTimeMillis() - (ms.length - i) * 1000L;
-						pm.mine = snd.isEmpty();
+						pm.mine = meI;
 						pm.seen = pm.mine;
 						synchronized (list) {
 							list.add(pm);
@@ -5705,6 +5720,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			m.who = who;
 			m.text = text;
 			m.at = now;
+			m.mine = mineLast;
+			m.seen = mineLast;
 			if (n.actions != null) for (android.app.Notification.Action ac : n.actions) {
 				if ((ac.getRemoteInputs() != null) && (ac.getRemoteInputs().length > 0)
 						&& ((m.reply == null) || (ac.getSemanticAction() == android.app.Notification.Action.SEMANTIC_ACTION_REPLY)))
@@ -5722,8 +5739,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				return;
 			}
 			persist();
-			MAPS_H.post(() -> arrived(m));
+			if (!m.mine) MAPS_H.post(() -> arrived(m)); // kendi yazdığımız: kart / sesli okuma yok
 			MAPS_H.post(MsgScreen::refresh);
+		}
+
+		static boolean isSelf(String snd, String self) {
+			if (snd == null) return true;
+			String x = snd.trim().toLowerCase(java.util.Locale.ROOT);
+			return x.equals("siz") || x.equals("sen") || x.equals("you") || x.equals("ben")
+					|| ((self != null) && !self.isEmpty() && snd.trim().equalsIgnoreCase(self.trim()));
 		}
 
 		private static String appName(String pkg) {
@@ -12181,6 +12205,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				for (Msgs.M x : Msgs.list) {
 					if ((filter != 0) && (group(x) != filter)) continue;
 					if (sms && (group(x) == 2)) continue; // SMS'ler telefonun kaydından geliyor
+					if (Msgs.isSelf(x.who, null)) continue; // eski sürümde "Siz" diye kaydedilenler
 					m.putIfAbsent(key(x), x);
 				}
 			}
@@ -12242,7 +12267,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			LinearLayout root = new LinearLayout(ctx);
 			root.setTag(TAG);
 			root.setOrientation(portrait ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-			root.setBackgroundColor((tc[0] & 0x00FFFFFF) | 0xFA000000);
+			root.setBackgroundColor(tc[0] | 0xFF000000);
 			root.setClickable(true);
 			root.setElevation(24 * d);
 
@@ -12251,7 +12276,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			rail.setGravity(Gravity.CENTER);
 			int rp = (int) (10 * d);
 			rail.setPadding(rp, rp, rp, rp);
-			rail.setBackgroundColor(tc[1]);
+			rail.setBackgroundColor(tc[1] | 0xFF000000);
 			rail.addView(Dock.circle(ctx, d, IC_BACK, 48, 0xFFFF6B6B, tc[1], 0xFFE24B4A, 1, v -> hide(a)));
 			rail.addView(new View(ctx), portrait ? new LinearLayout.LayoutParams((int) (10 * d), 1)
 					: new LinearLayout.LayoutParams(1, (int) (10 * d)));
@@ -13063,7 +13088,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			root.setTag(TAG);
 			root.setTag(R.id.home_fragment, mode);
 			root.setOrientation(portrait ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-			root.setBackgroundColor((tc[0] & 0x00FFFFFF) | 0xFA000000);
+			root.setBackgroundColor(tc[0] | 0xFF000000);
 			root.setClickable(true);
 			root.setElevation(24 * d);
 
