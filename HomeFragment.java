@@ -10475,6 +10475,66 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 		}
 
+		private long lastOtherCheck, otherSeenAt, adAt;
+		private double prevC;
+		private String prevVid = "";
+		private int resumes;
+
+		/**
+		 * Telefondaki YouTube Müzik uygulaması da çalarsa (aynı hesap aynı anda iki yerde çalamaz,
+		 * YouTube birini durdurur) uygulamayı duraklatır. Seyir'deki şarkı bu yüzden durduysa ya da
+		 * başa sardıysa kaldığı yerden devam ettirir.
+		 */
+		private void conflict(boolean playing, double c, String vid) {
+			long now = SystemClock.uptimeMillis();
+			if (playing && (now - lastOtherCheck > 2000)) {
+				lastOtherCheck = now;
+				if (pauseOtherYtm()) otherSeenAt = now;
+			}
+			if (!vid.equals(prevVid)) {
+				prevVid = vid;
+				resumes = 0;
+			} else if (lastPlaying && !playing && !userPaused && (prevC > 3) && (dur > 0) && (prevC < dur - 3)
+					&& (resumes < 3)) {
+				// Kendiliğinden durdu: başa sardıysa (YouTube "başka cihazda çalıyor" diye durdurunca böyle oluyor)
+				// ya da az önce telefondaki uygulama da çalıyordu
+				boolean reset = c < 1;
+				if (!pauseOtherYtm() && !reset && (now - otherSeenAt > 6000)) {
+					prevC = c;
+					return;
+				}
+				resumes++;
+				final double at = reset ? prevC : c;
+				root.postDelayed(() -> js("(function(){try{var v=document.querySelector('video');if(v){if(v.currentTime<1)v.currentTime="
+						+ String.format(java.util.Locale.US, "%.1f", at) + ";var p=v.play();if(p&&p.catch)p.catch(function(){"
+						+ "var b=document.querySelector('ytmusic-player-bar #play-pause-button');if(b)b.click();});}}catch(e){}})()"), 700);
+			}
+			prevC = c;
+		}
+
+		/** Telefondaki YouTube Müzik uygulaması çalıyorsa duraklatır; true: çalıyordu. */
+		private boolean pauseOtherYtm() {
+			try {
+				Context ctx = root.getContext();
+				if (!Ext.granted(ctx)) return false;
+				var m = (android.media.session.MediaSessionManager) ctx.getSystemService(Context.MEDIA_SESSION_SERVICE);
+				if (m == null) return false;
+				boolean any = false;
+				for (var mc : m.getActiveSessions(new android.content.ComponentName(ctx,
+						me.aap.fermata.media.service.MediaSessionListener.class))) {
+					String p = mc.getPackageName();
+					if ((p == null) || p.equals(ctx.getPackageName()) || !p.contains("youtube.music")) continue;
+					if (Ext.isPlaying(mc)) {
+						mc.getTransportControls().pause();
+						any = true;
+					}
+				}
+				return any;
+			} catch (Throwable ex) {
+				return false;
+			}
+		}
+
 		/** Çalan şarkıyı sayfayı yenileyerek yeniden açar; at > 0 ise o saniyeden devam eder. */
 		private void reopen(double at) {
 			android.webkit.WebView wv = web();
