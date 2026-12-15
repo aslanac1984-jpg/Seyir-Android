@@ -674,3 +674,10 @@ patch("fermata/src/main/AndroidManifest.xml",
       "    <!-- seyirPhonePerms -->\n"
       "    <queries>\n",
       "seyirPhonePerms")
+
+# Seyir Mesajlar: sesle yeni SMS (seyirSmsPerm)
+patch("fermata/src/main/AndroidManifest.xml",
+      "    <!-- seyirPhonePerms -->\n",
+      "    <uses-permission android:name=\"android.permission.SEND_SMS\" />\n"
+      "    <!-- seyirPhonePerms --><!-- seyirSmsPerm -->\n",
+      "seyirSmsPerm")
