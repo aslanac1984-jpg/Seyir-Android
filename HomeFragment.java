@@ -6213,6 +6213,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		static final int T_CREATE = 1, T_LAUNCH = 2, T_TOUCH = 3, T_RELEASE = 4, T_KEY = 5;
 		private final Context base;
 		private android.hardware.display.VirtualDisplay vd;
+		private int lastFlags;
 
 		public VdService() {
 			this(null);
@@ -6263,14 +6264,22 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			int flags = 1 /*PUBLIC*/ | 8 /*OWN_CONTENT_ONLY*/ | 64 /*SUPPORTS_TOUCH*/ | 256 /*DESTROY_CONTENT_ON_REMOVAL*/
 					| 1024 /*TRUSTED*/ | 2048 /*OWN_DISPLAY_GROUP*/ | 4096 /*ALWAYS_UNLOCKED*/ | 8192 /*TOUCH_FEEDBACK_DISABLED*/;
 			if (android.os.Build.VERSION.SDK_INT >= 34) flags |= 16384 /*OWN_FOCUS*/;
-			try {
-				vd = dm.createVirtualDisplay("seyir-arka-ekran", w, h, dpi, sf, flags);
-			} catch (SecurityException ex) {
-				// Bazı sürümler güvenilir ekrana izin vermez: güvenilmez dene
-				flags &= ~(1024 | 2048 | 4096 | 16384);
-				vd = dm.createVirtualDisplay("seyir-arka-ekran", w, h, dpi, sf, flags);
+			// İzinleri tek tek bırakarak dene. Önceden biri reddedilince hepsi birden bırakılıyordu;
+			// o zaman telefonun ekranı kapanınca arka ekrandaki uygulama da uyuyordu (kendi ekran grubu yok).
+			// Sıra: odak → kilitsiz → kendi ekran grubu → güvenilir.
+			int[] drop = {0, 16384, 4096, 2048, 1024};
+			SecurityException last = null;
+			for (int dr : drop) {
+				flags &= ~dr;
+				try {
+					vd = dm.createVirtualDisplay("seyir-arka-ekran", w, h, dpi, sf, flags);
+					lastFlags = flags;
+					return vd.getDisplay().getDisplayId();
+				} catch (SecurityException ex) {
+					last = ex;
+				}
 			}
-			return vd.getDisplay().getDisplayId();
+			throw last;
 		}
 
 		private void release() {
@@ -6343,6 +6352,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						if (reply != null) {
 							reply.writeInt(id);
 							reply.writeString(err);
+							reply.writeInt(lastFlags);
 						}
 						return true;
 					}
@@ -6446,6 +6456,18 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		static void open(MainActivityDelegate a, String pkg, String cls, String label) {
 			curComp = pkg + "/" + cls;
 			curLabel = label;
+			// Seyir'de çalan radyo / kanal sesi bırakmazsa telefon uygulamasının sesi çıkmıyor: Seyir'i durdur
+			try {
+				var cb = a.getMediaSessionCallback();
+				if ((cb != null) && cb.isPlaying()) cb.onStop();
+			} catch (Throwable ignore) {
+			}
+			try {
+				android.webkit.WebView w = webBrowserView(a);
+				if (w != null) w.evaluateJavascript(PAUSE_ALL_JS, null);
+				ytmPlaying = false;
+			} catch (Throwable ignore) {
+			}
 			ViewGroup c = a.findViewById(android.R.id.content);
 			if (!(c instanceof FrameLayout fl)) return;
 			Context ctx = a.getContext();
@@ -6514,6 +6536,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 							svc.transact(VdService.T_CREATE, data, rep, 0);
 							int id = rep.readInt();
 							String err = rep.readString();
+							int fl = 0;
+							try {
+								fl = rep.readInt();
+							} catch (Throwable ignore) {
+							}
+							final int gotFlags = fl;
 							if (id < 0) {
 								MAPS_H.post(() -> msg.setText("Arka ekran açılamadı:\n" + err
 										+ "\n\nTelefon bu özelliğe izin vermiyor olabilir."));
@@ -6531,6 +6559,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 							MAPS_H.post(() -> {
 								if ((out != null) && out.contains("Error")) msg.setText("Uygulama açılamadı:\n" + out);
 								else msg.setVisibility(View.GONE);
+								// Kendi ekran grubu ve kilitsiz ekran yoksa telefon kilitlenince uygulama uyur
+								if ((id >= 0) && ((gotFlags & (2048 | 4096)) != (2048 | 4096)))
+									toast(ctx, "Telefon tam izin vermedi: telefonun ekranı kapanınca uygulama durabilir");
 							});
 						} catch (Throwable ex) {
 							MAPS_H.post(() -> msg.setText("Arka ekran hatası: " + ex));
