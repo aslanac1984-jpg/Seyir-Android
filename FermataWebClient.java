@@ -280,7 +280,10 @@ public class FermataWebClient extends WebViewClientCompat {
 			  Object.defineProperty(document, 'visibilityState', {configurable: true, get: function(){return 'visible';}});
 			  Object.defineProperty(document, 'webkitHidden', {configurable: true, get: function(){return false;}});
 			} catch (e) {}
-			var KEYS = ['adPlacements', 'playerAds', 'adSlots', 'adBreakHeartbeatParams'];
+			// YouTube Muzik: reklam bilgisini cevaptan silmek sarkilari ~40. saniyede durduruyor / atlatiyordu
+			// (YouTube reklamsiz cevapta yayini kesiyor). Orada yalnizca reklam sessiz + hizli gecilir.
+			var ytm = location.hostname === 'music.youtube.com';
+			var KEYS = ytm ? [] : ['adPlacements', 'playerAds', 'adSlots', 'adBreakHeartbeatParams'];
 			function strip(o) {
 			  try {
 			    if (o && typeof o === 'object') {
@@ -290,9 +293,11 @@ public class FermataWebClient extends WebViewClientCompat {
 			  } catch (e) {}
 			  return o;
 			}
+			if (!ytm) {
 			try { var jp = JSON.parse; JSON.parse = function() { return strip(jp.apply(this, arguments)); }; } catch (e) {}
 			try { var rj = Response.prototype.json; Response.prototype.json = function() { return rj.call(this).then(strip); }; } catch (e) {}
-			try {
+			}
+			if (!ytm) try {
 			  var ipr = strip(window.ytInitialPlayerResponse);
 			  Object.defineProperty(window, 'ytInitialPlayerResponse', {configurable: true,
 			    get: function(){return ipr;}, set: function(x){ipr = strip(x);}});
@@ -396,11 +401,31 @@ public class FermataWebClient extends WebViewClientCompat {
 		return false;
 	}
 
+	/**
+	 * YouTube Muzik'in kendi istatistik / izleme istekleri engellenmez: engellenince YouTube
+	 * sarkiyi bir sure sonra durduruyordu. Reklam sunuculari (doubleclick vb.) yine engellenir.
+	 */
+	private static boolean musicTracking(WebResourceRequest r) {
+		try {
+			String host = r.getUrl().getHost();
+			if ((host == null) || !host.toLowerCase().endsWith("youtube.com")) return false;
+			if (host.toLowerCase().startsWith("music.")) return true;
+			java.util.Map<String, String> h = r.getRequestHeaders();
+			if (h == null) return false;
+			for (java.util.Map.Entry<String, String> e : h.entrySet()) {
+				if ("referer".equalsIgnoreCase(e.getKey()) && (e.getValue() != null)
+						&& e.getValue().contains("music.youtube.com")) return true;
+			}
+		} catch (Throwable ignore) {
+		}
+		return false;
+	}
+
 	@Override
 	public WebResourceResponse shouldInterceptRequest(@NonNull WebView view,
 																										@NonNull WebResourceRequest request) {
 		try {
-			if (!request.isForMainFrame() && isAdRequest(request.getUrl())) {
+			if (!request.isForMainFrame() && isAdRequest(request.getUrl()) && !musicTracking(request)) {
 				return new WebResourceResponse("text/plain", "utf-8",
 						new ByteArrayInputStream(new byte[0]));
 			}

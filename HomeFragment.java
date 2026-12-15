@@ -10069,6 +10069,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					userPaused = false;
 					nudges = 0;
 					startTries = 0;
+					reopens = 0;
 					if ((pendV != null) && !vid.isEmpty() && pendV.equals(vid)) pendV = null;
 					// Çalan şarkı listede vurgulansın
 					render();
@@ -10127,7 +10128,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private double lastC = -1, seekTo;
 		private String seekVid = "";
 		private long stuckSince, lastNudge, songAt, lastStart;
-		private int nudges, startTries;
+		private int nudges, startTries, reopens;
 		private boolean userPaused, lastPlaying;
 
 		/**
@@ -10241,10 +10242,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		/** Çalan şarkıyı sayfayı yenileyerek yeniden açar; at > 0 ise o saniyeden devam eder. */
 		private void reopen(double at) {
 			android.webkit.WebView wv = web();
-			if ((wv == null) || curVid.isEmpty()) return;
+			if ((wv == null) || curVid.isEmpty() || (reopens >= 2)) return;
+			reopens++;
 			seekVid = curVid;
 			seekTo = (at > 3) ? at : 0;
 			songAt = SystemClock.uptimeMillis();
+			startTries = 0; // yeniden açılınca kendiliğinden başlamazsa bekçi başlatsın
+			userPaused = false;
 			wv.loadUrl("https://music.youtube.com/watch?v=" + id(curVid) + (curList.isEmpty() ? "" : "&list=" + id(curList)));
 		}
 
