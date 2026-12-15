@@ -8501,42 +8501,137 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 	}
 
-	// ---- YouTube Müzik · Sürüş modu ----
+	// ---- YouTube Müzik: liste + açılır oynatıcı (arama, sekmeler, Sıradaki, Video) ----
+	// Şarkıları YouTube Müzik sayfasının kendisi çalar (reklam engelleyici açık); Seyir listeleri
+	// sayfanın kendi bağlantısıyla (giriş yaptıysan hesabınla) alır, oynatıcıyı sayfaya komut vererek yönetir.
 	static final class YtmDrive {
 		final FrameLayout root;
 		private final MainActivityDelegate a;
 		private final float d;
-		private final LinearLayout rail, panel;
+		private final LinearLayout rail, main, panel, listCol, listBox, tabsRow, backRow, msgBox, queueList;
+		private final FrameLayout queueBox;
+		private final View handle;
+		private final android.widget.ScrollView listScroll;
 		private FrameLayout artBox;
-		private LinearLayout right;
+		private LinearLayout right, ctl, chips;
 		private int orient = -1;
-		private final ImageView bBack, bPage, bSearch, bMic, bHome;
+		private final ImageView bBack, bPage, bSearch, bMic, bHome, sMic;
 		private final ImageView art, bLike, bPrev, bPlay, bNext, bRepeat;
 		private final LineIcon playIc, pageIc;
-		private final TextView title, artist, tPos, tDur, empty;
+		private final TextView title, artist, tPos, tDur, backTitle, msgText, msgBtn, cQueue, cVideo, cSize, sSite;
+		private final android.widget.EditText search;
 		private final android.widget.SeekBar seek;
 		private int styledTheme = -1;
-		private boolean shown, drive = true, dragging, firstPoll;
-		private String seenTitle = "";
+		private boolean shown, drive = true, dragging, firstPoll, hasSong, loadedOnce;
+		private String seenTitle = "", curVid = "", curList = "";
 		private final boolean phone;
 		private double dur;
 		private String artUrl = "";
 		private final Runnable poll = this::poll;
 
+		private static final int M_LIST = 0, M_SPLIT = 1, M_FULL = 2;
+		private int mode = M_LIST, cols = -1;
+
+		// Sekmeler: ad, browseId, giriş gerekir mi
+		private static final String[][] TABS = {
+				{"Önerilenler", "FEmusic_home", "0"},
+				{"Son çalınanlar", "FEmusic_history", "1"},
+				{"Beğenilenler", "VLLM", "1"},
+				{"Oynatma listeleri", "FEmusic_liked_playlists", "1"},
+				{"Abonelikler", "FEmusic_library_corpus_artists", "1"},
+		};
+		private int tab = 0;
+
+		/** Bir liste isteği: uç (browse / search), gövde, başlık, giriş gerekir mi. */
+		private static final class Req {
+			final String ep, body, title;
+			final boolean login;
+
+			Req(String ep, String body, String title, boolean login) {
+				this.ep = ep;
+				this.body = body;
+				this.title = title;
+				this.login = login;
+			}
+
+			String key() {
+				return ep + body;
+			}
+		}
+
+		private Req cur;
+		private final java.util.ArrayList<Req> stack = new java.util.ArrayList<>();
+		private final java.util.HashMap<String, org.json.JSONArray> cache = new java.util.HashMap<>();
+		private org.json.JSONArray items = new org.json.JSONArray();
+		private int reqSeq, cfgTries;
+		private String pendV, pendL;
+		private long pendAt;
+
+		private final android.util.LruCache<String, android.graphics.Bitmap> thumbs = new android.util.LruCache<>(120);
+		private static final java.util.concurrent.ExecutorService IMG = java.util.concurrent.Executors.newFixedThreadPool(3);
+
 		private static final String STATE_JS = "(function(){try{var v=document.querySelector('video');"
 				+ "var m=navigator.mediaSession&&navigator.mediaSession.metadata;var a='';"
 				+ "if(m&&m.artwork&&m.artwork.length){a=m.artwork[m.artwork.length-1].src;}"
 				+ "if(!a){var im=document.querySelector('ytmusic-player-bar img.image, ytmusic-player-bar img');if(im)a=im.src||'';}"
-				+ "var vid='';try{vid=new URLSearchParams(location.search).get('v')||'';}catch(e){}"
+				+ "var vid='',ls='';try{var q=new URLSearchParams(location.search);vid=q.get('v')||'';ls=q.get('list')||'';}catch(e){}"
 				+ "var lk=document.querySelector('ytmusic-player-bar ytmusic-like-button-renderer');"
 				+ "var rp=document.querySelector('ytmusic-player-bar .repeat');"
-				+ "return JSON.stringify({t:m?m.title:'',ar:m?m.artist:'',art:a,vid:vid,c:v?v.currentTime:0,"
+				+ "return JSON.stringify({t:m?m.title:'',ar:m?m.artist:'',art:a,vid:vid,ls:ls,c:v?v.currentTime:0,"
 				+ "d:(v&&isFinite(v.duration))?v.duration:0,p:v?!v.paused:false,"
 				+ "lk:lk?(lk.getAttribute('like-status')||''):'',"
 				+ "rp:rp?(rp.getAttribute('title')||rp.getAttribute('aria-label')||''):''});}catch(e){return '{}';}})()";
 
+		/**
+		 * Sayfaya bir kere kurulan yardımcı: YouTube Müzik'in kendi iç bağlantısı (youtubei) ile
+		 * liste ister, sonucu sade bir listeye çevirip window.__syr[id] içine koyar.
+		 */
+		private static final String API_JS = "(function(){if(window.__syq)return;window.__syr={};"
+				+ "function tx(o){if(!o)return '';if(o.simpleText)return o.simpleText;if(o.runs)return o.runs.map(function(r){return r.text}).join('');return ''}"
+				+ "function th(o){var b='';(function f(x,dp){if(b||!x||typeof x!='object'||dp>7)return;if(x.thumbnails&&x.thumbnails.length){b=x.thumbnails[x.thumbnails.length-1].url;return}for(var k in x)f(x[k],dp+1)})(o,0);return b}"
+				+ "function fe(o,key){var r=null;(function f(x,dp){if(r||!x||typeof x!='object'||dp>14)return;if(x[key]){r=x[key];return}for(var k in x){if(k=='menu')continue;f(x[k],dp+1)}})(o,0);return r}"
+				+ "function it(r,kind){var t='',s='';if(kind==1){var fc=r.flexColumns||[];var ss=[];for(var i=0;i<fc.length;i++){var c=fc[i].musicResponsiveListItemFlexColumnRenderer;var v=c?tx(c.text):'';if(i==0)t=v;else if(v)ss.push(v)}s=ss.join(' • ')}"
+				+ "else if(kind==2){t=tx(r.title);s=tx(r.subtitle)}else{t=tx(r.title);s=tx(r.shortBylineText)||tx(r.longBylineText)}"
+				+ "var o={t:t,s:s,i:th(r.thumbnail||r.thumbnailRenderer||{})};"
+				+ "if(r.playlistItemData&&r.playlistItemData.videoId)o.v=r.playlistItemData.videoId;if(r.videoId)o.v=r.videoId;"
+				+ "var ne=r.navigationEndpoint||{};if(ne.browseEndpoint&&ne.browseEndpoint.browseId)o.b=ne.browseEndpoint.browseId;"
+				+ "if(ne.watchEndpoint){o.v=ne.watchEndpoint.videoId||o.v;if(ne.watchEndpoint.playlistId)o.l=ne.watchEndpoint.playlistId;if(ne.watchEndpoint.index!=null)o.x=ne.watchEndpoint.index}"
+				+ "if(!o.b){var w=fe(r,'watchEndpoint');if(w){if(!o.v)o.v=w.videoId;if(!o.l&&w.playlistId)o.l=w.playlistId}}"
+				+ "if(!o.v&&!o.b){var wp=fe(r,'watchPlaylistEndpoint');if(wp&&wp.playlistId)o.l=wp.playlistId}"
+				+ "if(r.selected)o.cur=1;if(!o.v)delete o.v;return o}"
+				+ "function walk(j){var out=[];(function f(x,dp){if(!x||typeof x!='object'||dp>45||out.length>=90)return;"
+				+ "if(Array.isArray(x)){for(var i=0;i<x.length;i++)f(x[i],dp+1);return}"
+				+ "if(x.musicCarouselShelfBasicHeaderRenderer){var h=tx(x.musicCarouselShelfBasicHeaderRenderer.title);if(h)out.push({h:h});return}"
+				+ "if(x.musicCardShelfRenderer){var c=x.musicCardShelfRenderer;var o={t:tx(c.title),s:tx(c.subtitle),i:th(c.thumbnail||{})};"
+				+ "var n=(c.title&&c.title.runs&&c.title.runs[0].navigationEndpoint)||{};if(n.watchEndpoint)o.v=n.watchEndpoint.videoId;"
+				+ "if(n.browseEndpoint)o.b=n.browseEndpoint.browseId;if(o.t){out.push({h:'En iyi sonuç'});out.push(o)}if(c.contents)f(c.contents,dp+1);return}"
+				+ "if(x.musicShelfRenderer){var mh=tx(x.musicShelfRenderer.title);if(mh)out.push({h:mh});f(x.musicShelfRenderer.contents,dp+1);return}"
+				+ "if(x.musicResponsiveListItemRenderer){out.push(it(x.musicResponsiveListItemRenderer,1));return}"
+				+ "if(x.musicTwoRowItemRenderer){out.push(it(x.musicTwoRowItemRenderer,2));return}"
+				+ "if(x.playlistPanelVideoRenderer){out.push(it(x.playlistPanelVideoRenderer,3));return}"
+				+ "for(var k in x){if(k=='frameworkUpdates'||k=='responseContext'||k=='trackingParams'||k=='menu')continue;f(x[k],dp+1)}})(j,0);return out}"
+				+ "function hd(){return new Promise(function(res){var h={'Content-Type':'application/json',"
+				+ "'X-Goog-AuthUser':String(ytcfg.get('SESSION_INDEX')||0),'X-Origin':location.origin,"
+				+ "'X-Youtube-Client-Name':String(ytcfg.get('INNERTUBE_CONTEXT_CLIENT_NAME')||67),"
+				+ "'X-Youtube-Client-Version':String(ytcfg.get('INNERTUBE_CLIENT_VERSION')||'')};"
+				+ "var m=document.cookie.match(/(?:^|;\\s*)SAPISID=([^;]+)/)||document.cookie.match(/(?:^|;\\s*)__Secure-3PAPISID=([^;]+)/);"
+				+ "if(!m||!window.crypto||!crypto.subtle){res(h);return}var ts=Math.floor(Date.now()/1000);"
+				+ "crypto.subtle.digest('SHA-1',new TextEncoder().encode(ts+' '+m[1]+' '+location.origin)).then(function(b){"
+				+ "var s=Array.from(new Uint8Array(b)).map(function(x){return ('0'+x.toString(16)).slice(-2)}).join('');"
+				+ "h.Authorization='SAPISIDHASH '+ts+'_'+s;res(h)}).catch(function(){res(h)})})}"
+				+ "window.__syq=function(id,ep,body){try{if(!window.ytcfg||!ytcfg.get||!ytcfg.get('INNERTUBE_CONTEXT')){window.__syr[id]='{\"e\":\"noconfig\"}';return}"
+				+ "body.context=JSON.parse(JSON.stringify(ytcfg.get('INNERTUBE_CONTEXT')));"
+				+ "hd().then(function(h){return fetch('/youtubei/v1/'+ep+'?prettyPrint=false&key='+(ytcfg.get('INNERTUBE_API_KEY')||''),"
+				+ "{method:'POST',credentials:'include',headers:h,body:JSON.stringify(body)})}).then(function(r){return r.json()})"
+				+ ".then(function(j){window.__syr[id]=JSON.stringify({li:!!ytcfg.get('LOGGED_IN'),items:walk(j),err:j.error?String(j.error.message||j.error.code):''})})"
+				+ ".catch(function(e){window.__syr[id]=JSON.stringify({e:String(e)})})}catch(e){window.__syr[id]=JSON.stringify({e:String(e)})}}})();";
+
 		private static String click(String sel) {
 			return "(function(){try{var b=document.querySelector(\"" + sel + "\");if(b)b.click();}catch(e){}})()";
+		}
+
+		private static String id(String s) {
+			return (s == null) ? "" : s.replaceAll("[^\\w-]", "");
 		}
 
 		YtmDrive(MainActivityDelegate a, Context ctx, float d) {
@@ -8547,20 +8642,16 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			root.setElevation(16 * d);
 			root.setVisibility(View.GONE);
 
-			// Sürücü tarafı şerit: Geri · Sayfa/Sürüş · Ara ... Mikrofon · Ana sayfa
+			// Sürücü tarafı şerit: Geri · Sayfa/Seyir · Ara ... Mikrofon · Ana sayfa
 			rail = new LinearLayout(ctx);
 			rail.setOrientation(LinearLayout.VERTICAL);
 			rail.setGravity(Gravity.CENTER_HORIZONTAL);
 			rail.setPadding(0, (int) (10 * d), 0, (int) (10 * d));
 			bBack = btn(ctx, IC_BACK, "Geri", 46, v -> back());
 			pageIc = new LineIcon(IC_GRID, 0xFFFFFFFF, (int) (2.2f * d));
-			bPage = btn(ctx, IC_GRID, "YouTube Müzik sayfası / Sürüş modu", 46, v -> setDrive(!drive));
+			bPage = btn(ctx, IC_GRID, "YouTube Müzik sayfası / Seyir ekranı", 46, v -> setDrive(!drive));
 			bPage.setImageDrawable(pageIc);
-			bSearch = btn(ctx, IC_SEARCH, "Ara", 46, v -> {
-				setDrive(false);
-				js("(function(){try{var s=document.querySelector('ytmusic-search-box');if(s){var i=s.querySelector('input');"
-						+ "var p=s.querySelector('#placeholder')||s;p.click();if(i)i.focus();}}catch(e){}})()");
-			});
+			bSearch = btn(ctx, IC_SEARCH, "Ara", 46, v -> focusSearch());
 			bMic = btn(ctx, IC_MIC, "Sesli asistan", 46, v -> a.startVoiceAssistant());
 			bHome = btn(ctx, IC_HOME, "Ana sayfa", 46, v -> Dock.home(a));
 			rail.addView(bBack, lp(46, 0));
@@ -8579,29 +8670,28 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					Gravity.START));
 			if (phone) railToBottom(rs, rail, d);
 
-			// Sürüş paneli: büyük kapak · ad / sanatçı · süre · büyük düğmeler · hızlı listeler
+			main = new LinearLayout(ctx);
+			main.setOrientation(LinearLayout.VERTICAL);
+			main.setClickable(true);
+
+			// ---- Oynatıcı paneli: kapak · ad / sanatçı · süre · düğmeler · Sıradaki / Video ----
 			panel = new LinearLayout(ctx);
-			panel.setOrientation(LinearLayout.HORIZONTAL);
-			panel.setGravity(Gravity.CENTER_VERTICAL);
-			panel.setPadding((int) (24 * d), (int) (16 * d), (int) (24 * d), (int) (16 * d));
+			panel.setOrientation(LinearLayout.VERTICAL);
+			panel.setGravity(Gravity.CENTER);
+			panel.setPadding((int) (18 * d), (int) (14 * d), (int) (18 * d), (int) (8 * d));
 			panel.setClickable(true);
 			art = new ImageView(ctx);
 			art.setScaleType(ImageView.ScaleType.CENTER_CROP);
 			art.setClipToOutline(true);
-			art.setOutlineProvider(new android.view.ViewOutlineProvider() {
-				@Override
-				public void getOutline(View v, android.graphics.Outline o) {
-					o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), 18 * d);
-				}
-			});
+			art.setOutlineProvider(round(18));
 			artBox = new FrameLayout(ctx) {
 				@Override
 				protected void onMeasure(int w, int h) {
-					int sz = Math.min(MeasureSpec.getSize(w), MeasureSpec.getSize(h));
+					int ww = MeasureSpec.getSize(w), hh = MeasureSpec.getSize(h);
+					int sz = (hh == 0) ? ww : Math.min(ww, hh);
 					int spec = MeasureSpec.makeMeasureSpec(sz, MeasureSpec.EXACTLY);
 					super.onMeasure(spec, spec);
-					// Kare kapak ortada: kalan genişlik iki yana boşluk
-					setMeasuredDimension(MeasureSpec.getSize(w), sz);
+					setMeasuredDimension(ww, (hh == 0) ? sz : hh);
 				}
 
 				@Override
@@ -8609,29 +8699,28 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					View c = getChildAt(0);
 					if (c == null) return;
 					int sz = Math.min(r - l, b - t);
-					int x = ((r - l) - sz) / 2;
-					c.layout(x, 0, x + sz, sz);
+					int x = ((r - l) - sz) / 2, y = ((b - t) - sz) / 2;
+					c.layout(x, y, x + sz, y + sz);
 				}
 			};
 			artBox.addView(art, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 					ViewGroup.LayoutParams.MATCH_PARENT));
-			panel.addView(artBox, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.42f));
+			panel.addView(artBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
 			right = new LinearLayout(ctx);
 			right.setOrientation(LinearLayout.VERTICAL);
 			right.setGravity(Gravity.CENTER_VERTICAL);
-			right.setPadding((int) (24 * d), 0, 0, 0);
 			title = new TextView(ctx);
-			title.setTextSize(24);
+			title.setTextSize(22);
 			title.setTypeface(Typeface.DEFAULT_BOLD);
 			title.setMaxLines(2);
 			title.setEllipsize(android.text.TextUtils.TruncateAt.END);
 			right.addView(title);
 			artist = new TextView(ctx);
-			artist.setTextSize(16);
+			artist.setTextSize(15);
 			artist.setSingleLine(true);
 			artist.setEllipsize(android.text.TextUtils.TruncateAt.END);
-			artist.setPadding(0, (int) (2 * d), 0, (int) (10 * d));
+			artist.setPadding(0, (int) (2 * d), 0, (int) (6 * d));
 			right.addView(artist);
 			seek = new android.widget.SeekBar(ctx);
 			seek.setMax(1000);
@@ -8664,10 +8753,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			tDur.setGravity(Gravity.END);
 			times.addView(tPos, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 			times.addView(tDur, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-			times.setPadding((int) (6 * d), 0, (int) (6 * d), (int) (8 * d));
+			times.setPadding((int) (6 * d), 0, (int) (6 * d), (int) (4 * d));
 			right.addView(times);
 
-			LinearLayout ctl = new LinearLayout(ctx);
+			ctl = new LinearLayout(ctx);
 			ctl.setOrientation(LinearLayout.HORIZONTAL);
 			ctl.setGravity(Gravity.CENTER);
 			bLike = btn(ctx, IC_HEART, "Beğen", 50, v -> {
@@ -8682,39 +8771,240 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				v.postDelayed(poll, 300);
 			});
 			bPlay.setImageDrawable(playIc);
-			int pp = (int) (24 * d);
-			bPlay.setPadding(pp, pp, pp, pp);
 			bNext = btn(ctx, IC_NEXT, "Sonraki", 64, v -> js(click("ytmusic-player-bar .next-button")));
 			bRepeat = btn(ctx, IC_REPEAT, "Tekrarla", 50, v -> {
 				js(click("ytmusic-player-bar .repeat"));
 				v.postDelayed(poll, 400);
 			});
-			ctl.addView(bLike, hlp(50, 0));
-			ctl.addView(bPrev, hlp(64, 18));
-			ctl.addView(bPlay, hlp(84, 18));
-			ctl.addView(bNext, hlp(64, 18));
-			ctl.addView(bRepeat, hlp(50, 18));
+			ctl.addView(bLike);
+			ctl.addView(bPrev);
+			ctl.addView(bPlay);
+			ctl.addView(bNext);
+			ctl.addView(bRepeat);
 			right.addView(ctl);
 
-			LinearLayout quick = new LinearLayout(ctx);
-			quick.setOrientation(LinearLayout.HORIZONTAL);
-			quick.setPadding(0, (int) (16 * d), 0, 0);
-			quick.addView(quick(ctx, IC_SHUFFLE, "Karışık",
-					"https://music.youtube.com/watch?list=RDTMAK5uy_kset8DisdE7LSD4TNjEVvrKRTmG7a56sY", false), qlp(0));
-			quick.addView(quick(ctx, IC_HEART, "Beğenilenler", "https://music.youtube.com/watch?list=LM", false), qlp(10));
-			quick.addView(quick(ctx, IC_TIMER, "Son çalınan", "https://music.youtube.com/history", true), qlp(10));
-			right.addView(quick);
-			panel.addView(right, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.58f));
+			chips = new LinearLayout(ctx);
+			chips.setOrientation(LinearLayout.HORIZONTAL);
+			chips.setGravity(Gravity.CENTER);
+			chips.setPadding(0, (int) (10 * d), 0, 0);
+			cQueue = chip(ctx, "☰  Sıradaki", v -> openQueue());
+			cVideo = chip(ctx, "▭  Video", v -> showVideo());
+			cSize = chip(ctx, "Liste", v -> setMode((mode == M_FULL) ? M_SPLIT : M_FULL));
+			chips.addView(cQueue);
+			chips.addView(cVideo, chipLp());
+			chips.addView(cSize, chipLp());
+			right.addView(chips);
+			panel.addView(right, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.WRAP_CONTENT));
+			main.addView(panel);
 
-			empty = new TextView(ctx);
-			empty.setText("Bir şarkı seçmek için Karışık'a dokunun ya da soldaki ızgara ile sayfayı açın");
-			empty.setTextSize(13);
-			empty.setVisibility(View.GONE);
+			// Tutamak: oynatıcıyı büyüt / listeyle böl (telefonda dikeyde)
+			handle = new View(ctx) {
+				private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-			var plp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-			if (phone) plp.bottomMargin = (int) (RAIL_DP * d);
-			else plp.leftMargin = (int) (64 * d);
-			root.addView(panel, plp);
+				@Override
+				protected void onDraw(Canvas c) {
+					p.setColor(AMBER);
+					p.setStrokeWidth(2.5f * d);
+					p.setStrokeCap(Paint.Cap.ROUND);
+					float cx = getWidth() / 2f, cy = getHeight() / 2f;
+					c.drawLine(cx - 14 * d, cy - 3 * d, cx + 14 * d, cy - 3 * d, p);
+					c.drawLine(cx - 14 * d, cy + 3 * d, cx + 14 * d, cy + 3 * d, p);
+				}
+			};
+			handle.setOnClickListener(v -> setMode((mode == M_FULL) ? M_SPLIT : M_FULL));
+			handle.setOnTouchListener(new View.OnTouchListener() {
+				float y0;
+
+				@Override
+				public boolean onTouch(View v, MotionEvent e) {
+					switch (e.getActionMasked()) {
+						case MotionEvent.ACTION_DOWN:
+							y0 = e.getRawY();
+							return false;
+						case MotionEvent.ACTION_UP:
+							float dy = e.getRawY() - y0;
+							if (dy > 40 * d) {
+								setMode(M_FULL);
+								return true;
+							} else if (dy < -40 * d) {
+								setMode(M_SPLIT);
+								return true;
+							}
+							return false;
+						default:
+							return false;
+					}
+				}
+			});
+			main.addView(handle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (26 * d)));
+
+			// ---- Liste: arama · sekmeler · şarkılar ----
+			listCol = new LinearLayout(ctx);
+			listCol.setOrientation(LinearLayout.VERTICAL);
+			listCol.setPadding((int) (12 * d), (int) (10 * d), (int) (12 * d), 0);
+
+			LinearLayout sp = new LinearLayout(ctx);
+			sp.setOrientation(LinearLayout.HORIZONTAL);
+			sp.setGravity(Gravity.CENTER_VERTICAL);
+			sp.setPadding((int) (16 * d), 0, (int) (6 * d), 0);
+			sp.setTag("pill");
+			ImageView si = new ImageView(ctx);
+			si.setImageDrawable(new LineIcon(IC_SEARCH, 0xFF9A9BA1, (int) (2.2f * d)));
+			sp.addView(si, new LinearLayout.LayoutParams((int) (20 * d), (int) (20 * d)));
+			search = new android.widget.EditText(ctx);
+			search.setHint("Şarkı veya sanatçı ara");
+			search.setHintTextColor(0xFF8A8B91);
+			search.setTextSize(16);
+			search.setSingleLine(true);
+			search.setBackground(null);
+			search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+			search.setPadding((int) (10 * d), 0, 0, 0);
+			search.setOnEditorActionListener((v, aid, ev) -> {
+				String q = v.getText().toString().trim();
+				if (q.isEmpty()) return true;
+				hideKb(v);
+				doSearch(q);
+				return true;
+			});
+			sp.addView(search, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+			sMic = new ImageView(ctx);
+			sMic.setImageDrawable(new LineIcon(IC_MIC, 0xFF111214, (int) (2.2f * d)));
+			int mp = (int) (8 * d);
+			sMic.setPadding(mp, mp, mp, mp);
+			sMic.setContentDescription("Sesle ara");
+			sMic.setOnClickListener(v -> voiceSearch());
+			sp.addView(sMic, new LinearLayout.LayoutParams((int) (38 * d), (int) (38 * d)));
+			sSite = new TextView(ctx);
+			sSite.setText("Siteyi aç");
+			sSite.setTextSize(13);
+			sSite.setPadding((int) (12 * d), 0, (int) (8 * d), 0);
+			sSite.setGravity(Gravity.CENTER);
+			sSite.setOnClickListener(v -> setDrive(false));
+			sp.addView(sSite, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+					ViewGroup.LayoutParams.MATCH_PARENT));
+			listCol.addView(sp, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (48 * d)));
+
+			tabsRow = new LinearLayout(ctx);
+			tabsRow.setOrientation(LinearLayout.HORIZONTAL);
+			tabsRow.setPadding(0, (int) (10 * d), 0, (int) (8 * d));
+			for (int i = 0; i < TABS.length; i++) {
+				final int ti = i;
+				TextView t = chip(ctx, TABS[i][0], v -> selectTab(ti, true));
+				tabsRow.addView(t, (i == 0) ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+						(int) (38 * d)) : chipLp());
+			}
+			android.widget.HorizontalScrollView th = new android.widget.HorizontalScrollView(ctx);
+			th.setHorizontalScrollBarEnabled(false);
+			th.addView(tabsRow);
+			listCol.addView(th);
+
+			backRow = new LinearLayout(ctx);
+			backRow.setOrientation(LinearLayout.HORIZONTAL);
+			backRow.setGravity(Gravity.CENTER_VERTICAL);
+			backRow.setPadding((int) (4 * d), 0, 0, (int) (6 * d));
+			ImageView bi = new ImageView(ctx);
+			bi.setImageDrawable(new LineIcon(IC_BACK, 0xFFFFFFFF, (int) (2.2f * d)));
+			backRow.addView(bi, new LinearLayout.LayoutParams((int) (22 * d), (int) (22 * d)));
+			backTitle = new TextView(ctx);
+			backTitle.setTextSize(16);
+			backTitle.setTypeface(Typeface.DEFAULT_BOLD);
+			backTitle.setSingleLine(true);
+			backTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+			backTitle.setPadding((int) (10 * d), 0, 0, 0);
+			backRow.addView(backTitle);
+			backRow.setOnClickListener(v -> popList());
+			backRow.setVisibility(View.GONE);
+			listCol.addView(backRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (40 * d)));
+
+			FrameLayout lf = new FrameLayout(ctx);
+			listScroll = new android.widget.ScrollView(ctx);
+			listScroll.setVerticalScrollBarEnabled(false);
+			listBox = new LinearLayout(ctx);
+			listBox.setOrientation(LinearLayout.VERTICAL);
+			listBox.setPadding(0, 0, 0, (int) (16 * d));
+			listScroll.addView(listBox);
+			lf.addView(listScroll, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.MATCH_PARENT));
+			msgBox = new LinearLayout(ctx);
+			msgBox.setOrientation(LinearLayout.VERTICAL);
+			msgBox.setGravity(Gravity.CENTER);
+			msgText = new TextView(ctx);
+			msgText.setTextSize(14);
+			msgText.setGravity(Gravity.CENTER);
+			msgBox.addView(msgText);
+			msgBtn = new TextView(ctx);
+			msgBtn.setText("Siteyi aç");
+			msgBtn.setTextSize(14);
+			msgBtn.setTypeface(Typeface.DEFAULT_BOLD);
+			msgBtn.setTextColor(0xFF111214);
+			msgBtn.setPadding((int) (22 * d), (int) (10 * d), (int) (22 * d), (int) (10 * d));
+			msgBtn.setOnClickListener(v -> setDrive(false));
+			var mbl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+			mbl.topMargin = (int) (14 * d);
+			msgBox.addView(msgBtn, mbl);
+			msgBox.setVisibility(View.GONE);
+			lf.addView(msgBox, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.MATCH_PARENT));
+			listCol.addView(lf, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+			main.addView(listCol);
+
+			var mlp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+			if (phone) mlp.bottomMargin = (int) (RAIL_DP * d);
+			else mlp.leftMargin = (int) (64 * d);
+			root.addView(main, mlp);
+
+			// ---- Sıradaki: yandan açılan liste ----
+			queueBox = new FrameLayout(ctx);
+			queueBox.setClickable(true);
+			queueBox.setVisibility(View.GONE);
+			queueBox.setOnClickListener(v -> closeQueue());
+			LinearLayout qp = new LinearLayout(ctx);
+			qp.setOrientation(LinearLayout.VERTICAL);
+			qp.setClickable(true);
+			qp.setTag("qpanel");
+			qp.setPadding((int) (14 * d), (int) (12 * d), (int) (10 * d), 0);
+			LinearLayout qh = new LinearLayout(ctx);
+			qh.setOrientation(LinearLayout.HORIZONTAL);
+			qh.setGravity(Gravity.CENTER_VERTICAL);
+			TextView qt = new TextView(ctx);
+			qt.setText("Sıradaki");
+			qt.setTextSize(17);
+			qt.setTypeface(Typeface.DEFAULT_BOLD);
+			qt.setTag("qtitle");
+			qh.addView(qt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+			ImageView qx = btn(ctx, IC_CLOSE, "Kapat", 40, v -> closeQueue());
+			qh.addView(qx, new LinearLayout.LayoutParams((int) (40 * d), (int) (40 * d)));
+			qp.addView(qh);
+			android.widget.ScrollView qs = new android.widget.ScrollView(ctx);
+			qs.setVerticalScrollBarEnabled(false);
+			queueList = new LinearLayout(ctx);
+			queueList.setOrientation(LinearLayout.VERTICAL);
+			queueList.setPadding(0, (int) (6 * d), 0, (int) (16 * d));
+			qs.addView(queueList);
+			qp.addView(qs, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+			queueBox.addView(qp, new FrameLayout.LayoutParams((int) (340 * d), ViewGroup.LayoutParams.MATCH_PARENT,
+					Gravity.END));
+			var qlp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+			if (phone) qlp.bottomMargin = (int) (RAIL_DP * d);
+			else qlp.leftMargin = (int) (64 * d);
+			root.addView(queueBox, qlp);
+
+			root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+				if ((r - l != or - ol) || (b - t != ob - ot)) v.post(() -> {
+					if (shown && orient()) applyLayout();
+				});
+			});
+			applyLayout();
+		}
+
+		private android.view.ViewOutlineProvider round(float r) {
+			return new android.view.ViewOutlineProvider() {
+				@Override
+				public void getOutline(View v, android.graphics.Outline o) {
+					o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), r * d);
+				}
+			};
 		}
 
 		private LinearLayout.LayoutParams lp(int sz, int top) {
@@ -8723,15 +9013,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			return l;
 		}
 
-		private LinearLayout.LayoutParams hlp(int sz, int left) {
-			var l = new LinearLayout.LayoutParams((int) (sz * d), (int) (sz * d));
-			l.setMargins((int) (left * d), 0, 0, 0);
-			return l;
-		}
-
-		private LinearLayout.LayoutParams qlp(int left) {
-			var l = new LinearLayout.LayoutParams(0, (int) (52 * d), 1f);
-			l.setMargins((int) (left * d), 0, 0, 0);
+		private LinearLayout.LayoutParams chipLp() {
+			var l = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (38 * d));
+			l.setMargins((int) (8 * d), 0, 0, 0);
 			return l;
 		}
 
@@ -8752,28 +9036,27 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			return b;
 		}
 
-		private View quick(Context ctx, int icon, String name, String url, boolean page) {
-			LinearLayout q = new LinearLayout(ctx);
-			q.setOrientation(LinearLayout.HORIZONTAL);
-			q.setGravity(Gravity.CENTER);
-			q.setPadding((int) (10 * d), 0, (int) (10 * d), 0);
-			ImageView ic = new ImageView(ctx);
-			ic.setImageDrawable(new LineIcon(icon, 0xFFFFFFFF, (int) (2 * d)));
-			q.addView(ic, new LinearLayout.LayoutParams((int) (20 * d), (int) (20 * d)));
+		private TextView chip(Context ctx, String text, View.OnClickListener l) {
 			TextView t = new TextView(ctx);
-			t.setText(name);
+			t.setText(text);
 			t.setTextSize(14);
 			t.setTypeface(Typeface.DEFAULT_BOLD);
 			t.setSingleLine(true);
-			t.setPadding((int) (8 * d), 0, 0, 0);
-			q.addView(t);
-			q.setTag("quick");
-			q.setOnClickListener(v -> {
-				android.webkit.WebView wv = web();
-				if (wv != null) wv.loadUrl(url);
-				if (page) setDrive(false);
-			});
-			return q;
+			t.setGravity(Gravity.CENTER);
+			t.setPadding((int) (16 * d), 0, (int) (16 * d), 0);
+			t.setMinHeight((int) (38 * d));
+			t.setOnClickListener(l);
+			return t;
+		}
+
+		private void chipStyle(TextView t, boolean on) {
+			int[] c = THEME_COLORS[themeId];
+			GradientDrawable g = new GradientDrawable();
+			g.setCornerRadius(19 * d);
+			g.setColor(on ? AMBER : (c[1] & 0x00FFFFFF) | 0xF0000000);
+			if (!on) g.setStroke((int) d, c[2]);
+			t.setBackground(g);
+			t.setTextColor(on ? 0xFF111214 : TEXT);
 		}
 
 		private void style() {
@@ -8786,22 +9069,19 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			rb.setStroke((int) d, (CARD_STROKE & 0x00FFFFFF) | 0x66000000);
 			View rs = root.findViewWithTag("rail");
 			if (rs != null) rs.setBackground(rb);
-			GradientDrawable pg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-					new int[]{c[0], mix(c[0], c[1], 0.6f)});
-			panel.setBackground(pg);
+			main.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+					new int[]{c[0], mix(c[0], c[1], 0.6f)}));
 			for (ImageView v : new ImageView[]{bPage, bSearch, bHome, bLike, bPrev, bNext, bRepeat})
 				circleBg(v, c[1], c[2]);
 			circleBg(bBack, c[1], 0xFFE24B4A);
 			((LineIcon) bBack.getDrawable()).setColor(0xFFFF6B6B);
-			GradientDrawable mg = new GradientDrawable();
-			mg.setShape(GradientDrawable.OVAL);
-			mg.setColor(AMBER);
-			bMic.setBackground(mg);
+			for (View v : new View[]{bMic, bPlay, sMic}) {
+				GradientDrawable g = new GradientDrawable();
+				g.setShape(GradientDrawable.OVAL);
+				g.setColor(AMBER);
+				v.setBackground(g);
+			}
 			((LineIcon) bMic.getDrawable()).setColor(0xFF111214);
-			GradientDrawable pl = new GradientDrawable();
-			pl.setShape(GradientDrawable.OVAL);
-			pl.setColor(AMBER);
-			bPlay.setBackground(pl);
 			bPlay.setElevation(6 * d);
 			GradientDrawable ab = new GradientDrawable();
 			ab.setCornerRadius(18 * d);
@@ -8811,28 +9091,48 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			artist.setTextColor(TEXT_DIM);
 			tPos.setTextColor(TEXT_DIM);
 			tDur.setTextColor(TEXT_DIM);
+			backTitle.setTextColor(TEXT);
+			msgText.setTextColor(TEXT_DIM);
+			GradientDrawable mb = new GradientDrawable();
+			mb.setCornerRadius(20 * d);
+			mb.setColor(AMBER);
+			msgBtn.setBackground(mb);
 			seek.setProgressTintList(android.content.res.ColorStateList.valueOf(AMBER));
 			seek.setThumbTintList(android.content.res.ColorStateList.valueOf(AMBER));
 			seek.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0x44FFFFFF));
-			collect(panel, c);
+			search.setTextColor(TEXT);
+			View pill = listCol.findViewWithTag("pill");
+			if (pill != null) {
+				GradientDrawable pg = new GradientDrawable();
+				pg.setCornerRadius(24 * d);
+				pg.setColor((c[1] & 0x00FFFFFF) | 0xF0000000);
+				pg.setStroke((int) d, c[2]);
+				pill.setBackground(pg);
+			}
+			sSite.setTextColor(TEXT_DIM);
+			for (TextView t : new TextView[]{cQueue, cVideo, cSize}) chipStyle(t, false);
+			styleTabs();
+			View qp = queueBox.findViewWithTag("qpanel");
+			if (qp != null) {
+				GradientDrawable qg = new GradientDrawable();
+				qg.setCornerRadii(new float[]{20 * d, 20 * d, 0, 0, 0, 0, 20 * d, 20 * d});
+				qg.setColor((c[0] & 0x00FFFFFF) | 0xF8000000);
+				qg.setStroke((int) d, c[2]);
+				qp.setBackground(qg);
+				qp.setElevation(12 * d);
+			}
+			View qt = queueBox.findViewWithTag("qtitle");
+			if (qt instanceof TextView t) t.setTextColor(TEXT);
+			queueBox.setBackgroundColor(0x66000000);
+			handle.invalidate();
+			cols = -1;
+			render();
 		}
 
-		private void collect(ViewGroup g, int[] c) {
-			for (int i = 0; i < g.getChildCount(); i++) {
-				View v = g.getChildAt(i);
-				if ("quick".equals(v.getTag())) {
-					GradientDrawable q = new GradientDrawable();
-					q.setCornerRadius(16 * d);
-					q.setColor((c[1] & 0x00FFFFFF) | 0xF0000000);
-					q.setStroke((int) d, c[2]);
-					v.setBackground(q);
-					ViewGroup qg = (ViewGroup) v;
-					((LineIcon) ((ImageView) qg.getChildAt(0)).getDrawable()).setColor(AMBER);
-					((TextView) qg.getChildAt(1)).setTextColor(TEXT);
-				} else if (v instanceof ViewGroup vg) {
-					collect(vg, c);
-				}
-			}
+		private void styleTabs() {
+			boolean sub = !stack.isEmpty() || ((cur != null) && "search".equals(cur.ep));
+			for (int i = 0; i < tabsRow.getChildCount(); i++)
+				chipStyle((TextView) tabsRow.getChildAt(i), !sub && (i == tab));
 		}
 
 		private void circleBg(View v, int fill, int stroke) {
@@ -8843,70 +9143,124 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			v.setBackground(g);
 		}
 
-		/** Dikey ekranda: kapak üstte ortada, altında bilgiler ve düğmeler; yatayda yan yana. */
-		private void orient() {
+		/** true: yön değişti. */
+		private boolean orient() {
 			View p = (View) root.getParent();
-			if ((p == null) || (p.getWidth() <= 0)) return;
+			if ((p == null) || (p.getWidth() <= 0)) return false;
 			int o = (p.getHeight() > p.getWidth()) ? 1 : 0;
-			if (o == orient) return;
+			if (o == orient) return false;
 			orient = o;
-			if (o == 1) {
-				panel.setOrientation(LinearLayout.VERTICAL);
-				panel.setPadding((int) (18 * d), (int) (20 * d), (int) (18 * d), (int) (16 * d));
-				var al = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-				al.gravity = Gravity.CENTER_HORIZONTAL;
-				artBox.setLayoutParams(al);
-				right.setPadding(0, (int) (18 * d), 0, 0);
-				right.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-						ViewGroup.LayoutParams.WRAP_CONTENT));
-				title.setGravity(Gravity.CENTER_HORIZONTAL);
-				artist.setGravity(Gravity.CENTER_HORIZONTAL);
+			return true;
+		}
+
+		private void setMode(int m) {
+			if (!hasSong && (m != M_LIST)) m = M_LIST;
+			if (m == mode) return;
+			mode = m;
+			applyLayout();
+		}
+
+		/**
+		 * Dikey (telefon): oynatıcı üstte, liste altta; tutamakla büyür / bölünür.
+		 * Yatay (araç): bölünmüşte oynatıcı solda, liste sağda; büyükte kapak ve düğmeler yan yana.
+		 */
+		private void applyLayout() {
+			boolean land = (orient == 0);
+			boolean full = (mode == M_FULL), split = (mode == M_SPLIT), list = (mode == M_LIST);
+			main.setOrientation(land ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+			panel.setVisibility(list ? View.GONE : View.VISIBLE);
+			listCol.setVisibility(full ? View.GONE : View.VISIBLE);
+			handle.setVisibility((!land && !list) ? View.VISIBLE : View.GONE);
+			if (land) {
+				panel.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, full ? 1f : 0.42f));
+				listCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, list ? 1f : 0.58f));
 			} else {
-				panel.setOrientation(LinearLayout.HORIZONTAL);
+				panel.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, full ? 1f : 0.56f));
+				listCol.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, list ? 1f : 0.44f));
+			}
+			boolean side = land && full;
+			panel.setOrientation(side ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+			if (side) {
 				panel.setPadding((int) (24 * d), (int) (16 * d), (int) (24 * d), (int) (16 * d));
 				artBox.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.42f));
 				right.setPadding((int) (24 * d), 0, 0, 0);
 				right.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.58f));
 				title.setGravity(Gravity.START);
 				artist.setGravity(Gravity.START);
+			} else {
+				panel.setPadding((int) (16 * d), (int) (12 * d), (int) (16 * d), (int) (6 * d));
+				artBox.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+				right.setPadding(0, (int) (10 * d), 0, 0);
+				right.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+						ViewGroup.LayoutParams.WRAP_CONTENT));
+				title.setGravity(Gravity.CENTER_HORIZONTAL);
+				artist.setGravity(Gravity.CENTER_HORIZONTAL);
 			}
+			// Dar panelde (bölünmüş) düğmeler küçülür, beğen / tekrar gizlenir
+			boolean compact = split;
+			title.setTextSize(compact ? 17 : 22);
+			title.setMaxLines(compact ? 1 : 2);
+			int side1 = compact ? 50 : 64, mid = compact ? 66 : 84, gap = compact ? 14 : 18;
+			setBtn(bLike, 50, 0, !compact);
+			setBtn(bPrev, side1, compact ? 0 : gap, true);
+			setBtn(bPlay, mid, gap, true);
+			setBtn(bNext, side1, gap, true);
+			setBtn(bRepeat, 50, gap, !compact);
+			int pp = (int) (mid * d * 0.28f);
+			bPlay.setPadding(pp, pp, pp, pp);
+			cSize.setText(full ? "☰  Liste" : "⤢  Büyüt");
+			int nc = (land && list) ? 2 : 1;
+			if (nc != cols) {
+				cols = nc;
+				render();
+			}
+		}
+
+		private void setBtn(View b, int sz, int left, boolean vis) {
+			var l = new LinearLayout.LayoutParams((int) (sz * d), (int) (sz * d));
+			l.setMargins((int) (left * d), 0, 0, 0);
+			b.setLayoutParams(l);
+			b.setVisibility(vis ? View.VISIBLE : View.GONE);
 		}
 
 		void update(boolean on) {
 			if (on) {
 				style();
-				orient();
+				if (orient()) applyLayout();
 			}
 			if (on != shown) {
 				shown = on;
 				root.setVisibility(on ? View.VISIBLE : View.GONE);
 				root.removeCallbacks(poll);
 				if (on) {
-					// Açılınca YouTube Müzik'in kendi sayfası; şarkı çalıyorsa / seçilince sürüş modu
-					drive = false;
+					drive = true;
 					firstPoll = true;
 					applyDrive();
 					poll();
+					if (!loadedOnce) {
+						loadedOnce = true;
+						selectTab(0, false);
+					}
+				} else {
+					closeQueue();
 				}
 			}
 		}
 
 		private void setDrive(boolean on) {
 			drive = on;
-			homePrefs(root.getContext()).edit().putBoolean("ytm_drive", on).apply();
 			applyDrive();
-			if (on) poll();
-		}
-
-		private void autoDrive() {
-			drive = true;
-			applyDrive();
+			if (on) {
+				poll();
+				if ((items.length() == 0) && (cur != null)) load(cur, false);
+			}
 		}
 
 		private void applyDrive() {
-			panel.setVisibility(drive ? View.VISIBLE : View.GONE);
+			main.setVisibility(drive ? View.VISIBLE : View.GONE);
+			if (!drive) closeQueue();
 			pageIc.setType(drive ? IC_GRID : IC_PLAY);
-			bPage.setContentDescription(drive ? "YouTube Müzik sayfası" : "Sürüş modu");
+			bPage.setContentDescription(drive ? "YouTube Müzik sayfası" : "Seyir ekranı");
 		}
 
 		android.webkit.WebView web() {
@@ -8919,10 +9273,499 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (wv != null) wv.evaluateJavascript(code, null);
 		}
 
+		private static void hideKb(View v) {
+			var imm = (android.view.inputmethod.InputMethodManager) v.getContext()
+					.getSystemService(Context.INPUT_METHOD_SERVICE);
+			if (imm != null) imm.hideSoftInputFromWindow(v.getWindowToken(), 0);
+		}
+
+		// ---- Arama ----
+		private void focusSearch() {
+			if (!drive) setDrive(true);
+			if (mode == M_FULL) setMode(M_SPLIT);
+			search.requestFocus();
+			var imm = (android.view.inputmethod.InputMethodManager) search.getContext()
+					.getSystemService(Context.INPUT_METHOD_SERVICE);
+			if (imm != null) search.post(() -> imm.showSoftInput(search, 0));
+		}
+
+		private void voiceSearch() {
+			try {
+				sMic.animate().scaleX(1.15f).scaleY(1.15f).setDuration(150).start();
+				a.startSpeechRecognizer(null, false).onCompletion((q, err) -> root.post(() -> {
+					sMic.animate().scaleX(1f).scaleY(1f).setDuration(150).start();
+					if ((q == null) || q.isEmpty()) return;
+					String s = q.get(0).trim();
+					if (s.isEmpty()) return;
+					search.setText(s);
+					doSearch(s);
+				}));
+			} catch (Throwable ex) {
+				Guard.log("ytm-ses", ex);
+			}
+		}
+
+		private void doSearch(String q) {
+			if (mode == M_FULL) setMode(M_SPLIT);
+			try {
+				org.json.JSONObject b = new org.json.JSONObject();
+				b.put("query", q);
+				stack.clear();
+				load(new Req("search", b.toString(), "“" + q + "” için sonuçlar", false), true);
+			} catch (Throwable ignore) {
+			}
+		}
+
+		// ---- Listeler ----
+		private void selectTab(int i, boolean user) {
+			tab = i;
+			stack.clear();
+			try {
+				org.json.JSONObject b = new org.json.JSONObject();
+				b.put("browseId", TABS[i][1]);
+				Req r = new Req("browse", b.toString(), TABS[i][0], "1".equals(TABS[i][2]));
+				// Aynı sekmeye yeniden dokunmak listeyi yeniler
+				if (user && (cur != null) && cur.key().equals(r.key())) cache.remove(r.key());
+				load(r, true);
+			} catch (Throwable ignore) {
+			}
+		}
+
+		private void openBrowse(String browseId, String t) {
+			try {
+				org.json.JSONObject b = new org.json.JSONObject();
+				b.put("browseId", browseId);
+				if (cur != null) stack.add(cur);
+				load(new Req("browse", b.toString(), t, false), true);
+			} catch (Throwable ignore) {
+			}
+		}
+
+		private void popList() {
+			if (!stack.isEmpty()) load(stack.remove(stack.size() - 1), true);
+			else selectTab(tab, false);
+		}
+
+		private void load(Req r, boolean top) {
+			cur = r;
+			cfgTries = 0;
+			styleTabs();
+			boolean sub = !stack.isEmpty() || "search".equals(r.ep);
+			backRow.setVisibility(sub ? View.VISIBLE : View.GONE);
+			backTitle.setText(r.title);
+			org.json.JSONArray c = cache.get(r.key());
+			if (c != null) {
+				items = c;
+				cols = -1;
+				applyLayout();
+				render();
+				if (top) listScroll.scrollTo(0, 0);
+				return;
+			}
+			items = new org.json.JSONArray();
+			render();
+			message("Yükleniyor…", false);
+			request(r);
+		}
+
+		private void request(Req r) {
+			int rid = ++reqSeq;
+			android.webkit.WebView wv = web();
+			if (wv == null) {
+				root.postDelayed(() -> {
+					if (rid == reqSeq) request(r);
+				}, 800);
+				return;
+			}
+			wv.evaluateJavascript(API_JS + "window.__syq('" + rid + "','" + r.ep + "'," + r.body + ");", null);
+			pollReq(r, rid, 0);
+		}
+
+		private void pollReq(Req r, int rid, int n) {
+			root.postDelayed(() -> {
+				if ((rid != reqSeq) || !shown) return;
+				android.webkit.WebView wv = web();
+				if (wv == null) return;
+				wv.evaluateJavascript("(function(){var s=window.__syr&&window.__syr['" + rid + "'];if(s){delete window.__syr['"
+						+ rid + "'];return s;}return '';})()", res -> {
+					if (rid != reqSeq) return;
+					String s = unq(res);
+					if (s.isEmpty()) {
+						if (n < 40) pollReq(r, rid, n + 1);
+						else message("Yanıt gelmedi. Tekrar denemek için sekmeye dokun.", false);
+						return;
+					}
+					got(r, s);
+				});
+			}, (n == 0) ? 250 : 300);
+		}
+
+		private static String unq(String res) {
+			try {
+				if ((res == null) || res.equals("null")) return "";
+				return new org.json.JSONArray("[" + res + "]").getString(0);
+			} catch (Throwable ex) {
+				return "";
+			}
+		}
+
+		private void got(Req r, String s) {
+			try {
+				org.json.JSONObject o = new org.json.JSONObject(s);
+				String e = o.optString("e", "");
+				if (!e.isEmpty()) {
+					// Sayfa daha açılıyor: biraz sonra tekrar
+					if (cfgTries++ < 20) {
+						root.postDelayed(() -> {
+							if (cur == r) request(r);
+						}, 1000);
+					} else {
+						message("YouTube Müzik açılamadı. İnternet bağlantısını kontrol et.", false);
+					}
+					return;
+				}
+				boolean li = o.optBoolean("li", false);
+				org.json.JSONArray in = o.optJSONArray("items");
+				org.json.JSONArray out = new org.json.JSONArray();
+				if (in != null) {
+					for (int i = 0; i < in.length(); i++) {
+						org.json.JSONObject x = in.optJSONObject(i);
+						if (x == null) continue;
+						if (x.has("h")) {
+							// Boş başlıkları at (art arda iki başlık: öncekini sil)
+							if ((out.length() > 0) && out.optJSONObject(out.length() - 1).has("h")) out.remove(out.length() - 1);
+							out.put(x);
+							continue;
+						}
+						if (x.optString("t", "").isEmpty()) continue;
+						if (!x.has("v") && !x.has("b") && !x.has("l")) continue;
+						out.put(x);
+					}
+					if ((out.length() > 0) && out.optJSONObject(out.length() - 1).has("h")) out.remove(out.length() - 1);
+				}
+				if (out.length() == 0) {
+					items = out;
+					render();
+					if (!li && (r.login || !o.optString("err", "").isEmpty()))
+						message("YouTube hesabına giriş yapılmamış.\nGiriş yapmak için siteyi aç.", true);
+					else message("Burada gösterilecek bir şey yok.", false);
+					return;
+				}
+				cache.put(r.key(), out);
+				if (cur == r) {
+					items = out;
+					render();
+					listScroll.scrollTo(0, 0);
+				}
+			} catch (Throwable ex) {
+				message("Liste okunamadı.", false);
+			}
+		}
+
+		private void message(String m, boolean login) {
+			msgText.setText(m);
+			msgBtn.setVisibility(login ? View.VISIBLE : View.GONE);
+			msgBox.setVisibility(View.VISIBLE);
+		}
+
+		private void render() {
+			listBox.removeAllViews();
+			if (items.length() > 0) msgBox.setVisibility(View.GONE);
+			Context ctx = root.getContext();
+			int nc = Math.max(1, cols);
+			LinearLayout row = null;
+			int inRow = 0;
+			for (int i = 0; i < items.length(); i++) {
+				org.json.JSONObject x = items.optJSONObject(i);
+				if (x == null) continue;
+				if (x.has("h")) {
+					row = null;
+					TextView h = new TextView(ctx);
+					h.setText(x.optString("h"));
+					h.setTextSize(16);
+					h.setTypeface(Typeface.DEFAULT_BOLD);
+					h.setTextColor(TEXT);
+					h.setPadding((int) (4 * d), (int) (14 * d), 0, (int) (6 * d));
+					listBox.addView(h);
+					continue;
+				}
+				View card = itemView(ctx, x, false);
+				if (nc == 1) {
+					var l = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+					l.topMargin = (int) (8 * d);
+					listBox.addView(card, l);
+					continue;
+				}
+				if ((row == null) || (inRow >= nc)) {
+					row = new LinearLayout(ctx);
+					row.setOrientation(LinearLayout.HORIZONTAL);
+					var rl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+					rl.topMargin = (int) (8 * d);
+					listBox.addView(row, rl);
+					inRow = 0;
+				}
+				var cl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+				if (inRow > 0) cl.leftMargin = (int) (8 * d);
+				row.addView(card, cl);
+				inRow++;
+			}
+			// Son satırı doldur (kartlar aynı genişlikte kalsın)
+			if ((row != null) && (nc > 1)) {
+				while (inRow++ < nc) {
+					var cl = new LinearLayout.LayoutParams(0, 1, 1f);
+					cl.leftMargin = (int) (8 * d);
+					row.addView(new View(ctx), cl);
+				}
+			}
+		}
+
+		private View itemView(Context ctx, org.json.JSONObject x, boolean queue) {
+			int[] c = THEME_COLORS[themeId];
+			boolean curItem = queue ? x.optInt("cur", 0) == 1 : x.optString("v", "-").equals(curVid);
+			LinearLayout r = new LinearLayout(ctx);
+			r.setOrientation(LinearLayout.HORIZONTAL);
+			r.setGravity(Gravity.CENTER_VERTICAL);
+			r.setPadding((int) (8 * d), (int) (8 * d), (int) (10 * d), (int) (8 * d));
+			GradientDrawable g = new GradientDrawable();
+			g.setCornerRadius(16 * d);
+			g.setColor((c[1] & 0x00FFFFFF) | 0xE6000000);
+			g.setStroke((int) (curItem ? 2 * d : d), curItem ? AMBER : c[2]);
+			r.setBackground(g);
+			int ts = queue ? 52 : 60;
+			ImageView im = new ImageView(ctx);
+			im.setScaleType(ImageView.ScaleType.CENTER_CROP);
+			im.setClipToOutline(true);
+			im.setOutlineProvider(round(10));
+			GradientDrawable ib = new GradientDrawable();
+			ib.setCornerRadius(10 * d);
+			ib.setColor(c[0]);
+			im.setBackground(ib);
+			String b = x.optString("b", "");
+			boolean artistRow = b.startsWith("UC");
+			if (artistRow) im.setOutlineProvider(round(ts / 2f));
+			r.addView(im, new LinearLayout.LayoutParams((int) (ts * d), (int) (ts * d)));
+			thumb(im, x.optString("i", ""));
+			LinearLayout tx = new LinearLayout(ctx);
+			tx.setOrientation(LinearLayout.VERTICAL);
+			tx.setPadding((int) (12 * d), 0, 0, 0);
+			TextView t = new TextView(ctx);
+			t.setText(x.optString("t"));
+			t.setTextSize(queue ? 14 : 15);
+			t.setTypeface(Typeface.DEFAULT_BOLD);
+			t.setTextColor(curItem ? AMBER : TEXT);
+			t.setMaxLines(2);
+			t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+			tx.addView(t);
+			String sub = x.optString("s", "");
+			if (!sub.isEmpty()) {
+				TextView s = new TextView(ctx);
+				s.setText(sub);
+				s.setTextSize(12.5f);
+				s.setTextColor(TEXT_DIM);
+				s.setSingleLine(true);
+				s.setEllipsize(android.text.TextUtils.TruncateAt.END);
+				s.setPadding(0, (int) (2 * d), 0, 0);
+				tx.addView(s);
+			}
+			r.addView(tx, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+			// Liste / albüm / sanatçı: içine girilir (ok); şarkı: çal
+			boolean folder = !b.isEmpty() && !x.has("v");
+			ImageView ic = new ImageView(ctx);
+			ic.setImageDrawable(new LineIcon(folder ? IC_CHEVRON : IC_PLAY2, folder ? TEXT_DIM : AMBER, (int) (2 * d)));
+			int ip = (int) (6 * d);
+			ic.setPadding(ip, ip, ip, ip);
+			r.addView(ic, new LinearLayout.LayoutParams((int) (30 * d), (int) (30 * d)));
+			r.setOnClickListener(v -> onItem(x, queue));
+			r.setOnTouchListener((v, e) -> {
+				int act = e.getActionMasked();
+				if (act == MotionEvent.ACTION_DOWN) v.animate().scaleX(0.98f).scaleY(0.98f).setDuration(70).start();
+				else if ((act == MotionEvent.ACTION_UP) || (act == MotionEvent.ACTION_CANCEL))
+					v.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
+				return false;
+			});
+			return r;
+		}
+
+		private void thumb(ImageView im, String url) {
+			if (url.isEmpty()) {
+				im.setImageDrawable(new LineIcon(IC_YTMUSIC, 0xFF55575F, (int) (2 * d)));
+				int p = (int) (14 * d);
+				im.setPadding(p, p, p, p);
+				return;
+			}
+			if (url.startsWith("//")) url = "https:" + url;
+			// Küçük resim yerine biraz büyüğü (ekranda net dursun)
+			final String u = url.replaceAll("=w\\d+-h\\d+", "=w226-h226");
+			im.setTag(u);
+			android.graphics.Bitmap bm = thumbs.get(u);
+			if (bm != null) {
+				im.setImageBitmap(bm);
+				return;
+			}
+			IMG.execute(() -> {
+				android.graphics.Bitmap b = fetchBitmap(u);
+				if (b == null) return;
+				im.post(() -> {
+					thumbs.put(u, b);
+					if (u.equals(im.getTag())) im.setImageBitmap(b);
+				});
+			});
+		}
+
+		private void onItem(org.json.JSONObject x, boolean queue) {
+			String v = id(x.optString("v", "")), l = id(x.optString("l", "")), b = id(x.optString("b", ""));
+			if (!b.isEmpty() && v.isEmpty()) {
+				if (b.startsWith("FE") || b.startsWith("VL") || b.startsWith("MPRE") || b.startsWith("UC")
+						|| b.startsWith("MPLA") || b.startsWith("MPSP")) {
+					openBrowse(b, x.optString("t", ""));
+					return;
+				}
+			}
+			if (v.isEmpty() && l.isEmpty()) return;
+			int idx = x.has("x") ? x.optInt("x", -1) : -1;
+			play(v, l, idx);
+			if (queue) {
+				queueList.postDelayed(this::loadQueue, 1500);
+			} else {
+				hasSong = true;
+				setMode(M_FULL);
+			}
+		}
+
+		/** Sayfayı yeniden yüklemeden çal (YouTube Müzik'in kendi gezinmesi); olmazsa adresle aç. */
+		private void play(String v, String l, int idx) {
+			pendV = v;
+			pendL = l;
+			pendAt = SystemClock.uptimeMillis();
+			String ep = "{" + (v.isEmpty() ? "" : "videoId:'" + v + "',") + (l.isEmpty() ? "" : "playlistId:'" + l + "',")
+					+ ((idx >= 0) ? "index:" + idx + "," : "") + "}";
+			js("(function(){try{var a=document.querySelector('ytmusic-app');if(a)a.dispatchEvent(new CustomEvent('yt-navigate',"
+					+ "{bubbles:true,composed:true,detail:{endpoint:{watchEndpoint:" + ep + "}}}));}catch(e){}})()");
+			title.setText("Açılıyor…");
+			root.postDelayed(() -> {
+				if ((pendV == null) || !shown) return;
+				boolean ok = v.isEmpty() ? l.equals(curList) : v.equals(curVid);
+				if (ok) {
+					pendV = null;
+					return;
+				}
+				android.webkit.WebView wv = web();
+				if (wv != null) wv.loadUrl("https://music.youtube.com/watch?" + (v.isEmpty() ? "" : "v=" + v + "&")
+						+ (l.isEmpty() ? "" : "list=" + l));
+				pendV = null;
+			}, 3500);
+		}
+
+		// ---- Sıradaki ----
+		private void openQueue() {
+			queueBox.setVisibility(View.VISIBLE);
+			queueBox.setAlpha(0f);
+			queueBox.animate().alpha(1f).setDuration(150).start();
+			View qp = queueBox.findViewWithTag("qpanel");
+			int w = Math.min((int) (340 * d), (int) (root.getWidth() * 0.86f));
+			if ((qp != null) && (w > 0)) {
+				qp.getLayoutParams().width = w;
+				qp.requestLayout();
+			}
+			loadQueue();
+		}
+
+		private void closeQueue() {
+			if (queueBox.getVisibility() == View.VISIBLE) queueBox.setVisibility(View.GONE);
+		}
+
+		private int qSeq;
+
+		private void loadQueue() {
+			if (queueBox.getVisibility() != View.VISIBLE) return;
+			if (curVid.isEmpty() && curList.isEmpty()) {
+				queueMsg("Şu an çalan bir şarkı yok.");
+				return;
+			}
+			if (queueList.getChildCount() == 0) queueMsg("Yükleniyor…");
+			android.webkit.WebView wv = web();
+			if (wv == null) return;
+			try {
+				org.json.JSONObject b = new org.json.JSONObject();
+				if (!curVid.isEmpty()) b.put("videoId", curVid);
+				if (!curList.isEmpty()) b.put("playlistId", curList);
+				b.put("isAudioOnly", true);
+				String rid = "q" + (++qSeq);
+				int my = qSeq;
+				wv.evaluateJavascript(API_JS + "window.__syq('" + rid + "','next'," + b + ");", null);
+				pollQueue(rid, my, 0);
+			} catch (Throwable ignore) {
+			}
+		}
+
+		private void pollQueue(String rid, int my, int n) {
+			queueList.postDelayed(() -> {
+				if (my != qSeq) return;
+				android.webkit.WebView wv = web();
+				if (wv == null) return;
+				wv.evaluateJavascript("(function(){var s=window.__syr&&window.__syr['" + rid + "'];if(s){delete window.__syr['"
+						+ rid + "'];return s;}return '';})()", res -> {
+					String s = unq(res);
+					if (s.isEmpty()) {
+						if (n < 40) pollQueue(rid, my, n + 1);
+						return;
+					}
+					showQueue(s);
+				});
+			}, 300);
+		}
+
+		private void showQueue(String s) {
+			try {
+				org.json.JSONArray in = new org.json.JSONObject(s).optJSONArray("items");
+				queueList.removeAllViews();
+				Context ctx = root.getContext();
+				int n = 0, curAt = -1;
+				if (in != null) for (int i = 0; i < in.length(); i++) {
+					org.json.JSONObject x = in.optJSONObject(i);
+					if ((x == null) || x.has("h") || !x.has("v") || x.optString("t", "").isEmpty()) continue;
+					if (x.optInt("cur", 0) == 1) curAt = n;
+					var l = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+					l.topMargin = (int) (8 * d);
+					queueList.addView(itemView(ctx, x, true), l);
+					n++;
+				}
+				if (n == 0) queueMsg("Sırada şarkı yok.");
+				else if (curAt > 1) {
+					int at = curAt;
+					queueList.post(() -> {
+						View v = queueList.getChildAt(at - 1);
+						if ((v != null) && (queueList.getParent() instanceof android.widget.ScrollView sv))
+							sv.scrollTo(0, v.getTop());
+					});
+				}
+			} catch (Throwable ex) {
+				queueMsg("Sıra okunamadı.");
+			}
+		}
+
+		private void queueMsg(String m) {
+			queueList.removeAllViews();
+			TextView t = new TextView(root.getContext());
+			t.setText(m);
+			t.setTextSize(14);
+			t.setTextColor(TEXT_DIM);
+			t.setPadding((int) (4 * d), (int) (20 * d), 0, 0);
+			queueList.addView(t);
+		}
+
+		// ---- Video: YouTube Müzik'in kendi oynatıcısı, video görünümünde ----
+		private void showVideo() {
+			setDrive(false);
+			js("(function(){try{var l=document.querySelector('ytmusic-app-layout');"
+					+ "if(!(l&&l.hasAttribute('player-page-open'))){var t=document.querySelector('ytmusic-player-bar .toggle-player-page-button')"
+					+ "||document.querySelector('ytmusic-player-bar .middle-controls');if(t)t.click();}"
+					+ "setTimeout(function(){var b=document.querySelector('ytmusic-av-toggle .video-button');if(b)b.click();},500);}catch(e){}})()");
+		}
+
 		private void poll() {
 			root.removeCallbacks(poll);
 			if (!shown) return;
-			// Sayfadayken de durumu oku: şarkı seçilince sürüş moduna geç
 			android.webkit.WebView wv = web();
 			if (wv != null) wv.evaluateJavascript(STATE_JS, this::apply);
 			root.postDelayed(poll, 800);
@@ -8930,23 +9773,39 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		private void apply(String res) {
 			try {
-				if ((res == null) || res.equals("null")) return;
-				String json = new org.json.JSONArray("[" + res + "]").getString(0);
+				String json = unq(res);
+				if (json.isEmpty()) return;
 				org.json.JSONObject o = new org.json.JSONObject(json);
 				String t = o.optString("t", ""), ar = o.optString("ar", "");
 				boolean playing = o.optBoolean("p", false);
+				String vid = o.optString("vid", "");
+				curList = o.optString("ls", "");
+				boolean song = !t.isEmpty() || !vid.isEmpty() || (pendV != null);
+				if (!vid.equals(curVid)) {
+					curVid = vid;
+					if ((pendV != null) && !vid.isEmpty() && pendV.equals(vid)) pendV = null;
+					// Çalan şarkı listede vurgulansın
+					render();
+					if (queueBox.getVisibility() == View.VISIBLE) queueList.postDelayed(this::loadQueue, 600);
+				}
+				if (song != hasSong) {
+					hasSong = song;
+					if (song && (mode == M_LIST)) setMode(M_SPLIT);
+					else if (!song) setMode(M_LIST);
+				}
 				if (firstPoll) {
 					firstPoll = false;
 					seenTitle = t;
-					if (playing && !t.isEmpty() && !drive) autoDrive();
 				} else if (!t.isEmpty() && !t.equals(seenTitle)) {
 					seenTitle = t;
-					// Kullanıcı sayfadan şarkı seçti (az önce dokundu): sürüş moduna geç.
-					// Şarkı kendiliğinden değiştiyse sayfada gezinirken araya girme.
-					if (!drive && (SystemClock.uptimeMillis() - Dock.lastTouch < 10000)) autoDrive();
+					// Sayfada gezinirken şarkı seçildi (az önce dokundu): Seyir ekranına dön
+					if (!drive && (SystemClock.uptimeMillis() - Dock.lastTouch < 10000)) {
+						setDrive(true);
+						setMode(M_FULL);
+					}
 				}
+				if (t.isEmpty() && (pendV != null)) t = "Açılıyor…";
 				if (t.isEmpty()) t = "YouTube Müzik";
-				if (ar.isEmpty()) ar = "Bir şarkı seçin: Karışık, Beğenilenler ya da sayfadan";
 				if (!t.contentEquals(title.getText())) title.setText(t);
 				if (!ar.contentEquals(artist.getText())) artist.setText(ar);
 				double c = o.optDouble("c", 0);
@@ -8956,7 +9815,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					tPos.setText(fmt(c));
 				}
 				tDur.setText((dur > 0) ? fmt(dur) : "");
-				playIc.setType(o.optBoolean("p", false) ? IC_PAUSE : IC_PLAY2);
+				playIc.setType(playing ? IC_PAUSE : IC_PLAY2);
 				boolean liked = "LIKE".equals(o.optString("lk", ""));
 				((LineIcon) bLike.getDrawable()).setColor(liked ? 0xFFFF5C7A : 0xFFFFFFFF);
 				String rp = o.optString("rp", "").toLowerCase(java.util.Locale.ROOT);
@@ -8964,9 +9823,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				((LineIcon) bRepeat.getDrawable()).setColor(rOn ? AMBER : 0xFFFFFFFF);
 				String au = o.optString("art", "");
 				if (au.startsWith("data:") || au.startsWith("blob:")) au = "";
-				// Küçük resim (=w60-h60) yerine büyüğü; hiç yoksa videonun kapağı
 				au = au.replaceAll("=w\\d+-h\\d+", "=w544-h544");
-				String vid = o.optString("vid", "");
 				if (au.isEmpty() && !vid.isEmpty()) au = "https://i.ytimg.com/vi/" + vid + "/hqdefault.jpg";
 				loadArt(au);
 			} catch (Throwable ignore) {
@@ -8980,15 +9837,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				art.setImageDrawable(null);
 				return;
 			}
-			new Thread(() -> {
-				try {
-					android.graphics.Bitmap bm = fetchBitmap(url);
-					if (bm != null) art.post(() -> {
-						if (url.equals(artUrl)) art.setImageBitmap(bm);
-					});
-				} catch (Throwable ignore) {
-				}
-			}, "SeyirYtmArt").start();
+			IMG.execute(() -> {
+				android.graphics.Bitmap bm = fetchBitmap(url);
+				if (bm != null) art.post(() -> {
+					if (url.equals(artUrl)) art.setImageBitmap(bm);
+				});
+			});
 		}
 
 		static android.graphics.Bitmap fetchBitmap(String url) {
@@ -9014,9 +9868,18 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		private void back() {
+			if (queueBox.getVisibility() == View.VISIBLE) {
+				closeQueue();
+				return;
+			}
 			if (!drive) {
 				if (webBackInSection(web())) return;
 				setDrive(true);
+				return;
+			}
+			if (!stack.isEmpty() || ((cur != null) && "search".equals(cur.ep))) {
+				if (mode == M_FULL) setMode(M_SPLIT);
+				popList();
 				return;
 			}
 			if (!seyirBack(a)) a.onBackPressed();
