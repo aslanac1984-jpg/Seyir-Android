@@ -286,6 +286,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	/** Seyir dışında çalan uygulama (YouTube, Spotify...) — kartta o gösteriliyorsa. */
 	private android.media.session.MediaController npExt;
 	private Bars npBars;
+	private ImageView npArt;
+	private int npArtPad;
+	private Object npArtKey;
 	private TextView[] dashViews;
 	private android.webkit.WebView mapWeb;
 
@@ -323,6 +326,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		releaseMap();
 		dashViews = null;
 		npBars = null;
+		npArt = null;
+		npArtKey = null;
 		container.removeAllViews();
 		container.setBackground(((themeId == 0) || homePrefs(ctx).getBoolean("bg_all", false))
 				? homeBackground(prefBg(ctx)) : themeBackground());
@@ -757,6 +762,16 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		top.setGravity(Gravity.CENTER_VERTICAL);
 		ImageView art = new ImageView(ctx);
 		art.setImageDrawable(new LineIcon(IC_RADIO, PLAYER, dp(2)));
+		npArt = art;
+		npArtPad = compact ? dp(9) : dp(13);
+		art.setScaleType(ImageView.ScaleType.FIT_CENTER);
+		art.setClipToOutline(true);
+		art.setOutlineProvider(new android.view.ViewOutlineProvider() {
+			@Override
+			public void getOutline(View v, android.graphics.Outline o) {
+				o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(14));
+			}
+		});
 		int ap = dp(13);
 		art.setPadding(ap, ap, ap, ap);
 		GradientDrawable ag = new GradientDrawable();
@@ -787,6 +802,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		top.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 		if (compact) card.addView(top, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 		else card.addView(top);
+		// Ses dalgası animasyonu: çalarken oynar, durunca söner
+		npBars = new Bars(ctx, PLAYER);
+		if (compact) {
+			var blp = new LinearLayout.LayoutParams(0, dp(30), 0.55f);
+			blp.setMargins(dp(10), 0, dp(6), 0);
+			card.addView(npBars, blp);
+		} else {
+			var blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(24));
+			blp.setMargins(0, dp(10), 0, 0);
+			card.addView(npBars, blp);
+		}
 
 		LinearLayout ctrls = row(ctx);
 		ctrls.setGravity(Gravity.CENTER);
@@ -930,6 +956,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 		String sub = (p == null) ? "Kanal ya da radyo seçin"
 				: (playing ? (p.isStream() ? "Canlı yayın" : "Çalıyor") : "Duraklatıldı");
+		if ((p == null) && !yt && ytmPlaying) {
+			// YouTube Müzik kendi sayfasında çalıyor: şarkının adı ve sanatçısı
+			t = ytmTitle.isEmpty() ? "YouTube Müzik" : ytmTitle;
+			sub = ytmArtist.isEmpty() ? "YouTube Müzik" : ytmArtist;
+			playing = true;
+		}
 		// Seyir'de bir şey çalmıyorsa başka uygulamanın (YouTube, Spotify, YT Music...) çalanı
 		npExt = null;
 		boolean own = yt || ytmPlaying || ((p != null) && hasPlayback(cb));
@@ -953,6 +985,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		boolean visible = !isHidden() && isVisible() && (getView() != null) && getView().isShown();
 		boolean tvItem = (p != null) && p.getClass().getName().contains(".addon.tv.");
 		if (!yt && !hasPlayback(cb)) p = null; // durdurulduysa küçük ekran kapansın
+		updateNpArt((npExt != null) ? null : (p != null) ? p : (ytmPlaying && !yt) ? ("ytm:" + ytmArtUrl) : null, p);
 		boolean vid = visible && !yt && (p != null) && (tvItem || (p.isVideo() && !isRadioItem(p)));
 		// Radyo (görüntüsü olmayan yayın): küçük ekrana oynatıcı yüzeyi (VideoView) KONMAZ, yalnızca
 		// animasyon. Önceden radyo için de yüzey açılıyordu; ana sayfadan çıkınca oynatıcı o yüzeye
@@ -1077,7 +1110,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	static final String PAUSE_ALL_JS = ALLOW_PAUSE_JS +
 			"document.querySelectorAll('video,audio').forEach(function(m){try{m.pause();}catch(e){}});";
 	static volatile boolean ytmPlaying;
-	private static String ytmTitle = "";
+	private static String ytmTitle = "", ytmArtist = "", ytmArtUrl = "";
+	private static String miniArtUrl = "";
+	private static android.graphics.Bitmap miniArtBm;
 	private static final String YTM_TAG = "seyir_ytm";
 	private boolean ytmShown;
 
@@ -1100,9 +1135,26 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 		String t = wv.getTitle();
 		ytmTitle = (t == null) ? "" : t.replaceFirst("\\s*-\\s*YouTube Music\\s*$", "").trim();
-		wv.evaluateJavascript("(function(){var l=document.querySelectorAll('video,audio');" +
-				"for(var i=0;i<l.length;i++){if(!l[i].paused&&!l[i].ended)return '1';}return '0';})()",
-				r -> ytmPlaying = (r != null) && r.contains("1"));
+		wv.evaluateJavascript("(function(){var p='0',l=document.querySelectorAll('video,audio');" +
+				"for(var i=0;i<l.length;i++){if(!l[i].paused&&!l[i].ended)p='1';}" +
+				"var m=navigator.mediaSession&&navigator.mediaSession.metadata,a='',t='',ar='';" +
+				"if(m){t=m.title||'';ar=m.artist||'';if(m.artwork&&m.artwork.length)a=m.artwork[m.artwork.length-1].src;}" +
+				"if(!a){var im=document.querySelector('ytmusic-player-bar img.image');if(im)a=im.src||'';}" +
+				"if(!t){var te=document.querySelector('ytmusic-player-bar .title');if(te)t=te.textContent.trim();}" +
+				"if(!ar){var be=document.querySelector('ytmusic-player-bar .byline');if(be)ar=be.textContent.trim().split(' • ')[0];}" +
+				"return p+'\\n'+a+'\\n'+t+'\\n'+ar;})()",
+				r -> {
+					String s = YtmDrive.unqS(r);
+					String[] f = s.split("\n", -1);
+					ytmPlaying = (f.length > 0) && "1".equals(f[0]);
+					if (f.length >= 4) {
+						String au = f[1];
+						if (au.startsWith("data:") || au.startsWith("blob:")) au = "";
+						ytmArtUrl = au.replaceAll("=w\\d+-h\\d+", "=w400-h400");
+						if (!f[2].isEmpty()) ytmTitle = f[2];
+						ytmArtist = f[3];
+					}
+				});
 	}
 
 	private void updateMiniYtm(MainActivityDelegate a, boolean show) {
@@ -1143,7 +1195,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						ViewGroup.LayoutParams.MATCH_PARENT));
 				ov = rv;
 			}
-			if (ov instanceof RadioVisual rv) rv.setStation(ytmTitle.isEmpty() ? "YouTube Müzik" : ytmTitle);
+			if (ov instanceof RadioVisual rv) {
+				rv.setStation(ytmTitle.isEmpty() ? "YouTube Müzik" : ytmTitle);
+				rv.setLabel(ytmArtist.isEmpty() ? "YOUTUBE MÜZİK" : ytmArtist.toUpperCase(new java.util.Locale("tr")));
+				miniYtmArt(rv);
+			}
 			ytmShown = true;
 			videoSlot.setVisibility(View.VISIBLE);
 			if (slotKeepsSpace && (headerView != null)) headerView.setVisibility(View.GONE);
@@ -1154,6 +1210,103 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				videoSlot.setVisibility(slotKeepsSpace ? View.INVISIBLE : View.GONE);
 				if (headerView != null) headerView.setVisibility(View.VISIBLE);
 			}
+		}
+	}
+
+	/** Alttaki oynatıcının resmi: radyo / kanal logosu ya da YT Müzik kapağı; yoksa simge. */
+	private void updateNpArt(Object key, PlayableItem p) {
+		if ((npArt == null) || java.util.Objects.equals(key, npArtKey)) return;
+		npArtKey = key;
+		setNpArt(null, false);
+		if (key == null) return;
+		if (p != null) {
+			try {
+				p.getIconUri().main().onSuccess(uri -> {
+					if ((uri == null) || "android.resource".equals(uri.getScheme()) || (npArtKey != key)) return;
+					p.getLib().getBitmap(uri.toString(), true, false).main().onSuccess(b -> {
+						if ((b != null) && (npArtKey == key)) setNpArt(b, true);
+					});
+				});
+			} catch (Throwable ignore) {
+			}
+			return;
+		}
+		String u = ytmArtUrl;
+		if (u.isEmpty()) return;
+		if (u.equals(miniArtUrl) && (miniArtBm != null)) {
+			setNpArt(miniArtBm, false);
+			return;
+		}
+		ImageView iv = npArt;
+		new Thread(() -> {
+			android.graphics.Bitmap b = YtmDrive.fetchBitmap(u);
+			iv.post(() -> {
+				if ((b != null) && key.equals(npArtKey)) setNpArt(b, false);
+			});
+		}, "SeyirNpArt").start();
+	}
+
+	private void setNpArt(android.graphics.Bitmap b, boolean plate) {
+		ImageView iv = npArt;
+		if (iv == null) return;
+		GradientDrawable ag = new GradientDrawable();
+		ag.setCornerRadius(dp(14));
+		if (b == null) {
+			iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+			iv.setImageDrawable(new LineIcon(IC_RADIO, PLAYER, dp(2)));
+			iv.setPadding(npArtPad, npArtPad, npArtPad, npArtPad);
+			ag.setColor(0xFF26272C);
+		} else {
+			iv.setImageBitmap(b);
+			iv.setScaleType(plate ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
+			int pd = plate ? dp(4) : 0;
+			iv.setPadding(pd, pd, pd, pd);
+			ag.setColor(plate ? 0xFFF4F4F6 : 0xFF26272C);
+		}
+		iv.setBackground(ag);
+	}
+
+	/** Küçük ekranda YT Müzik şarkısının kapağı (adres değişince bir kere indirilir). */
+	private void miniYtmArt(RadioVisual rv) {
+		String u = ytmArtUrl;
+		if (u.isEmpty()) {
+			rv.setArt(null, false);
+			return;
+		}
+		if (u.equals(miniArtUrl)) {
+			if (miniArtBm != null) rv.setArt(miniArtBm, false);
+			return;
+		}
+		miniArtUrl = u;
+		new Thread(() -> {
+			android.graphics.Bitmap b = YtmDrive.fetchBitmap(u);
+			rv.post(() -> {
+				if (!u.equals(miniArtUrl)) return;
+				miniArtBm = b;
+				rv.setArt(b, false);
+			});
+		}, "SeyirMiniArt").start();
+	}
+
+	/** Küçük ekranda radyonun logosu (Fermata'daki kanal simgesi). */
+	private void miniLogo(RadioVisual rv, PlayableItem p) {
+		if (p == null) {
+			rv.setArt(null, false);
+			return;
+		}
+		if (rv.artKey == p) return;
+		rv.artKey = p;
+		rv.setArt(null, false);
+		try {
+			p.getIconUri().main().onSuccess(uri -> {
+				if ((uri == null) || "android.resource".equals(uri.getScheme()) || (rv.artKey != p)) return;
+				p.getLib().getBitmap(uri.toString(), true, false).main().onSuccess(b -> {
+					if ((b != null) && (rv.artKey == p)) {
+						rv.setArt(b, true);
+					}
+				});
+			});
+		} catch (Throwable ignore) {
 		}
 	}
 
@@ -1181,7 +1334,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						ViewGroup.LayoutParams.MATCH_PARENT));
 				ov = rv;
 			}
-			if (ov instanceof RadioVisual rv) rv.setStation((p == null) ? "" : String.valueOf(p.getName()));
+			if (ov instanceof RadioVisual rv) {
+				rv.setStation((p == null) ? "" : String.valueOf(p.getName()));
+				miniLogo(rv, p);
+			}
 			radioOnlyShown = true;
 			videoSlot.setVisibility(View.VISIBLE);
 			if (slotKeepsSpace && (headerView != null)) headerView.setVisibility(View.GONE);
@@ -1226,6 +1382,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 		if (ov instanceof RadioVisual rv) {
 			rv.setStation((p == null) ? "" : String.valueOf(p.getName()));
+			if (radio) miniLogo(rv, p);
 			int vis = radio ? View.VISIBLE : View.GONE;
 			if (rv.getVisibility() != vis) rv.setVisibility(vis);
 		}
@@ -2548,12 +2705,6 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		// Alt: ince oynatıcı + ses dalgası
 		if (prefNowPlaying(ctx)) {
 			View np = nowPlayingCard(ctx, true, true);
-			if (np instanceof LinearLayout nl) {
-				npBars = new Bars(ctx, AMBER);
-				var blp = new LinearLayout.LayoutParams(0, dp(30), 0.8f);
-				blp.setMargins(dp(14), 0, dp(4), 0);
-				nl.addView(npBars, blp);
-			}
 			main.addView(np, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 					ViewGroup.LayoutParams.WRAP_CONTENT));
 		}
@@ -9450,6 +9601,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}, (n == 0) ? 250 : 300);
 		}
 
+		static String unqS(String res) {
+			return unq(res);
+		}
+
 		private static String unq(String res) {
 			try {
 				if ((res == null) || res.equals("null")) return "";
@@ -12247,7 +12402,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private final Paint txt = new Paint(Paint.ANTI_ALIAS_FLAG);
 		private final RectF r = new RectF();
 		private final long t0 = SystemClock.uptimeMillis();
-		private String station = "";
+		private String station = "", label = "CANLI RADYO";
+		private android.graphics.Bitmap art;
+		private boolean plate;
+		private final Paint ip = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+		private final android.graphics.Path clip = new android.graphics.Path();
+		private final android.graphics.Rect src = new android.graphics.Rect();
+		Object artKey;
 
 		RadioVisual(Context ctx) {
 			super(ctx);
@@ -12261,6 +12422,21 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (s == null) s = "";
 			if (!s.equals(station)) {
 				station = s;
+				invalidate();
+			}
+		}
+
+		/** Ortadaki güneşin yerine resim: şarkı kapağı ya da radyo logosu (plate: logonun arkasına beyaz zemin). */
+		void setArt(android.graphics.Bitmap b, boolean plate) {
+			if ((b == art) && (this.plate == plate)) return;
+			art = b;
+			this.plate = plate;
+			invalidate();
+		}
+
+		void setLabel(String l) {
+			if ((l != null) && !l.equals(label)) {
+				label = l;
 				invalidate();
 			}
 		}
@@ -12289,7 +12465,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			p.setShader(new LinearGradient(0, 0, 0, h, top, bottom, Shader.TileMode.CLAMP));
 			c.drawRect(0, 0, w, h, p);
 
-			float cx = w / 2f, cy = h * 0.36f, sr = m * 0.12f;
+			float cx = w / 2f, cy = (art != null) ? h * 0.33f : h * 0.36f,
+					sr = (art != null) ? Math.min(m * 0.21f, h * 0.2f) * 1.05f : m * 0.12f;
 
 			// Güneşin arkasındaki parıltı
 			p.setShader(new RadialGradient(cx, cy, sr * 3.2f, 0x66FF7AC6, 0x00FF7AC6, Shader.TileMode.CLAMP));
@@ -12306,17 +12483,47 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 			p.setStyle(Paint.Style.FILL);
 
-			// Güneş (logodaki gibi sarıdan pembeye)
 			float pulse = 1f + 0.03f * (float) Math.sin(t * 2.2f);
-			float rr = sr * pulse;
-			p.setShader(new LinearGradient(0, cy - rr, 0, cy + rr, 0xFFFFE259, 0xFFFF4E8A, Shader.TileMode.CLAMP));
-			c.drawCircle(cx, cy, rr, p);
-			p.setShader(null);
-			p.setColor(bottom);
-			for (int k = 0; k < 3; k++) {
-				float y = cy + rr * (0.18f + k * 0.26f);
-				float hh = rr * (0.07f + k * 0.03f);
-				c.drawRect(cx - rr * 1.05f, y, cx + rr * 1.05f, y + hh, p);
+			if (art != null) {
+				// Kapak / logo: yuvarlak köşeli kare, hafifçe nefes alır
+				float half = Math.min(m * 0.21f, h * 0.2f) * (1f + 0.015f * (float) Math.sin(t * 2.2f));
+				float ac = h * 0.33f;
+				r.set(cx - half, ac - half, cx + half, ac + half);
+				float rad = half * 0.18f;
+				p.setColor(0x55000000);
+				c.drawRoundRect(r.left + half * 0.04f, r.top + half * 0.08f, r.right + half * 0.04f, r.bottom + half * 0.08f, rad, rad, p);
+				if (plate) {
+					p.setColor(0xFFF4F4F6);
+					c.drawRoundRect(r, rad, rad, p);
+				}
+				c.save();
+				clip.reset();
+				clip.addRoundRect(r, rad, rad, android.graphics.Path.Direction.CW);
+				c.clipPath(clip);
+				int bw = art.getWidth(), bh = art.getHeight();
+				if (plate) {
+					// Logo bütün görünsün (kırpılmasın), kenarda biraz boşluk
+					float sc = Math.min((r.width() * 0.84f) / bw, (r.height() * 0.84f) / bh);
+					float dw = bw * sc, dh = bh * sc;
+					c.drawBitmap(art, null, new RectF(cx - dw / 2, ac - dh / 2, cx + dw / 2, ac + dh / 2), ip);
+				} else {
+					int sz = Math.min(bw, bh);
+					src.set((bw - sz) / 2, (bh - sz) / 2, (bw + sz) / 2, (bh + sz) / 2);
+					c.drawBitmap(art, src, r, ip);
+				}
+				c.restore();
+			} else {
+				// Güneş (logodaki gibi sarıdan pembeye)
+				float rr = sr * pulse;
+				p.setShader(new LinearGradient(0, cy - rr, 0, cy + rr, 0xFFFFE259, 0xFFFF4E8A, Shader.TileMode.CLAMP));
+				c.drawCircle(cx, cy, rr, p);
+				p.setShader(null);
+				p.setColor(bottom);
+				for (int k = 0; k < 3; k++) {
+					float y = cy + rr * (0.18f + k * 0.26f);
+					float hh = rr * (0.07f + k * 0.03f);
+					c.drawRect(cx - rr * 1.05f, y, cx + rr * 1.05f, y + hh, p);
+				}
 			}
 
 			// İstasyon adı ve "CANLI RADYO"
@@ -12334,7 +12541,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			txt.setTypeface(Typeface.DEFAULT);
 			txt.setTextSize(m * 0.032f);
 			txt.setColor(GOLD);
-			String live = "CANLI RADYO";
+			String live = label;
 			float lw = txt.measureText(live);
 			c.drawText(live, cx + m * 0.012f, h * 0.69f, txt);
 			boolean on = ((int) (t * 1.6f)) % 2 == 0;
