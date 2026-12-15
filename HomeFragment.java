@@ -1718,6 +1718,34 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	}
 
 	/** YouTube sayfasını (WebView) bulur: önce kimliğiyle, bulamazsa tüm ekranı tarayarak. */
+	private static boolean ytOwnHidden;
+	private static long ytOwnAt;
+	private static final String YT_HIDE_JS = "(function(){try{var d=document;if(!d.getElementById('seyir-fsh-css')){"
+			+ "var s=d.createElement('style');s.id='seyir-fsh-css';var p='html.seyir-fsh ';"
+			+ "s.textContent=['#player-control-overlay','.player-controls-background','.player-controls-content',"
+			+ "'.player-controls-top','.player-controls-middle','.player-controls-bottom','ytm-custom-control',"
+			+ "'.ytm-autonav-bar','ytm-progress-bar','.ytm-progress-bar','.progress-bar-line',"
+			+ "'[class*=\"fullscreen-action\"]','[class*=\"fullscreen-more\"]','[class*=\"fullscreen-watch-next\"]',"
+			+ "'[class*=\"fullscreen-engagement\"]','.ytp-chrome-bottom','.ytp-chrome-top','.ytp-gradient-bottom',"
+			+ "'.ytp-gradient-top','.ytp-ce-element','.ytp-paid-content-overlay']"
+			+ ".map(function(x){return p+x}).join(',')+'{opacity:0!important;visibility:hidden!important}';"
+			+ "(d.head||d.documentElement).appendChild(s);}d.documentElement.classList.toggle('seyir-fsh',%s);}catch(e){}})()";
+
+	/** YouTube tam ekranda YouTube'un kendi düğmelerini, süresini, beğen / paylaş satırını gizler. */
+	static void ytHideOwn(MainActivityDelegate a, boolean on) {
+		long now = SystemClock.uptimeMillis();
+		// Değişince hemen; tam ekrandayken 3 sn'de bir yenile (sayfa yenilenirse sınıf kaybolur)
+		if ((on == ytOwnHidden) && !(on && (now - ytOwnAt > 3000))) return;
+		View w = findYoutubeWeb(a);
+		if (!(w instanceof android.webkit.WebView wv)) {
+			ytOwnHidden = false;
+			return;
+		}
+		ytOwnHidden = on;
+		ytOwnAt = now;
+		wv.evaluateJavascript(String.format(YT_HIDE_JS, on ? "true" : "false"), null);
+	}
+
 	static View findYoutubeWeb(MainActivityDelegate a) {
 		try {
 			Context ctx = a.getContext();
@@ -7490,6 +7518,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				// Geri düğmesi: normal web ekranında hep, tam ekranda dokununca 4 sn
 				webFs[0] = isWeb(f) && !show && !vbShow;
 				if (!(webFs[0] && isYoutube(f))) setVis(ytBig, false);
+				// YouTube tam ekranda YouTube'un kendi oynatıcı düğmeleri gizli: yalnızca Seyir'in büyük düğmeleri
+				ytHideOwn(a, webFs[0] && isYoutube(f));
 				setVis(webBack, ((show && isWeb(f)) && !browser && !ytm && !ytp)
 						|| (webFs[0] && System.currentTimeMillis() < fsShowUntil[0]));
 				// Yatay ekranda web sayfası soldan 64 dp kayar: düğmeler bu boş şeritte durur,
