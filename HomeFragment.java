@@ -11323,6 +11323,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				"Tamam", "10 dakikaya oradayım"};
 		private static String openKey;
 		private static java.lang.ref.WeakReference<MainActivityDelegate> actRef;
+		// Gruplar: 0 tümü, 1 WhatsApp, 2 Mesajlar (SMS), 3 diğer uygulamalar
+		private static int filter;
+		private static final String[] GROUPS = {"Tümü", "WhatsApp", "Mesajlar", "Diğer"};
+
+		static int group(Msgs.M m) {
+			String p = (m.pkg == null) ? "" : m.pkg;
+			if (p.contains("whatsapp")) return 1;
+			if (p.equals("seyir.sms") || p.contains("messaging") || p.equals("com.android.mms")
+					|| p.contains(".mms") || p.contains("sms")) return 2;
+			return 3;
+		}
 
 		private static FrameLayout content(MainActivityDelegate a) {
 			View c = a.findViewById(android.R.id.content);
@@ -11365,7 +11376,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private static java.util.List<Msgs.M> convs() {
 			java.util.LinkedHashMap<String, Msgs.M> m = new java.util.LinkedHashMap<>();
 			synchronized (Msgs.list) {
-				for (Msgs.M x : Msgs.list) m.putIfAbsent(key(x), x);
+				for (Msgs.M x : Msgs.list) if ((filter == 0) || (group(x) == filter)) m.putIfAbsent(key(x), x);
 			}
 			return new java.util.ArrayList<>(m.values());
 		}
@@ -11491,6 +11502,50 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			nw.setOnClickListener(v -> newSmsVoice(a));
 			head.addView(nw, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (40 * d)));
 			col.addView(head);
+
+			// Gruplar: Tümü · WhatsApp · Mesajlar · Diğer (okunmamış sayısıyla)
+			int[] unread = new int[GROUPS.length];
+			synchronized (Msgs.list) {
+				java.util.Set<String> seenK = new java.util.HashSet<>();
+				for (Msgs.M x : Msgs.list) {
+					if (x.mine || x.seen || !seenK.add(key(x))) continue;
+					unread[0]++;
+					unread[group(x)]++;
+				}
+			}
+			android.widget.HorizontalScrollView gs = new android.widget.HorizontalScrollView(ctx);
+			gs.setHorizontalScrollBarEnabled(false);
+			LinearLayout gr = new LinearLayout(ctx);
+			gr.setOrientation(LinearLayout.HORIZONTAL);
+			gr.setPadding(0, (int) (10 * d), 0, 0);
+			gs.addView(gr);
+			int[] gcol = {AMBER, 0xFF25D366, 0xFF5AA9F0, 0xFFAFA9EC};
+			for (int i = 0; i < GROUPS.length; i++) {
+				final int gi = i;
+				boolean on = (filter == i);
+				TextView c = new TextView(ctx);
+				c.setText(GROUPS[i] + ((unread[i] > 0) ? "  " + unread[i] : ""));
+				c.setTextSize(14);
+				c.setTypeface(Typeface.DEFAULT_BOLD);
+				c.setGravity(Gravity.CENTER);
+				c.setSingleLine(true);
+				c.setPadding((int) (14 * d), 0, (int) (14 * d), 0);
+				GradientDrawable g = new GradientDrawable();
+				g.setCornerRadius(20 * d);
+				g.setColor(on ? gcol[i] : THEME_COLORS[themeId][1]);
+				g.setStroke((int) (1.5f * d), on ? gcol[i] : (gcol[i] & 0x00FFFFFF) | 0x88000000);
+				c.setBackground(g);
+				c.setTextColor(on ? 0xFF111214 : TEXT);
+				c.setOnClickListener(v -> {
+					filter = gi;
+					openKey = null;
+					build(a);
+				});
+				var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (40 * d));
+				lp.rightMargin = (int) (8 * d);
+				gr.addView(c, lp);
+			}
+			col.addView(gs);
 			android.widget.ScrollView sv = new android.widget.ScrollView(ctx);
 			sv.setVerticalScrollBarEnabled(false);
 			LinearLayout lst = new LinearLayout(ctx);
@@ -11545,7 +11600,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				l1.addView(tm);
 				tx.addView(l1);
 				TextView s = new TextView(ctx);
-				s.setText(m.app + " · " + m.text);
+				int gc = new int[]{AMBER, 0xFF25D366, 0xFF5AA9F0, 0xFFAFA9EC}[group(m)];
+				android.text.SpannableString ss = new android.text.SpannableString(m.app + " · " + m.text);
+				ss.setSpan(new android.text.style.ForegroundColorSpan(gc), 0, m.app.length(), 0);
+				ss.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), 0, m.app.length(), 0);
+				s.setText(ss);
 				s.setTextSize(13);
 				s.setTextColor(m.seen ? TEXT_DIM : TEXT);
 				s.setSingleLine(true);
