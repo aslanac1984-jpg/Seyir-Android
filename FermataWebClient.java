@@ -359,7 +359,9 @@ public class FermataWebClient extends WebViewClientCompat {
 			    if (v) {
 			      if (muted === null) { muted = v; }
 			      v.muted = true; try { v.playbackRate = 16; } catch (e) {}
-			      if (isFinite(v.duration) && v.duration > 0 && v.currentTime < v.duration - 0.2) v.currentTime = v.duration;
+			      // YouTube Muzik'te reklamin sonuna atlamak oynaticiyi kilitliyordu: orada yalnizca hizli + sessiz
+			      if (!ytm && isFinite(v.duration) && v.duration > 0 && v.currentTime < v.duration - 0.2) v.currentTime = v.duration;
+			      if (ytm && v.paused && !v.ended) { try { v.play(); } catch (e) {} }
 			    }
 			  } else if (muted) {
 			    try { muted.muted = false; muted.playbackRate = 1; } catch (e) {}

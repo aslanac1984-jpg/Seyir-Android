@@ -10139,6 +10139,18 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		 */
 		private void watchdog(boolean playing, double c, boolean ended, int rs) {
 			long now = SystemClock.uptimeMillis();
+			// 1b) Reklam / şarkı sonunda durup kaldı (sıradakine geçmedi): oynatıcıyı yeniden başlat
+			if (!curVid.isEmpty() && !dragging && !playing && !userPaused && (ended || ((dur > 0) && (c >= dur - 0.6))) && (now - songAt > 2500)) {
+				if (now - stuckSince > 2500 && now - lastNudge > 3000) {
+					lastNudge = now;
+					stuckSince = now;
+					js("(function(){try{var b=document.querySelector('ytmusic-player-bar #play-pause-button');if(b)b.click();"
+							+ "setTimeout(function(){var v=document.querySelector('video');if(v&&v.paused&&v.duration-v.currentTime<1){"
+							+ "var n=document.querySelector('ytmusic-player-bar .next-button');if(n)n.click();}},1500);}catch(e){}})()");
+				}
+				lastC = c;
+				return;
+			}
 			if (curVid.isEmpty() || ended || dragging) {
 				lastC = c;
 				stuckSince = now;
