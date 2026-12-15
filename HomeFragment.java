@@ -8689,6 +8689,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			bPage.setImageDrawable(pageIc);
 			bSearch = btn(ctx, IC_SEARCH, "Ara", 46, v -> focusSearch());
 			bMic = btn(ctx, IC_MIC, "Sesli asistan", 46, v -> a.startVoiceAssistant());
+			bMic.setVisibility(View.GONE); // istek üzerine şeritteki mikrofon kaldırıldı
 			bHome = btn(ctx, IC_HOME, "Ana sayfa", 46, v -> Dock.home(a));
 			rail.addView(bBack, lp(46, 0));
 			rail.addView(bPage, lp(46, 8));
@@ -8803,6 +8804,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			bPrev = btn(ctx, IC_PREV, "Önceki", 64, v -> js(click("ytmusic-player-bar .previous-button")));
 			playIc = new LineIcon(IC_PAUSE, 0xFF111214, (int) (3 * d));
 			bPlay = btn(ctx, IC_PAUSE, "Oynat / Durdur", 84, v -> {
+				userPaused = lastPlaying;
+				if (!lastPlaying) {
+					// Durmuşsa doğrudan videoyu başlat (YouTube Müzik'in düğmesi yüklenmemiş şarkıda tutmayabiliyor)
+					js("(function(){try{var v=document.querySelector('video');if(v&&v.paused){var p=v.play();if(p&&p.catch)p.catch(function(){});return;}}catch(e){}"
+							+ "var b=document.querySelector('ytmusic-player-bar #play-pause-button');if(b)b.click();})()");
+					v.postDelayed(poll, 300);
+					return;
+				}
 				js(click("ytmusic-player-bar #play-pause-button"));
 				v.postDelayed(poll, 300);
 			});
@@ -8919,6 +8928,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			sSite.setOnClickListener(v -> setDrive(false));
 			sp.addView(sSite, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
 					ViewGroup.LayoutParams.MATCH_PARENT));
+			// İstek üzerine arama çubuğundaki mikrofon ve "Siteyi aç" kaldırıldı
+			// (giriş için "Siteyi aç" yalnızca giriş gerekince listede çıkar; sayfa şeritteki ızgara ile açılır)
+			sMic.setVisibility(View.GONE);
+			sSite.setVisibility(View.GONE);
+			sp.setPadding((int) (16 * d), 0, (int) (16 * d), 0);
 			listCol.addView(sp, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (48 * d)));
 
 			tabsRow = new LinearLayout(ctx);
@@ -9747,6 +9761,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			pendV = v;
 			pendL = l;
 			pendAt = SystemClock.uptimeMillis();
+			songAt = pendAt;
+			userPaused = false;
+			startTries = 0;
 			String ep = "{" + (v.isEmpty() ? "" : "videoId:'" + v + "',") + (l.isEmpty() ? "" : "playlistId:'" + l + "',")
 					+ ((idx >= 0) ? "index:" + idx + "," : "") + "}";
 			js("(function(){try{var a=document.querySelector('ytmusic-app');if(a)a.dispatchEvent(new CustomEvent('yt-navigate',"
@@ -9893,6 +9910,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				boolean song = !t.isEmpty() || !vid.isEmpty() || (pendV != null);
 				if (!vid.equals(curVid)) {
 					curVid = vid;
+					songAt = SystemClock.uptimeMillis();
+					userPaused = false;
+					nudges = 0;
+					startTries = 0;
 					if ((pendV != null) && !vid.isEmpty() && pendV.equals(vid)) pendV = null;
 					// Çalan şarkı listede vurgulansın
 					render();
@@ -9920,7 +9941,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if (!ar.contentEquals(artist.getText())) artist.setText(ar);
 				double c = o.optDouble("c", 0);
 				dur = o.optDouble("d", 0);
-				watchdog(playing, c, o.optBoolean("e", false));
+				lastPlaying = playing;
+				if ((seekTo > 0) && vid.equals(seekVid) && (dur > 0)) {
+					js("(function(){try{var v=document.querySelector('video');if(v){v.currentTime=" + (int) seekTo
+							+ ";var p=v.play();if(p&&p.catch)p.catch(function(){});}}catch(e){}})()");
+					seekTo = 0;
+				}
+				watchdog(playing, c, o.optBoolean("e", false), o.optInt("rs", 0));
 				if (!dragging) {
 					seek.setProgress((dur > 0) ? (int) (c * 1000 / dur) : 0);
 					tPos.setText(fmt(c));
@@ -9941,26 +9968,68 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 		}
 
-		private double lastC = -1;
-		private long stuckSince, lastNudge;
+		private double lastC = -1, seekTo;
+		private String seekVid = "";
+		private long stuckSince, lastNudge, songAt, lastStart;
+		private int nudges, startTries;
+		private boolean userPaused, lastPlaying;
 
 		/**
-		 * Şarkı çalıyor görünürken süre ilerlemiyorsa (internet yavaş, yükleme takıldı) oynatıcıyı dürter:
-		 * yarım saniye ileri alıp yeniden başlatır. En fazla 6 saniyede bir.
+		 * Takılma bekçisi.
+		 * 1) Şarkı seçildi ama başlamadı (0:00'da duruyor): videoyu başlat; 3 denemede olmazsa sayfayı yeniden aç.
+		 * 2) Çalıyor görünürken süre 3 sn ilerlemiyor: yarım saniye ileri alıp yeniden başlat;
+		 *    iki dürtmede düzelmezse şarkıyı kaldığı yerden yeniden aç.
 		 */
-		private void watchdog(boolean playing, double c, boolean ended) {
+		private void watchdog(boolean playing, double c, boolean ended, int rs) {
 			long now = SystemClock.uptimeMillis();
-			if (!playing || ended || dragging || (dur <= 0) || (c >= dur - 2) || (Math.abs(c - lastC) > 0.05)) {
+			if (curVid.isEmpty() || ended || dragging) {
 				lastC = c;
 				stuckSince = now;
 				return;
 			}
-			if ((now - stuckSince > 5000) && (now - lastNudge > 6000)) {
+			// 1) Başlamayan şarkı
+			if (!playing && !userPaused && (c < 1) && (now - songAt > 2500) && (now - songAt < 40000)) {
+				if (now - lastStart > 3000) {
+					lastStart = now;
+					if (startTries++ < 3) {
+						js("(function(){try{var v=document.querySelector('video');if(v&&v.paused){var p=v.play();"
+								+ "if(p&&p.catch)p.catch(function(){var b=document.querySelector('ytmusic-player-bar #play-pause-button');if(b)b.click();});}}catch(e){}})()");
+					} else if (startTries == 4) {
+						reopen(0);
+					}
+				}
+				lastC = c;
+				stuckSince = now;
+				return;
+			}
+			// 2) Çalarken takılma
+			if (!playing || (dur <= 0) || (c >= dur - 2) || (Math.abs(c - lastC) > 0.05)) {
+				if (Math.abs(c - lastC) > 0.05) nudges = 0;
+				lastC = c;
+				stuckSince = now;
+				return;
+			}
+			if ((now - stuckSince > 3000) && (now - lastNudge > 3500)) {
 				lastNudge = now;
 				stuckSince = now;
-				js("(function(){try{var v=document.querySelector('video');if(v&&!v.ended){v.currentTime=v.currentTime+0.5;"
-						+ "var p=v.play();if(p&&p.catch)p.catch(function(){});}}catch(e){}})()");
+				if (nudges++ < 2) {
+					js("(function(){try{var v=document.querySelector('video');if(v&&!v.ended){v.currentTime=v.currentTime+0.5;"
+							+ "var p=v.play();if(p&&p.catch)p.catch(function(){});}}catch(e){}})()");
+				} else {
+					nudges = 0;
+					reopen(c);
+				}
 			}
+		}
+
+		/** Çalan şarkıyı sayfayı yenileyerek yeniden açar; at > 0 ise o saniyeden devam eder. */
+		private void reopen(double at) {
+			android.webkit.WebView wv = web();
+			if ((wv == null) || curVid.isEmpty()) return;
+			seekVid = curVid;
+			seekTo = (at > 3) ? at : 0;
+			songAt = SystemClock.uptimeMillis();
+			wv.loadUrl("https://music.youtube.com/watch?v=" + id(curVid) + (curList.isEmpty() ? "" : "&list=" + id(curList)));
 		}
 
 		private void loadArt(String url) {
