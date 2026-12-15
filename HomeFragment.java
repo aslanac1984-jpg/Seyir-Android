@@ -11460,6 +11460,31 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			return (m.tid > 0) ? "sms|" + m.tid : m.pkg + "|" + m.who;
 		}
 
+		/**
+		 * Klavye açılınca ekranın altı klavyenin üstüne çıksın (yazılan görünsün). Şerit (alttaki
+		 * düğmeler) klavye açıkken gizlenir.
+		 */
+		static void imeAware(View root, View rail) {
+			root.setOnApplyWindowInsetsListener((v, in) -> {
+				int ime;
+				if (android.os.Build.VERSION.SDK_INT >= 30) ime = in.getInsets(android.view.WindowInsets.Type.ime()).bottom;
+				else ime = in.getSystemWindowInsetBottom();
+				int over = 0;
+				if (ime > 0) {
+					int[] loc = new int[2];
+					v.getLocationInWindow(loc);
+					int bottom = loc[1] + v.getHeight();
+					int winH = v.getRootView().getHeight();
+					over = Math.max(0, bottom - (winH - ime));
+				}
+				if (v.getPaddingBottom() != over) v.setPadding(v.getPaddingLeft(), v.getPaddingTop(), v.getPaddingRight(), over);
+				if ((rail != null) && (rail.getParent() instanceof LinearLayout ll)
+						&& (ll.getOrientation() == LinearLayout.VERTICAL)) rail.setVisibility((over > 0) ? View.GONE : View.VISIBLE);
+				return in;
+			});
+			root.post(root::requestApplyInsets);
+		}
+
 		// ---- Telefonun SMS kayıtları (eski ve yeni bütün SMS'ler) ----
 		static boolean smsOk(Context ctx) {
 			return ctx.checkSelfPermission(android.Manifest.permission.READ_SMS)
@@ -12020,6 +12045,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 			fl.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 					ViewGroup.LayoutParams.MATCH_PARENT));
+			MsgScreen.imeAware(root, rail);
 		}
 
 		private static GradientDrawable card(float d, boolean sel) {
@@ -12294,6 +12320,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			slp.topMargin = (int) (6 * d);
 			col.addView(sv, slp);
 			sv.post(() -> sv.fullScroll(View.FOCUS_DOWN));
+			// Klavye açılıp alan küçülünce son mesajlar görünür kalsın
+			sv.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+				if ((b - t) < (ob - ot)) sv.post(() -> sv.fullScroll(View.FOCUS_DOWN));
+			});
 
 			// Büyük düğmeler: oku · sesle cevap
 			LinearLayout acts = new LinearLayout(ctx);
@@ -12834,6 +12864,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 			fl.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 					ViewGroup.LayoutParams.MATCH_PARENT));
+			MsgScreen.imeAware(root, rail);
 
 			switch (mode) {
 				case M_CONTACTS -> buildContacts(a, ctx, d, body);
