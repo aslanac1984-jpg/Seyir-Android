@@ -212,23 +212,23 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	}
 	// Kart simge rengi ve simge dairesi zemini (NAMES ile aynı sırada)
 	private static final int[] TILE_FG = {0xFF6FA8DC, 0xFFA98BE0, 0xFFE07A72, 0xFF6CC49A, 0xFFE0A34A, 0xFF8FA3E8,
-			0xFF5FC3D9, 0xFFA3A5AD, 0xFFD98BC8, 0xFFE58BC0, 0xFFE07A72, 0xFF6CC49A, 0xFFF0B04A, 0xFF7FB2F0};
+			0xFF5FC3D9, 0xFFA3A5AD, 0xFFD98BC8, 0xFFE58BC0, 0xFFE07A72, 0xFF6CC49A, 0xFFF0B04A, 0xFF7FB2F0, 0xFF6CC49A};
 	private static final int[] TILE_BG = {0xFF1C2A38, 0xFF2A2238, 0xFF3A2222, 0xFF1E3229, 0xFF382D1C, 0xFF1F2538,
-			0xFF1A2F35, 0xFF26272C, 0xFF33202F, 0xFF352030, 0xFF3A2222, 0xFF1E3229, 0xFF382D1C, 0xFF1C2A38};
+			0xFF1A2F35, 0xFF26272C, 0xFF33202F, 0xFF352030, 0xFF3A2222, 0xFF1E3229, 0xFF382D1C, 0xFF1C2A38, 0xFF1E3229};
 	private static final String[] NAMES =
 			{"TV", "Radyo", "YouTube", "Web", "Favoriler", "Listeler", "Asistan", "Ayarlar", "Uygulamalar",
-					"Müzik", "YouTube Müzik", "Haritalar", "Benzinlik", "Arabam nerede"};
+					"Müzik", "YouTube Müzik", "Haritalar", "Benzinlik", "Arabam nerede", "Telefon"};
 	private static final String[] SUBS =
 			{"Canlı kanallar", "Canlı radyo", "Videolar", "İnternet", "Sevdikleriniz",
 					"Çalma listeleri", "Sesle kontrol", "Uygulama ayarları", "Telefon uygulamaları",
 					"MP3 çalar", "Şarkılar ve listeler", "Google Haritalar", "En yakın istasyonlar",
-					"Park yeri"};
+					"Park yeri", "Arama ve kişiler"};
 	private static final int[][] COLORS = {
 			{0xFF00C6FF, 0xFF0072FF}, {0xFF8E2DE2, 0xFFB621FE}, {0xFFFF416C, 0xFFFF4B2B},
 			{0xFF11998E, 0xFF38EF7D}, {0xFFF7971E, 0xFFFFC23E}, {0xFF4568DC, 0xFFB06AB3},
 			{0xFF00B4DB, 0xFF0083B0}, {0xFF5B6573, 0xFF39424E}, {0xFFFC5C7D, 0xFF6A82FB},
 			{0xFFF953C6, 0xFFB91D73}, {0xFFFF3B30, 0xFFB3001B}, {0xFF34A853, 0xFF1A73E8},
-			{0xFFF7971E, 0xFFE8501A}, {0xFF4568DC, 0xFF1A73E8}};
+			{0xFFF7971E, 0xFFE8501A}, {0xFF4568DC, 0xFF1A73E8}, {0xFF11998E, 0xFF1D9E75}};
 
 	// Çizim ikonları (24x24 ızgarada)
 	private static final int IC_BACK = 0, IC_HOME = 1, IC_POWER = 2, IC_CHEVRON = 3,
@@ -238,10 +238,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			IC_MUSIC = 18, IC_YTMUSIC = 19, IC_MAP = 20,
 			IC_PREV = 21, IC_NEXT = 22, IC_PAUSE = 23, IC_PLAY2 = 24, IC_EDIT = 25, IC_UP = 26,
 			IC_DOWN = 27, IC_CHECK = 28, IC_SPLIT = 29, IC_TIMER = 30, IC_REC = 31, IC_CLOSE = 32,
-			IC_FUEL = 33, IC_CAR = 34, IC_REFRESH = 35, IC_LOCK = 36, IC_HEART = 37, IC_REPEAT = 38, IC_SHUFFLE = 39;
+			IC_FUEL = 33, IC_CAR = 34, IC_REFRESH = 35, IC_LOCK = 36, IC_HEART = 37, IC_REPEAT = 38, IC_SHUFFLE = 39,
+			IC_PHONE = 40;
 	// Kart simgeleri (NAMES ile aynı sırada)
 	private static final int[] CARD_ICONS =
-			{IC_TV, IC_RADIO, IC_PLAY, IC_WEB, IC_STAR, IC_LIST, IC_MIC, IC_SETTINGS, IC_APPS, IC_MUSIC, IC_YTMUSIC, IC_MAP, IC_FUEL, IC_CAR};
+			{IC_TV, IC_RADIO, IC_PLAY, IC_WEB, IC_STAR, IC_LIST, IC_MIC, IC_SETTINGS, IC_APPS, IC_MUSIC, IC_YTMUSIC, IC_MAP, IC_FUEL, IC_CAR, IC_PHONE};
 
 	private TextView speed;
 	private GaugeView gauge;
@@ -267,7 +268,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 	// ---- Ana ekran (Tasarım B: Gün Batımı, cam kartlar) ----
 	private static final String HOME_PREFS = "seyir_home";
-	private static final int[] DEFAULT_ORDER = {0, 1, 2, 10, 11, 3, 4, 7, 5, 6, 8, 9, 12, 13};
+	private static final int[] DEFAULT_ORDER = {0, 1, 2, 10, 11, 3, 4, 7, 5, 6, 8, 9, 12, 13, 14};
 	static final String[] BG_NAMES = {"Gün Batımı", "Gece", "Koyu", "Karbon"};
 	private static final int[][] BG_COLORS = {
 			{0xFF1B0B3A, 0xFF5B1B5E, 0xFFB0306F}, {0xFF071026, 0xFF0E2350, 0xFF2B1055},
@@ -1690,6 +1691,33 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				return true;
 			}
 			return Msgs.readLast(a);
+		}
+
+		// --- Telefon: "Ahmet'i ara", "annemi arar mısın", "telefonu aç" ---
+		if (only(s, "telefon", "telefonu", "rehber", "rehberi", "kisiler", "kisileri")) {
+			Phone.show(a);
+			return true;
+		}
+		if ((s.endsWith(" ara") || s.endsWith(" arar misin") || s.endsWith(" arayalim") || s.endsWith(" ara lutfen")
+				|| s.endsWith(" telefon et") || s.endsWith(" telefonla ara"))
+				&& !has(s, "google", "googleda", "internette", "webde", "youtube", "youtubeda", "harita", "haritada",
+				"benzinlik", "radyo", "kanal", "sarki", "muzik")) {
+			String q = strip(s, "ara", "arar misin", "arayalim", "lutfen", "telefon et", "telefonla", "beni", "hemen", "bir");
+			if (!q.isEmpty()) {
+				Context ctx = a.getContext();
+				if (!Phone.granted(ctx)) {
+					Phone.ensurePerms(a, () -> {
+					});
+					return true;
+				}
+				String[] c = Phone.find(ctx, destFrom(raw, q));
+				if (c != null) {
+					Phone.call(ctx, c[0], c[1]);
+				} else {
+					say(a, "Rehberde bulunamadı: " + q);
+				}
+				return true;
+			}
 		}
 
 		// --- Yol tarifi ---
@@ -4059,6 +4087,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 			case 12 -> openFuel(a);
 			case 13 -> Park.show(a);
+			case 14 -> Phone.show(a);
 			default -> a.showFragment(R.id.settings_fragment);
 		}
 	}
@@ -4322,6 +4351,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		if (MusicApp.hide(a)) return true;
 		if (VdScreen.hide(a)) return true;
 		if (AppsPanel.back(a)) return true;
+		if (Phone.hide(a)) return true;
 		ActivityFragment f = a.getActiveFragment();
 		if (f == null) return false;
 		if (f instanceof HomeFragment) {
@@ -11240,6 +11270,812 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 	}
 
+	// ---- Telefon: favori kişiler (büyük kartlar), son aramalar, kişiler, tuş takımı, sesle arama ----
+	static final class Phone {
+		private static final String TAG = "seyir_phone";
+		private static final String PREFS = "seyir_phone";
+		static final String[] PERMS = {android.Manifest.permission.READ_CONTACTS,
+				android.Manifest.permission.READ_CALL_LOG, android.Manifest.permission.CALL_PHONE};
+		private static final int M_HOME = 0, M_CONTACTS = 1, M_KEYPAD = 2;
+		private static final int[] AV_COLORS = {0xFFF2B227, 0xFF5DCAA5, 0xFF85B7EB, 0xFFF0997B, 0xFFED93B1,
+				0xFFAFA9EC, 0xFF97C459, 0xFFFAC775};
+
+		static final class C {
+			String name, number, photo;
+			boolean starred;
+		}
+
+		private static java.util.List<C> contacts;
+		private static long contactsAt;
+
+		static void show(MainActivityDelegate a) {
+			ensurePerms(a, () -> build(a, M_HOME));
+		}
+
+		static boolean hide(MainActivityDelegate a) {
+			FrameLayout fl = content(a);
+			View v = (fl == null) ? null : fl.findViewWithTag(TAG);
+			if (v == null) return false;
+			// Kişiler / tuş takımından önce ana telefon ekranına
+			if (Integer.valueOf(M_HOME).equals(v.getTag(R.id.home_fragment))) fl.removeView(v);
+			else build(a, M_HOME);
+			return true;
+		}
+
+		private static FrameLayout content(MainActivityDelegate a) {
+			View c = a.findViewById(android.R.id.content);
+			return (c instanceof FrameLayout f) ? f : null;
+		}
+
+		static boolean granted(Context ctx) {
+			for (String p : PERMS)
+				if (ctx.checkSelfPermission(p) != android.content.pm.PackageManager.PERMISSION_GRANTED) return false;
+			return true;
+		}
+
+		/** İzinler: varsa hemen; Shizuku hazırsa sormadan verir; telefondaysa sorar; araçtaysa yol gösterir. */
+		static void ensurePerms(MainActivityDelegate a, Runnable then) {
+			Context ctx = a.getContext();
+			if (granted(ctx)) {
+				then.run();
+				return;
+			}
+			if (seyirShizukuReady()) {
+				new Thread(() -> {
+					for (String p : PERMS) seyirShell("pm grant " + ctx.getPackageName() + " " + p);
+					MAPS_H.post(() -> {
+						if (granted(ctx)) then.run();
+						else Toast.makeText(ctx, "Telefon izinleri verilemedi. Telefonda Ayarlar > Seyir izinleri",
+								Toast.LENGTH_LONG).show();
+					});
+				}, "SeyirPhonePerm").start();
+				return;
+			}
+			if (!a.isCarActivity()) {
+				try {
+					Object o = a.getAppActivity();
+					if (o instanceof android.app.Activity act) {
+						act.requestPermissions(PERMS, 91);
+						Toast.makeText(ctx, "İzin verdikten sonra Telefon'u yeniden açın", Toast.LENGTH_LONG).show();
+						return;
+					}
+				} catch (Throwable ignore) {
+				}
+			}
+			Toast.makeText(ctx, "Telefonda Seyir'i açıp Ayarlar > Seyir izinleri'nden \"Telefon ve kişiler\" izni verin",
+					Toast.LENGTH_LONG).show();
+		}
+
+		// ---------------- Veriler ----------------
+
+		/** Rehberdeki numaralı kişiler (ada göre sıralı). Arka planda çağrılmalı. */
+		static java.util.List<C> loadContacts(Context ctx) {
+			if ((contacts != null) && (SystemClock.uptimeMillis() - contactsAt < 120000)) return contacts;
+			java.util.List<C> l = new java.util.ArrayList<>();
+			java.util.Set<String> seen = new java.util.HashSet<>();
+			try (android.database.Cursor c = ctx.getContentResolver().query(
+					android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+					new String[]{android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+							android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER,
+							android.provider.ContactsContract.CommonDataKinds.Phone.STARRED,
+							android.provider.ContactsContract.CommonDataKinds.Phone.PHOTO_THUMBNAIL_URI},
+					null, null, null)) {
+				while ((c != null) && c.moveToNext()) {
+					C x = new C();
+					x.name = c.getString(0);
+					x.number = c.getString(1);
+					x.starred = c.getInt(2) != 0;
+					x.photo = c.getString(3);
+					if ((x.name == null) || (x.number == null)) continue;
+					if (!seen.add(x.name + "|" + digits(x.number))) continue;
+					l.add(x);
+				}
+			} catch (Throwable ex) {
+				me.aap.utils.log.Log.e(ex, "Seyir rehber");
+			}
+			java.text.Collator col = java.text.Collator.getInstance(TR);
+			l.sort((p, q) -> col.compare(p.name, q.name));
+			contacts = l;
+			contactsAt = SystemClock.uptimeMillis();
+			return l;
+		}
+
+		static String digits(String n) {
+			String s = (n == null) ? "" : n.replaceAll("[^0-9+]", "");
+			if (s.startsWith("+90")) s = "0" + s.substring(3);
+			return s;
+		}
+
+		/** Son aramalar: {ad, numara, tür, zaman}. Arka planda çağrılmalı. */
+		static java.util.List<String[]> recents(Context ctx, int max) {
+			java.util.List<String[]> l = new java.util.ArrayList<>();
+			java.util.Set<String> seen = new java.util.HashSet<>();
+			try (android.database.Cursor c = ctx.getContentResolver().query(android.provider.CallLog.Calls.CONTENT_URI,
+					new String[]{android.provider.CallLog.Calls.CACHED_NAME, android.provider.CallLog.Calls.NUMBER,
+							android.provider.CallLog.Calls.TYPE, android.provider.CallLog.Calls.DATE},
+					null, null, android.provider.CallLog.Calls.DATE + " DESC")) {
+				while ((c != null) && c.moveToNext() && (l.size() < max)) {
+					String num = c.getString(1);
+					if ((num == null) || num.isEmpty() || !seen.add(digits(num))) continue;
+					String name = c.getString(0);
+					l.add(new String[]{(name == null || name.isEmpty()) ? num : name, num,
+							String.valueOf(c.getInt(2)), String.valueOf(c.getLong(3))});
+				}
+			} catch (Throwable ex) {
+				me.aap.utils.log.Log.e(ex, "Seyir arama kaydı");
+			}
+			return l;
+		}
+
+		/** Seyir favorileri: {ad, numara}. İlk açılışta rehberdeki yıldızlı kişilerle dolar. */
+		static java.util.List<String[]> favs(Context ctx) {
+			SharedPreferences p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+			java.util.List<String[]> l = new java.util.ArrayList<>();
+			if (!p.contains("fav")) {
+				for (C c : loadContacts(ctx)) if (c.starred && (l.size() < 7)) l.add(new String[]{c.name, c.number});
+				saveFavs(ctx, l);
+				return l;
+			}
+			for (String line : p.getString("fav", "").split("\n")) {
+				String[] t = line.split("\t", 2);
+				if ((t.length == 2) && !t[1].isEmpty()) l.add(t);
+			}
+			return l;
+		}
+
+		static void saveFavs(Context ctx, java.util.List<String[]> l) {
+			StringBuilder b = new StringBuilder();
+			for (String[] f : l) {
+				if (b.length() > 0) b.append('\n');
+				b.append(f[0].replace('\t', ' ').replace('\n', ' ')).append('\t').append(f[1]);
+			}
+			ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("fav", b.toString()).apply();
+		}
+
+		static boolean isFav(Context ctx, String number) {
+			String d = digits(number);
+			for (String[] f : favs(ctx)) if (digits(f[1]).equals(d)) return true;
+			return false;
+		}
+
+		static void toggleFav(Context ctx, String name, String number) {
+			java.util.List<String[]> l = favs(ctx);
+			String d = digits(number);
+			boolean removed = l.removeIf(f -> digits(f[1]).equals(d));
+			if (!removed) l.add(new String[]{name, number});
+			saveFavs(ctx, l);
+			Toast.makeText(ctx, removed ? name + " favorilerden çıkarıldı" : name + " favorilere eklendi",
+					Toast.LENGTH_SHORT).show();
+		}
+
+		/** Arar: görüşme Android Auto'nun / telefonun kendi arama ekranında. */
+		static void call(Context ctx, String name, String number) {
+			if ((number == null) || number.trim().isEmpty()) return;
+			android.net.Uri u = android.net.Uri.fromParts("tel", number.trim(), null);
+			try {
+				var tm = (android.telecom.TelecomManager) ctx.getSystemService(Context.TELECOM_SERVICE);
+				tm.placeCall(u, new android.os.Bundle());
+			} catch (Throwable ex) {
+				try {
+					ctx.startActivity(new Intent(Intent.ACTION_CALL, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+				} catch (Throwable ex2) {
+					ctx.startActivity(new Intent(Intent.ACTION_DIAL, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+				}
+			}
+			Toast.makeText(ctx, "Aranıyor: " + ((name == null || name.isEmpty()) ? number : name),
+					Toast.LENGTH_SHORT).show();
+		}
+
+		/** Sesli komuttaki ada en uyan kişi (favoriler önce). Arka planda da çağrılabilir. */
+		static String[] find(Context ctx, String q) {
+			String nq = norm(q);
+			if (nq.isEmpty()) return null;
+			// Türkçe ekler: "ahmeti", "annemi", "ayseyi" → kökü de dene
+			String[] tries = {nq, nq.replaceAll("(yi|yu|yı|i|u|ı|ü|ye|ya|e|a)$", "")};
+			for (String t : tries) {
+				if (t.length() < 2) continue;
+				for (String[] f : favs(ctx)) if (norm(f[0]).equals(t)) return f;
+				for (C c : loadContacts(ctx)) if (norm(c.name).equals(t)) return new String[]{c.name, c.number};
+			}
+			for (String t : tries) {
+				if (t.length() < 2) continue;
+				for (String[] f : favs(ctx)) if (norm(f[0]).startsWith(t + " ") || norm(f[0]).startsWith(t))
+					return f;
+				for (C c : loadContacts(ctx)) {
+					String n = norm(c.name);
+					if (n.startsWith(t + " ") || n.equals(t) || n.startsWith(t)) return new String[]{c.name, c.number};
+				}
+			}
+			return null;
+		}
+
+		// ---------------- Ekran ----------------
+
+		private static void build(MainActivityDelegate a, int mode) {
+			FrameLayout fl = content(a);
+			if (fl == null) return;
+			View old = fl.findViewWithTag(TAG);
+			if (old != null) fl.removeView(old);
+			Context ctx = fl.getContext();
+			float d = ctx.getResources().getDisplayMetrics().density;
+			boolean portrait = fl.getHeight() > fl.getWidth();
+			int[] tc = THEME_COLORS[themeId];
+
+			LinearLayout root = new LinearLayout(ctx);
+			root.setTag(TAG);
+			root.setTag(R.id.home_fragment, mode);
+			root.setOrientation(portrait ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+			root.setBackgroundColor((tc[0] & 0x00FFFFFF) | 0xFA000000);
+			root.setClickable(true);
+			root.setElevation(24 * d);
+
+			// Sürücü tarafı şerit: Geri · Ana sayfa ... Mikrofon
+			LinearLayout rail = new LinearLayout(ctx);
+			rail.setOrientation(portrait ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+			rail.setGravity(Gravity.CENTER);
+			int rp = (int) (10 * d);
+			rail.setPadding(rp, rp, rp, rp);
+			GradientDrawable rb = new GradientDrawable();
+			rb.setColor(tc[1]);
+			rail.setBackground(rb);
+			View bBack = Dock.circle(ctx, d, IC_BACK, 48, 0xFFFF6B6B, tc[1], 0xFFE24B4A, 1, v -> {
+				if (!hide(a)) fl.removeView(root);
+			});
+			View bHome = Dock.circle(ctx, d, IC_HOME, 48, 0xFFFFFFFF, tc[1], tc[2], 1, v -> {
+				fl.removeView(root);
+				Dock.home(a);
+			});
+			View bMic = Dock.circle(ctx, d, IC_MIC, 48, 0xFF111214, AMBER, AMBER, 1, v -> a.startVoiceAssistant());
+			rail.addView(bBack);
+			View sp1 = new View(ctx);
+			rail.addView(sp1, portrait ? new LinearLayout.LayoutParams((int) (10 * d), 1)
+					: new LinearLayout.LayoutParams(1, (int) (10 * d)));
+			rail.addView(bHome);
+			rail.addView(new View(ctx), portrait ? new LinearLayout.LayoutParams(0, 1, 1f)
+					: new LinearLayout.LayoutParams(1, 0, 1f));
+			rail.addView(bMic);
+
+			LinearLayout main = new LinearLayout(ctx);
+			main.setOrientation(LinearLayout.VERTICAL);
+			int p14 = (int) (14 * d);
+			main.setPadding(p14, p14, p14, p14);
+
+			// Başlık + bölüm düğmeleri
+			LinearLayout head = new LinearLayout(ctx);
+			head.setOrientation(LinearLayout.HORIZONTAL);
+			head.setGravity(Gravity.CENTER_VERTICAL);
+			TextView title = new TextView(ctx);
+			title.setText(mode == M_CONTACTS ? "Kişiler" : (mode == M_KEYPAD) ? "Tuş takımı" : "Telefon");
+			title.setTextSize(22);
+			title.setTypeface(Typeface.DEFAULT_BOLD);
+			title.setTextColor(TEXT);
+			head.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+			head.addView(chip(ctx, d, "Favoriler", mode == M_HOME, v -> build(a, M_HOME)));
+			head.addView(chip(ctx, d, "Kişiler", mode == M_CONTACTS, v -> build(a, M_CONTACTS)));
+			head.addView(chip(ctx, d, "Tuş takımı", mode == M_KEYPAD, v -> build(a, M_KEYPAD)));
+			main.addView(head);
+
+			FrameLayout body = new FrameLayout(ctx);
+			var blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+			blp.topMargin = (int) (12 * d);
+			main.addView(body, blp);
+
+			if (portrait) {
+				root.addView(main, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+				root.addView(rail, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+						ViewGroup.LayoutParams.WRAP_CONTENT));
+			} else {
+				root.addView(rail, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+						ViewGroup.LayoutParams.MATCH_PARENT));
+				root.addView(main, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+			}
+			fl.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.MATCH_PARENT));
+
+			switch (mode) {
+				case M_CONTACTS -> buildContacts(a, ctx, d, body);
+				case M_KEYPAD -> buildKeypad(ctx, d, body, portrait);
+				default -> buildHome(a, ctx, d, body, portrait);
+			}
+		}
+
+		private static TextView chip(Context ctx, float d, String t, boolean on, View.OnClickListener l) {
+			int[] tc = THEME_COLORS[themeId];
+			TextView c = new TextView(ctx);
+			c.setText(t);
+			c.setTextSize(14);
+			c.setTypeface(Typeface.DEFAULT_BOLD);
+			c.setGravity(Gravity.CENTER);
+			c.setSingleLine(true);
+			c.setPadding((int) (14 * d), 0, (int) (14 * d), 0);
+			GradientDrawable g = new GradientDrawable();
+			g.setCornerRadius(20 * d);
+			g.setColor(on ? AMBER : tc[1]);
+			if (!on) g.setStroke((int) d, tc[2]);
+			c.setBackground(g);
+			c.setTextColor(on ? 0xFF111214 : TEXT);
+			c.setOnClickListener(l);
+			var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (40 * d));
+			lp.leftMargin = (int) (8 * d);
+			c.setLayoutParams(lp);
+			return c;
+		}
+
+		private static GradientDrawable card(float d) {
+			int[] tc = THEME_COLORS[themeId];
+			GradientDrawable g = new GradientDrawable();
+			g.setCornerRadius(18 * d);
+			g.setColor(tc[1]);
+			g.setStroke((int) d, tc[2]);
+			return g;
+		}
+
+		private static View pressable(View v) {
+			v.setOnTouchListener((x, e) -> {
+				int act = e.getActionMasked();
+				if (act == MotionEvent.ACTION_DOWN) x.animate().scaleX(0.96f).scaleY(0.96f).setDuration(70).start();
+				else if ((act == MotionEvent.ACTION_UP) || (act == MotionEvent.ACTION_CANCEL))
+					x.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
+				return false;
+			});
+			return v;
+		}
+
+		/** Ad baş harflerinden renkli yuvarlak (fotoğraf varsa fotoğraf). */
+		private static View avatar(Context ctx, float d, String name, String photo, int sizeDp) {
+			FrameLayout f = new FrameLayout(ctx);
+			int sz = (int) (sizeDp * d);
+			GradientDrawable g = new GradientDrawable();
+			g.setShape(GradientDrawable.OVAL);
+			int col = AV_COLORS[Math.abs((name == null ? "" : name).hashCode()) % AV_COLORS.length];
+			g.setColor(col);
+			f.setBackground(g);
+			TextView t = new TextView(ctx);
+			t.setText(initials(name));
+			t.setTextSize(sizeDp * 0.36f);
+			t.setTypeface(Typeface.DEFAULT_BOLD);
+			t.setTextColor(0xFF1B1406);
+			t.setGravity(Gravity.CENTER);
+			f.addView(t, new FrameLayout.LayoutParams(sz, sz));
+			if ((photo != null) && !photo.isEmpty()) {
+				ImageView iv = new ImageView(ctx);
+				iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+				iv.setClipToOutline(true);
+				iv.setOutlineProvider(new android.view.ViewOutlineProvider() {
+					@Override
+					public void getOutline(View v, android.graphics.Outline o) {
+						o.setOval(0, 0, v.getWidth(), v.getHeight());
+					}
+				});
+				f.addView(iv, new FrameLayout.LayoutParams(sz, sz));
+				new Thread(() -> {
+					try (var in = ctx.getContentResolver().openInputStream(android.net.Uri.parse(photo))) {
+						android.graphics.Bitmap b = android.graphics.BitmapFactory.decodeStream(in);
+						if (b != null) iv.post(() -> iv.setImageBitmap(b));
+					} catch (Throwable ignore) {
+					}
+				}, "SeyirAvatar").start();
+			}
+			f.setLayoutParams(new LinearLayout.LayoutParams(sz, sz));
+			return f;
+		}
+
+		private static String initials(String n) {
+			if (n == null) return "?";
+			String[] w = n.trim().split("\\s+");
+			StringBuilder b = new StringBuilder();
+			for (String x : w) {
+				if (x.isEmpty()) continue;
+				int cp = x.codePointAt(0);
+				if (Character.isLetterOrDigit(cp)) b.appendCodePoint(cp);
+				if (b.length() >= 2) break;
+			}
+			return b.length() == 0 ? "?" : b.toString().toUpperCase(TR);
+		}
+
+		private static String ago(long t) {
+			long m = Math.max(0, (System.currentTimeMillis() - t) / 60000);
+			if (m < 1) return "Az önce";
+			if (m < 60) return m + " dk önce";
+			if (m < 24 * 60) return (m / 60) + " saat önce";
+			if (m < 48 * 60) return "Dün";
+			return (m / (24 * 60)) + " gün önce";
+		}
+
+		// Favoriler: büyük kartlar (ilk kart: sesle ara, son kart: ekle) + altta son aramalar
+		private static void buildHome(MainActivityDelegate a, Context ctx, float d, FrameLayout body, boolean portrait) {
+			LinearLayout col = new LinearLayout(ctx);
+			col.setOrientation(LinearLayout.VERTICAL);
+			body.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.MATCH_PARENT));
+			android.widget.GridLayout grid = new android.widget.GridLayout(ctx);
+			int cols = portrait ? 3 : 4;
+			grid.setColumnCount(cols);
+			col.addView(grid, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+			TextView rt = new TextView(ctx);
+			rt.setText("Son aramalar");
+			rt.setTextSize(14);
+			rt.setTypeface(Typeface.DEFAULT_BOLD);
+			rt.setTextColor(TEXT_DIM);
+			rt.setPadding((int) (4 * d), (int) (12 * d), 0, (int) (6 * d));
+			col.addView(rt);
+			android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(ctx);
+			hs.setHorizontalScrollBarEnabled(false);
+			LinearLayout rec = new LinearLayout(ctx);
+			rec.setOrientation(LinearLayout.HORIZONTAL);
+			hs.addView(rec);
+			col.addView(hs, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (64 * d)));
+
+			new Thread(() -> {
+				java.util.List<String[]> fav = favs(ctx);
+				java.util.List<String[]> rl = recents(ctx, 12);
+				java.util.Map<String, String> photos = new java.util.HashMap<>();
+				for (C c : loadContacts(ctx)) if (c.photo != null) photos.put(digits(c.number), c.photo);
+				MAPS_H.post(() -> {
+					if (!grid.isAttachedToWindow()) return;
+					int rows = portrait ? 3 : 2;
+					int max = cols * rows - 2; // sesle ara + ekle
+					java.util.List<View> tiles = new java.util.ArrayList<>();
+					tiles.add(micTile(a, ctx, d));
+					for (int i = 0; (i < fav.size()) && (i < max); i++) {
+						String[] f = fav.get(i);
+						tiles.add(favTile(ctx, d, f[0], f[1], photos.get(digits(f[1]))));
+					}
+					tiles.add(addTile(a, ctx, d));
+					grid.post(() -> {
+						int w = grid.getWidth(), h = grid.getHeight();
+						int gap = (int) (8 * d);
+						int tw = (w - gap * (cols - 1)) / cols, th = Math.max((int) (90 * d), (h - gap * (rows - 1)) / rows);
+						for (int i = 0; i < tiles.size(); i++) {
+							var lp = new android.widget.GridLayout.LayoutParams();
+							lp.width = tw;
+							lp.height = th;
+							lp.setMargins(((i % cols) == 0) ? 0 : gap, (i < cols) ? 0 : gap, 0, 0);
+							grid.addView(tiles.get(i), lp);
+						}
+					});
+					if (rl.isEmpty()) {
+						TextView e = new TextView(ctx);
+						e.setText("Arama kaydı yok");
+						e.setTextColor(TEXT_DIM);
+						e.setTextSize(14);
+						rec.addView(e);
+					}
+					for (String[] r : rl) rec.addView(recentChip(ctx, d, r));
+				});
+			}, "SeyirPhoneHome").start();
+		}
+
+		private static View micTile(MainActivityDelegate a, Context ctx, float d) {
+			LinearLayout t = new LinearLayout(ctx);
+			t.setOrientation(LinearLayout.VERTICAL);
+			t.setGravity(Gravity.CENTER);
+			GradientDrawable g = new GradientDrawable();
+			g.setCornerRadius(18 * d);
+			g.setColor((AMBER & 0x00FFFFFF) | 0x26000000);
+			g.setStroke((int) (1.5f * d), AMBER);
+			t.setBackground(g);
+			ImageView m = new ImageView(ctx);
+			m.setImageDrawable(new LineIcon(IC_MIC, 0xFF111214, (int) (2.4f * d)));
+			int p = (int) (12 * d);
+			m.setPadding(p, p, p, p);
+			GradientDrawable mg = new GradientDrawable();
+			mg.setShape(GradientDrawable.OVAL);
+			mg.setColor(AMBER);
+			m.setBackground(mg);
+			t.addView(m, new LinearLayout.LayoutParams((int) (54 * d), (int) (54 * d)));
+			TextView l = new TextView(ctx);
+			l.setText("Sesle ara");
+			l.setTextSize(14);
+			l.setTypeface(Typeface.DEFAULT_BOLD);
+			l.setTextColor(TEXT);
+			l.setPadding(0, (int) (6 * d), 0, 0);
+			t.addView(l);
+			t.setContentDescription("Sesle ara: kimi arayayım?");
+			t.setOnClickListener(v -> a.startVoiceAssistant());
+			return pressable(t);
+		}
+
+		private static View favTile(Context ctx, float d, String name, String number, String photo) {
+			LinearLayout t = new LinearLayout(ctx);
+			t.setOrientation(LinearLayout.VERTICAL);
+			t.setGravity(Gravity.CENTER);
+			t.setBackground(card(d));
+			t.setPadding((int) (6 * d), (int) (6 * d), (int) (6 * d), (int) (6 * d));
+			t.addView(avatar(ctx, d, name, photo, 54));
+			TextView l = new TextView(ctx);
+			l.setText(name);
+			l.setTextSize(15);
+			l.setTypeface(Typeface.DEFAULT_BOLD);
+			l.setTextColor(TEXT);
+			l.setSingleLine(true);
+			l.setEllipsize(android.text.TextUtils.TruncateAt.END);
+			l.setGravity(Gravity.CENTER);
+			l.setPadding(0, (int) (6 * d), 0, 0);
+			t.addView(l, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.WRAP_CONTENT));
+			t.setContentDescription(name + " ara");
+			t.setOnClickListener(v -> call(ctx, name, number));
+			t.setOnLongClickListener(v -> {
+				toggleFav(ctx, name, number);
+				return true;
+			});
+			return pressable(t);
+		}
+
+		private static View addTile(MainActivityDelegate a, Context ctx, float d) {
+			LinearLayout t = new LinearLayout(ctx);
+			t.setOrientation(LinearLayout.VERTICAL);
+			t.setGravity(Gravity.CENTER);
+			GradientDrawable g = new GradientDrawable();
+			g.setCornerRadius(18 * d);
+			g.setStroke((int) (1.5f * d), 0xFF55575F, 8 * d, 6 * d);
+			t.setBackground(g);
+			ImageView ic = new ImageView(ctx);
+			ic.setImageDrawable(new LineIcon(IC_ADD, AMBER, (int) (2.4f * d)));
+			t.addView(ic, new LinearLayout.LayoutParams((int) (34 * d), (int) (34 * d)));
+			TextView l = new TextView(ctx);
+			l.setText("Favori ekle");
+			l.setTextSize(13);
+			l.setTextColor(TEXT_DIM);
+			l.setPadding(0, (int) (6 * d), 0, 0);
+			t.addView(l);
+			t.setOnClickListener(v -> {
+				Toast.makeText(ctx, "Kişinin yanındaki yıldıza dokunarak favorilere ekleyin", Toast.LENGTH_SHORT).show();
+				build(a, M_CONTACTS);
+			});
+			return pressable(t);
+		}
+
+		private static View recentChip(Context ctx, float d, String[] r) {
+			LinearLayout c = new LinearLayout(ctx);
+			c.setOrientation(LinearLayout.HORIZONTAL);
+			c.setGravity(Gravity.CENTER_VERTICAL);
+			c.setBackground(card(d));
+			c.setPadding((int) (12 * d), 0, (int) (16 * d), 0);
+			int type = 0;
+			try {
+				type = Integer.parseInt(r[2]);
+			} catch (Exception ignore) {
+			}
+			boolean missed = (type == android.provider.CallLog.Calls.MISSED_TYPE)
+					|| (type == android.provider.CallLog.Calls.REJECTED_TYPE);
+			boolean out = type == android.provider.CallLog.Calls.OUTGOING_TYPE;
+			TextView ic = new TextView(ctx);
+			ic.setText(out ? "↗" : "↙");
+			ic.setTextSize(18);
+			ic.setTypeface(Typeface.DEFAULT_BOLD);
+			ic.setTextColor(missed ? 0xFFF09595 : out ? 0xFF85B7EB : 0xFF5DCAA5);
+			ic.setPadding(0, 0, (int) (8 * d), 0);
+			c.addView(ic);
+			LinearLayout tx = new LinearLayout(ctx);
+			tx.setOrientation(LinearLayout.VERTICAL);
+			TextView n = new TextView(ctx);
+			n.setText(r[0]);
+			n.setTextSize(15);
+			n.setTypeface(Typeface.DEFAULT_BOLD);
+			n.setTextColor(missed ? 0xFFF09595 : TEXT);
+			n.setSingleLine(true);
+			n.setMaxWidth((int) (150 * d));
+			n.setEllipsize(android.text.TextUtils.TruncateAt.END);
+			tx.addView(n);
+			TextView s = new TextView(ctx);
+			long t = 0;
+			try {
+				t = Long.parseLong(r[3]);
+			} catch (Exception ignore) {
+			}
+			s.setText(missed ? "Cevapsız · " + ago(t) : ago(t));
+			s.setTextSize(12);
+			s.setTextColor(TEXT_DIM);
+			tx.addView(s);
+			c.addView(tx);
+			var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT);
+			lp.rightMargin = (int) (8 * d);
+			c.setLayoutParams(lp);
+			c.setContentDescription(r[0] + " ara");
+			c.setOnClickListener(v -> call(ctx, r[0], r[1]));
+			return pressable(c);
+		}
+
+		// Kişiler: arama kutusu + liste (yıldız: favori, satır: ara)
+		private static void buildContacts(MainActivityDelegate a, Context ctx, float d, FrameLayout body) {
+			LinearLayout col = new LinearLayout(ctx);
+			col.setOrientation(LinearLayout.VERTICAL);
+			body.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.MATCH_PARENT));
+			android.widget.EditText q = new android.widget.EditText(ctx);
+			q.setHint("Kişi ara");
+			q.setHintTextColor(0xFF8A8B91);
+			q.setTextColor(TEXT);
+			q.setTextSize(16);
+			q.setSingleLine(true);
+			q.setPadding((int) (18 * d), 0, (int) (18 * d), 0);
+			GradientDrawable qg = new GradientDrawable();
+			qg.setCornerRadius(24 * d);
+			qg.setColor(THEME_COLORS[themeId][1]);
+			qg.setStroke((int) d, THEME_COLORS[themeId][2]);
+			q.setBackground(qg);
+			col.addView(q, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (48 * d)));
+			android.widget.ScrollView sv = new android.widget.ScrollView(ctx);
+			sv.setVerticalScrollBarEnabled(false);
+			LinearLayout lst = new LinearLayout(ctx);
+			lst.setOrientation(LinearLayout.VERTICAL);
+			lst.setPadding(0, (int) (6 * d), 0, (int) (24 * d));
+			sv.addView(lst);
+			col.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+			TextView wait = new TextView(ctx);
+			wait.setText("Kişiler yükleniyor…");
+			wait.setTextColor(TEXT_DIM);
+			wait.setPadding(0, (int) (16 * d), 0, 0);
+			lst.addView(wait);
+			new Thread(() -> {
+				java.util.List<C> all = loadContacts(ctx);
+				MAPS_H.post(() -> {
+					Runnable fill = () -> {
+						lst.removeAllViews();
+						String f = norm(q.getText().toString());
+						int n = 0;
+						for (C c : all) {
+							if (!f.isEmpty() && !norm(c.name).contains(f) && !digits(c.number).contains(f)) continue;
+							if (n++ >= 150) break; // çok uzun listede ilk 150 (aramayla daraltılır)
+							lst.addView(contactRow(ctx, d, c));
+						}
+						if (n == 0) {
+							TextView e = new TextView(ctx);
+							e.setText(all.isEmpty() ? "Rehberde numaralı kişi yok" : "Bulunamadı");
+							e.setTextColor(TEXT_DIM);
+							e.setPadding(0, (int) (16 * d), 0, 0);
+							lst.addView(e);
+						}
+					};
+					fill.run();
+					q.addTextChangedListener(new android.text.TextWatcher() {
+						@Override
+						public void beforeTextChanged(CharSequence s, int st, int c, int af) {
+						}
+
+						@Override
+						public void onTextChanged(CharSequence s, int st, int b, int c) {
+						}
+
+						@Override
+						public void afterTextChanged(android.text.Editable s) {
+							MAPS_H.removeCallbacks(fill);
+							MAPS_H.postDelayed(fill, 250);
+						}
+					});
+				});
+			}, "SeyirContacts").start();
+		}
+
+		private static View contactRow(Context ctx, float d, C c) {
+			LinearLayout r = new LinearLayout(ctx);
+			r.setOrientation(LinearLayout.HORIZONTAL);
+			r.setGravity(Gravity.CENTER_VERTICAL);
+			r.setBackground(card(d));
+			r.setPadding((int) (10 * d), (int) (8 * d), (int) (8 * d), (int) (8 * d));
+			r.addView(avatar(ctx, d, c.name, c.photo, 42));
+			LinearLayout tx = new LinearLayout(ctx);
+			tx.setOrientation(LinearLayout.VERTICAL);
+			tx.setPadding((int) (12 * d), 0, 0, 0);
+			TextView n = new TextView(ctx);
+			n.setText(c.name);
+			n.setTextSize(16);
+			n.setTypeface(Typeface.DEFAULT_BOLD);
+			n.setTextColor(TEXT);
+			n.setSingleLine(true);
+			n.setEllipsize(android.text.TextUtils.TruncateAt.END);
+			tx.addView(n);
+			TextView s = new TextView(ctx);
+			s.setText(c.number);
+			s.setTextSize(13);
+			s.setTextColor(TEXT_DIM);
+			tx.addView(s);
+			r.addView(tx, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+			ImageView star = new ImageView(ctx);
+			boolean[] on = {isFav(ctx, c.number)};
+			star.setImageDrawable(new LineIcon(IC_STAR, on[0] ? AMBER : 0xFF6B6D74, (int) (2 * d)));
+			int sp = (int) (9 * d);
+			star.setPadding(sp, sp, sp, sp);
+			star.setContentDescription("Favori");
+			star.setOnClickListener(v -> {
+				toggleFav(ctx, c.name, c.number);
+				on[0] = !on[0];
+				star.setImageDrawable(new LineIcon(IC_STAR, on[0] ? AMBER : 0xFF6B6D74, (int) (2 * d)));
+			});
+			r.addView(star, new LinearLayout.LayoutParams((int) (44 * d), (int) (44 * d)));
+			View callB = Dock.circle(ctx, d, IC_PHONE, 44, 0xFFFFFFFF, 0xFF1D9E75, 0xFF1D9E75, 1,
+					v -> call(ctx, c.name, c.number));
+			var cl = new LinearLayout.LayoutParams((int) (44 * d), (int) (44 * d));
+			cl.leftMargin = (int) (6 * d);
+			r.addView(callB, cl);
+			r.setOnClickListener(v -> call(ctx, c.name, c.number));
+			var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+			lp.topMargin = (int) (8 * d);
+			r.setLayoutParams(lp);
+			return r;
+		}
+
+		// Tuş takımı: numara + 3x4 tuş + sil / ara
+		private static void buildKeypad(Context ctx, float d, FrameLayout body, boolean portrait) {
+			LinearLayout wrap = new LinearLayout(ctx);
+			wrap.setOrientation(portrait ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+			wrap.setGravity(Gravity.CENTER);
+			body.addView(wrap, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.MATCH_PARENT));
+			LinearLayout left = new LinearLayout(ctx);
+			left.setOrientation(LinearLayout.VERTICAL);
+			left.setGravity(Gravity.CENTER);
+			TextView num = new TextView(ctx);
+			num.setTextSize(30);
+			num.setTypeface(Typeface.DEFAULT_BOLD);
+			num.setTextColor(TEXT);
+			num.setGravity(Gravity.CENTER);
+			num.setSingleLine(true);
+			num.setHint("Numara");
+			num.setHintTextColor(0xFF55575F);
+			left.addView(num, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.WRAP_CONTENT));
+			LinearLayout acts = new LinearLayout(ctx);
+			acts.setOrientation(LinearLayout.HORIZONTAL);
+			acts.setGravity(Gravity.CENTER);
+			acts.setPadding(0, (int) (16 * d), 0, 0);
+			View del = Dock.circle(ctx, d, IC_BACK, 60, 0xFFFFFFFF, THEME_COLORS[themeId][1],
+					THEME_COLORS[themeId][2], 1, v -> {
+						CharSequence t = num.getText();
+						if (t.length() > 0) num.setText(t.subSequence(0, t.length() - 1));
+					});
+			del.setOnLongClickListener(v -> {
+				num.setText("");
+				return true;
+			});
+			View go = Dock.circle(ctx, d, IC_PHONE, 72, 0xFFFFFFFF, 0xFF1D9E75, 0xFF1D9E75, 1,
+					v -> call(ctx, null, num.getText().toString()));
+			acts.addView(del);
+			var gl = new LinearLayout.LayoutParams((int) (72 * d), (int) (72 * d));
+			gl.leftMargin = (int) (24 * d);
+			acts.addView(go, gl);
+			left.addView(acts);
+			android.widget.GridLayout keys = new android.widget.GridLayout(ctx);
+			keys.setColumnCount(3);
+			String[] k = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"};
+			int ks = (int) ((portrait ? 64 : 56) * d), kg = (int) (8 * d);
+			for (int i = 0; i < k.length; i++) {
+				String key = k[i];
+				TextView b = new TextView(ctx);
+				b.setText(key);
+				b.setTextSize(24);
+				b.setTypeface(Typeface.DEFAULT_BOLD);
+				b.setTextColor(TEXT);
+				b.setGravity(Gravity.CENTER);
+				GradientDrawable g = new GradientDrawable();
+				g.setShape(GradientDrawable.OVAL);
+				g.setColor(THEME_COLORS[themeId][1]);
+				g.setStroke((int) d, THEME_COLORS[themeId][2]);
+				b.setBackground(g);
+				b.setOnClickListener(v -> num.append(key));
+				if (key.equals("0")) b.setOnLongClickListener(v -> {
+					num.append("+");
+					return true;
+				});
+				var lp = new android.widget.GridLayout.LayoutParams();
+				lp.width = ks;
+				lp.height = ks;
+				lp.setMargins(kg, kg, kg, kg);
+				keys.addView(pressable(b), lp);
+			}
+			if (portrait) {
+				wrap.addView(left, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+						ViewGroup.LayoutParams.WRAP_CONTENT));
+				wrap.addView(keys);
+			} else {
+				wrap.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+				wrap.addView(keys);
+			}
+		}
+	}
+
 	// ---- Seyir izinleri: hepsi tek ekranda ----
 	static final class Perms {
 		private static final String TAG = "seyir_perms";
@@ -11315,7 +12151,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					+ ((android.os.Build.VERSION.SDK_INT < 33) || granted(ctx, "android.permission.POST_NOTIFICATIONS"))
 					+ batteryOk(ctx) + android.provider.Settings.canDrawOverlays(ctx) + Ext.granted(ctx)
 					+ accessibilityOn(ctx) + android.provider.Settings.System.canWrite(ctx)
-					+ appEnabled(ctx, "com.google.android.apps.maps") + shz;
+					+ appEnabled(ctx, "com.google.android.apps.maps") + shz + Phone.granted(ctx);
 		}
 
 		private static void fill(MainActivityDelegate a, Context ctx, float d, LinearLayout body) {
@@ -11337,6 +12173,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					+ "ekran paylaşımını açabilmek için.",
 					android.provider.Settings.canDrawOverlays(ctx),
 					new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, app));
+
+			header(ctx, d, body, "TELEFON");
+			row(ctx, d, body, "Telefon ve kişiler", "Seyir'den arama yapmak, son aramaları ve rehberi göstermek için "
+							+ "(Kişiler, Arama kayıtları, Telefon izinleri).",
+					Phone.granted(ctx), details);
 
 			header(ctx, d, body, "SESLİ ASİSTAN");
 			row(ctx, d, body, "Mikrofon", "Sesli komutlar ve \"Hey Seyir\" için.",
@@ -15108,6 +15949,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				case IC_REFRESH -> {
 					path.addArc(new RectF(5, 5, 19, 19), -60, 300);
 					path.moveTo(18.5f, 4); path.lineTo(18.5f, 8.5f); path.lineTo(14, 8.5f);
+				}
+				case IC_PHONE -> { // telefon ahizesi
+					path.moveTo(6.5f, 3.5f); path.lineTo(9.5f, 3.5f); path.lineTo(11, 8); path.lineTo(9, 9.5f);
+					path.cubicTo(10, 12, 12, 14, 14.5f, 15); path.lineTo(16, 13); path.lineTo(20.5f, 14.5f);
+					path.lineTo(20.5f, 17.5f); path.cubicTo(20.5f, 19, 19.5f, 20.5f, 18, 20.5f);
+					path.cubicTo(10, 20, 4, 14, 3.5f, 6); path.cubicTo(3.5f, 4.5f, 5, 3.5f, 6.5f, 3.5f); path.close();
 				}
 				case IC_LOCK -> {
 					path.addRoundRect(new RectF(5.5f, 11, 18.5f, 20), 2, 2, Path.Direction.CW);

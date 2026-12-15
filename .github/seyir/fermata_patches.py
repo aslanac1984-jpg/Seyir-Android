@@ -664,3 +664,13 @@ patch(MSC,
       "\tpublic void onSkipToPrevious() {\n"
       "\t\tif (me.aap.fermata.ui.fragment.HomeFragment.seyirYtmMedia(4, getEngine() != null)) return; // seyirYtmBtn4\n",
       "seyirYtmBtn4")
+
+# Seyir Telefon: arama, son aramalar ve rehber izinleri (seyirPhonePerms)
+patch("fermata/src/main/AndroidManifest.xml",
+      "    <queries>\n",
+      "    <uses-permission android:name=\"android.permission.READ_CONTACTS\" />\n"
+      "    <uses-permission android:name=\"android.permission.READ_CALL_LOG\" />\n"
+      "    <uses-permission android:name=\"android.permission.CALL_PHONE\" />\n"
+      "    <!-- seyirPhonePerms -->\n"
+      "    <queries>\n",
+      "seyirPhonePerms")
