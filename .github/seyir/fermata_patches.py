@@ -681,3 +681,16 @@ patch("fermata/src/main/AndroidManifest.xml",
       "    <uses-permission android:name=\"android.permission.SEND_SMS\" />\n"
       "    <!-- seyirPhonePerms --><!-- seyirSmsPerm -->\n",
       "seyirSmsPerm")
+
+# Seyir Mesajlar: eski SMS'ler (seyirReadSms)
+patch("fermata/src/main/AndroidManifest.xml",
+      "    <!-- seyirPhonePerms --><!-- seyirSmsPerm -->\n",
+      "    <uses-permission android:name=\"android.permission.READ_SMS\" />\n"
+      "    <!-- seyirPhonePerms --><!-- seyirSmsPerm --><!-- seyirReadSms -->\n",
+      "seyirReadSms")
+# Seyir Mesajlar: WhatsApp'ta Gonder'e erisilebilirlik hizmetiyle basma (seyirA11yHook)
+patch("fermata/src/auto/java/me/aap/fermata/auto/AccessibilityEventDispatcherService.java",
+      "\t\tvar type = event.getEventType();\n",
+      "\t\tvar type = event.getEventType();\n"
+      "\t\tme.aap.fermata.ui.fragment.HomeFragment.seyirA11y(this, event); // seyirA11yHook\n",
+      "seyirA11yHook")
