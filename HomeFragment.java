@@ -6210,7 +6210,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	@android.annotation.SuppressLint({"NewApi", "PrivateApi", "DiscouragedPrivateApi", "BlockedPrivateApi", "SoonBlockedPrivateApi"})
 	public static final class VdService extends android.os.Binder {
 		static final String DESC = "seyir.vd";
-		static final int T_CREATE = 1, T_LAUNCH = 2, T_TOUCH = 3, T_RELEASE = 4, T_KEY = 5;
+		static final int T_CREATE = 1, T_LAUNCH = 2, T_TOUCH = 3, T_RELEASE = 4, T_KEY = 5, T_PANEL = 6;
 		private final Context base;
 		private android.hardware.display.VirtualDisplay vd;
 		private int lastFlags;
@@ -6280,6 +6280,49 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				}
 			}
 			throw last;
+		}
+
+		/**
+		 * Telefonun ekran panelini kapatır / açar; telefon uyumaz (scrcpy'nin "ekranı kapat" yöntemi).
+		 * Güç düğmesiyle kapatınca telefon uyuyor, arka ekrandaki uygulama da kararıyordu.
+		 */
+		private static String panel(boolean on) {
+			try {
+				int mode = on ? 2 /*NORMAL*/ : 0 /*OFF*/;
+				Class<?> sc = Class.forName("android.view.SurfaceControl");
+				java.util.List<android.os.IBinder> tokens = new java.util.ArrayList<>();
+				if (android.os.Build.VERSION.SDK_INT >= 34) {
+					var mk = Class.forName("com.android.internal.os.ClassLoaderFactory").getDeclaredMethod("createClassLoader",
+							String.class, String.class, String.class, ClassLoader.class, int.class, boolean.class, String.class);
+					ClassLoader cl = (ClassLoader) mk.invoke(null, "/system/framework/services.jar", null, null,
+							ClassLoader.getSystemClassLoader(), 0, true, null);
+					Class<?> dc = cl.loadClass("com.android.server.display.DisplayControl");
+					var load = Runtime.class.getDeclaredMethod("loadLibrary0", Class.class, String.class);
+					load.setAccessible(true);
+					load.invoke(Runtime.getRuntime(), dc, "android_servers");
+					long[] ids = (long[]) dc.getMethod("getPhysicalDisplayIds").invoke(null);
+					for (long id : ids) {
+						Object t = dc.getMethod("getPhysicalDisplayToken", long.class).invoke(null, id);
+						if (t instanceof android.os.IBinder b) tokens.add(b);
+					}
+				} else {
+					try {
+						long[] ids = (long[]) sc.getMethod("getPhysicalDisplayIds").invoke(null);
+						for (long id : ids) {
+							Object t = sc.getMethod("getPhysicalDisplayToken", long.class).invoke(null, id);
+							if (t instanceof android.os.IBinder b) tokens.add(b);
+						}
+					} catch (Throwable ex) {
+						Object t = sc.getMethod("getInternalDisplayToken").invoke(null);
+						if (t instanceof android.os.IBinder b) tokens.add(b);
+					}
+				}
+				var set = sc.getMethod("setDisplayPowerMode", android.os.IBinder.class, int.class);
+				for (var t : tokens) set.invoke(null, t, mode);
+				return tokens.isEmpty() ? "ekran bulunamadı" : "";
+			} catch (Throwable ex) {
+				return String.valueOf(ex.getCause() != null ? ex.getCause() : ex);
+			}
 		}
 
 		private void release() {
@@ -6386,6 +6429,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					}
 					case T_RELEASE -> {
 						release();
+						panel(true);
+						return true;
+					}
+					case T_PANEL -> {
+						String r = panel(data.readInt() != 0);
+						if (reply != null) reply.writeString(r);
 						return true;
 					}
 				}
@@ -6440,7 +6489,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			waiting.add(r);
 			if (args == null) args = new rikka.shizuku.Shizuku.UserServiceArgs(new android.content.ComponentName(
 					ctx.getPackageName(), VdService.class.getName())).daemon(false).processNameSuffix("vd")
-					.debuggable(false).version(3);
+					.debuggable(false).version(5);
 			try {
 				rikka.shizuku.Shizuku.bindUserService(args, CONN);
 			} catch (Throwable ex) {
@@ -6502,7 +6551,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				Dock.home(a);
 			});
 			View bClose = Dock.circle(ctx, d, IC_CLOSE, 48, 0xFFFFFFFF, 0xFFC9302C, 0xFFC9302C, 1, v -> close(a));
-			bBack.setContentDescription("Uygulamada geri");
+			// Telefonun ekranını kapat (telefon uyumadan): uygulama araba ekranında çalışmaya devam eder
+			View bPanel = Dock.circle(ctx, d, IC_LOCK, 48, AMBER, 0xFF1F2025, 0xFF34353B, 1, v -> panelToggle(ctx));
+			bPanel.setContentDescription("Telefonun ekranını kapat / aç");
 			bHome.setContentDescription("Seyir ana sayfa");
 			bClose.setContentDescription("Kapat");
 			for (View b : new View[]{bBack, bHome}) {
@@ -6511,6 +6562,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				rail.addView(b, lp);
 			}
 			rail.addView(new View(ctx), new LinearLayout.LayoutParams(1, 0, 1f));
+			var plp = new LinearLayout.LayoutParams((int) (48 * d), (int) (48 * d));
+			plp.bottomMargin = (int) (10 * d);
+			rail.addView(bPanel, plp);
 			rail.addView(bClose, new LinearLayout.LayoutParams((int) (48 * d), (int) (48 * d)));
 			root.addView(rail, new FrameLayout.LayoutParams((int) (64 * d), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
 			fl.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -6599,6 +6653,34 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			});
 		}
 
+		private static boolean panelOff;
+
+		private static void panelToggle(Context ctx) {
+			if (svc == null) return;
+			boolean off = !panelOff;
+			new Thread(() -> {
+				var data = android.os.Parcel.obtain();
+				var rep = android.os.Parcel.obtain();
+				try {
+					data.writeInt(off ? 0 : 1);
+					svc.transact(VdService.T_PANEL, data, rep, 0);
+					String r = rep.readString();
+					if ((r == null) || r.isEmpty()) {
+						panelOff = off;
+						toast(ctx, off ? "Telefonun ekranı kapatıldı (telefon uyumuyor). Açmak için bu düğmeye ya da telefonun güç düğmesine bas"
+								: "Telefonun ekranı açıldı");
+					} else {
+						toast(ctx, "Telefonun ekranı kapatılamadı: " + r);
+					}
+				} catch (Throwable ex) {
+					toast(ctx, "Telefonun ekranı kapatılamadı: " + ex);
+				} finally {
+					data.recycle();
+					rep.recycle();
+				}
+			}, "SeyirPanel").start();
+		}
+
 		private static void key(int code) {
 			if ((svc == null) || (displayId < 0)) return;
 			var data = android.os.Parcel.obtain();
@@ -6615,6 +6697,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private static void releaseDisplay() {
 			if ((svc == null) || (displayId < 0)) return;
 			displayId = -1;
+			panelOff = false; // kapatınca telefonun ekranı geri açılır (hizmet tarafında)
 			var data = android.os.Parcel.obtain();
 			try {
 				svc.transact(VdService.T_RELEASE, data, null, android.os.IBinder.FLAG_ONEWAY);
