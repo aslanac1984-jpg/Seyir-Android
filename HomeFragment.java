@@ -1082,6 +1082,52 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		touch.addView(x, lp);
 	}
 
+	/** Fermata'da son yayın başlatma zamanı (direksiyon düğmeleri kimi kontrol etsin). */
+	static volatile long seyirFermataPlayAt;
+
+	/**
+	 * Direksiyon / araç ekranı / sesli komut medya düğmeleri: Fermata'da bir şey çalmıyorsa ve
+	 * YouTube Müzik'te şarkı varsa düğmeler YouTube Müzik'i kontrol eder. Fermata çağırır.
+	 * k: 1 oynat, 2 duraklat, 3 sonraki, 4 önceki. true: işlendi.
+	 */
+	public static boolean seyirYtmMedia(int k, boolean fermataBusy) {
+		try {
+			if (fermataBusy) return false;
+			android.webkit.WebView w = (YtmDrive.lastWeb == null) ? null : YtmDrive.lastWeb.get();
+			if ((w == null) || !YtmDrive.sHasSong) return false;
+			long now = SystemClock.uptimeMillis();
+			boolean recent = YtmDrive.sPlaying || ((now - YtmDrive.lastPlayingAt < 30 * 60000L)
+					&& (YtmDrive.lastPlayingAt > seyirFermataPlayAt));
+			if (!recent) return false;
+			String js;
+			switch (k) {
+				case 1 -> {
+					if (YtmDrive.sPlaying) {
+						YtmDrive.extPauseAt = now;
+						js = "(function(){var b=document.querySelector('ytmusic-player-bar #play-pause-button');if(b)b.click();})()";
+					} else {
+						js = "(function(){try{var v=document.querySelector('video');if(v&&v.paused){var p=v.play();if(p&&p.catch)p.catch(function(){});}}catch(e){}})()";
+					}
+				}
+				case 2 -> {
+					if (!YtmDrive.sPlaying) return true;
+					YtmDrive.extPauseAt = now;
+					js = "(function(){var b=document.querySelector('ytmusic-player-bar #play-pause-button');if(b)b.click();})()";
+				}
+				case 3 -> js = "(function(){var b=document.querySelector('ytmusic-player-bar .next-button');if(b)b.click();})()";
+				case 4 -> js = "(function(){var b=document.querySelector('ytmusic-player-bar .previous-button');if(b)b.click();})()";
+				default -> {
+					return false;
+				}
+			}
+			final String fj = js;
+			MAPS_H.post(() -> w.evaluateJavascript(fj, null));
+			return true;
+		} catch (Throwable ex) {
+			return false;
+		}
+	}
+
 	/** Kullanıcı YouTube'u çalıyor istiyor mu (duraklat / durdur demediyse)? Fermata çağırır. */
 	static volatile boolean ytWantPlay;
 	private static long ytKick;
@@ -1147,6 +1193,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					String s = YtmDrive.unqS(r);
 					String[] f = s.split("\n", -1);
 					ytmPlaying = (f.length > 0) && "1".equals(f[0]);
+					// Direksiyon düğmeleri için: YT Müzik ekranı açık değilken de durum güncel kalsın
+					YtmDrive.sPlaying = ytmPlaying;
+					YtmDrive.lastWeb = new java.lang.ref.WeakReference<>(wv);
+					if (ytmPlaying) YtmDrive.lastPlayingAt = SystemClock.uptimeMillis();
 					if (f.length >= 4) {
 						String au = f[1];
 						if (au.startsWith("data:") || au.startsWith("blob:")) au = "";
@@ -1690,7 +1740,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					MusicApp.play();
 				} else MusicApp.search(a, q);
 			} else if (q.isEmpty()) openWebStatic(a, "https://music.youtube.com");
-			else openWebStatic(a, "https://music.youtube.com/search?q=" + android.net.Uri.encode(q));
+			else YtmDrive.voicePlay(a, destFrom(raw, q)); // Seyir'in YT Müzik ekranında arayıp ilk şarkıyı çalar
 			say(a, q.isEmpty() ? "YouTube Müzik" : "YouTube Müzik: " + q);
 			return true;
 		}
@@ -1749,6 +1799,22 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (!q.isEmpty()) {
 				playIn(a, R.id.folders_fragment, q);
 				say(a, "Radyo: " + q);
+				return true;
+			}
+		}
+
+		// --- Şarkı / sanatçı: "Bergen çal", "Ferdi Tayfur dinle", "Yıllar Affetmez şarkısını aç" ---
+		if ((s.endsWith(" cal") || s.endsWith(" calsana") || s.endsWith(" calar misin") || s.endsWith(" dinle")
+				|| s.endsWith(" dinlet") || has(s, "sarki", "sarkisi", "sarkisini", "sarkilari", "sarkilarini",
+				"sarkilarindan", "muzik", "muzigi", "muzigini", "muzikleri"))
+				&& !has(s, "tv", "televizyon", "kanal", "kanali", "kanalini", "radyo", "fm")) {
+			String q = strip(s, "sarki", "sarkisi", "sarkisini", "sarkilari", "sarkilarini", "sarkilarindan",
+					"muzik", "muzigi", "muzigini", "muzikleri", "calar misin");
+			q = strip(q, VERBS);
+			if (!q.isEmpty() && (q.length() <= 60)) {
+				if (MusicApp.enabled(a) && !a.isCarActivity()) MusicApp.search(a, q);
+				else YtmDrive.voicePlay(a, destFrom(raw, q));
+				say(a, "YouTube Müzik: " + q);
 				return true;
 			}
 		}
@@ -8867,6 +8933,65 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		private Req cur;
 		private final java.util.ArrayList<Req> stack = new java.util.ArrayList<>();
+
+		// ---- Dışarıdan kontrol: sesli komut, kaldığı yerden devam, direksiyon düğmeleri ----
+		static java.lang.ref.WeakReference<YtmDrive> inst;
+		static java.lang.ref.WeakReference<android.webkit.WebView> lastWeb;
+		static volatile String pendingQuery, pendingV, pendingL;
+		static volatile boolean sPlaying, sHasSong;
+		static volatile long extPauseAt, lastPlayingAt;
+		private boolean autoPlayFirst;
+		private String savedVid = "";
+
+		/** Sesli komut: YouTube Müzik'te arar ve ilk şarkıyı çalar. */
+		static void voicePlay(MainActivityDelegate a, String q) {
+			pendingQuery = q;
+			pendingV = null;
+			openYtm(a);
+		}
+
+		/** Kaldığı yerden: son şarkıyı açar. */
+		static void resume(MainActivityDelegate a, String v, String l) {
+			pendingV = v;
+			pendingL = (l == null) ? "" : l;
+			pendingQuery = null;
+			openYtm(a);
+		}
+
+		private static void openYtm(MainActivityDelegate a) {
+			openWebStatic(a, "https://music.youtube.com");
+			YtmDrive y = (inst == null) ? null : inst.get();
+			if ((y != null) && y.shown) y.root.postDelayed(y::consumePending, 400);
+		}
+
+		private void consumePending() {
+			if (!shown) return;
+			String v = pendingV, q = pendingQuery;
+			pendingV = null;
+			pendingQuery = null;
+			if (!drive) setDrive(true);
+			if ((v != null) && !v.isEmpty()) {
+				play(id(v), id(pendingL == null ? "" : pendingL), -1);
+				hasSong = true;
+				setMode(M_FULL);
+			} else if ((q != null) && !q.isEmpty()) {
+				search.setText(q);
+				autoPlayFirst = true;
+				doSearch(q);
+			}
+		}
+
+		/** Çalan şarkıyı kaldığı yerden devam için sakla. */
+		private void saveLast(String vid, String t) {
+			if (vid.isEmpty() || vid.equals(savedVid)) return;
+			savedVid = vid;
+			try {
+				root.getContext().getSharedPreferences("seyir_extra", Context.MODE_PRIVATE).edit()
+						.putString("last_src", "ytm").putString("ytm_v", vid).putString("ytm_l", curList)
+						.putString("ytm_t", t).apply();
+			} catch (Throwable ignore) {
+			}
+		}
 		private final java.util.HashMap<String, org.json.JSONArray> cache = new java.util.HashMap<>();
 		private org.json.JSONArray items = new org.json.JSONArray();
 		private int reqSeq, cfgTries;
@@ -8951,6 +9076,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		YtmDrive(MainActivityDelegate a, Context ctx, float d) {
 			this.a = a;
 			this.d = d;
+			inst = new java.lang.ref.WeakReference<>(this);
 			phone = phoneRail(a);
 			root = new FrameLayout(ctx);
 			root.setElevation(16 * d);
@@ -9569,6 +9695,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						loadedOnce = true;
 						selectTab(0, false);
 					}
+					if ((pendingV != null) || (pendingQuery != null)) root.postDelayed(this::consumePending, 600);
 				} else {
 					closeQueue();
 				}
@@ -9593,7 +9720,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		android.webkit.WebView web() {
 			ActivityFragment f = a.getActiveFragment();
-			return (f == null) ? null : webViewOf(a, f.getFragmentId());
+			android.webkit.WebView w = (f == null) ? null : webViewOf(a, f.getFragmentId());
+			if (w != null) lastWeb = new java.lang.ref.WeakReference<>(w);
+			return w;
 		}
 
 		private void js(String code) {
@@ -9776,12 +9905,24 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					if ((out.length() > 0) && out.optJSONObject(out.length() - 1).has("h")) out.remove(out.length() - 1);
 				}
 				if (out.length() == 0) {
+					autoPlayFirst = false;
 					items = out;
 					render();
 					if (!li && (r.login || !o.optString("err", "").isEmpty()))
 						message("YouTube hesabına giriş yapılmamış.\nGiriş yapmak için siteyi aç.", true);
 					else message("Burada gösterilecek bir şey yok.", false);
 					return;
+				}
+				if (autoPlayFirst && "search".equals(r.ep)) {
+					autoPlayFirst = false;
+					for (int i = 0; i < out.length(); i++) {
+						org.json.JSONObject x = out.optJSONObject(i);
+						if ((x != null) && x.has("v") && !x.has("h")) {
+							org.json.JSONObject fx = x;
+							root.post(() -> onItem(fx, false));
+							break;
+						}
+					}
 				}
 				cache.put(r.key(), out);
 				if (!prefetched) {
@@ -10237,8 +10378,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					stuckSince = SystemClock.uptimeMillis();
 					return;
 				}
+				if (SystemClock.uptimeMillis() - extPauseAt < 3000) userPaused = true;
 				conflict(playing, c, vid);
 				lastPlaying = playing;
+				sPlaying = playing;
+				sHasSong = !vid.isEmpty();
+				if (playing) {
+					lastPlayingAt = SystemClock.uptimeMillis();
+					saveLast(vid, title.getText().toString());
+				}
 				if ((seekTo > 0) && vid.equals(seekVid) && (dur > 0)) {
 					js("(function(){try{var v=document.querySelector('video');if(v){v.currentTime=" + (int) seekTo
 							+ ";var p=v.play();if(p&&p.catch)p.catch(function(){});}}catch(e){}})()");
@@ -12519,6 +12667,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						} else if (a.isCarActivity() && !me.aap.fermata.FermataApplication.get().isMirroringMode()
 								&& VdScreen.available()) {
 							// Shizuku: uygulama görünmez arka ekranda çalışır, araç ekranında gösterilir
+							// Son açılan başa gelsin (bir dahaki sefere ilk sırada)
+							if (pin.remove(ap.pkg)) {
+								pin.add(0, ap.pkg);
+								savePinned(ctx, pin);
+							}
 							VdScreen.open(a, ap.pkg, ap.cls, ap.label);
 						} else if (a.isCarActivity() && !me.aap.fermata.FermataApplication.get().isMirroringMode()) {
 							// Android Auto, telefon uygulamalarını Seyir'in araç ekranında açmaya izin vermez.
@@ -13089,6 +13242,18 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			try {
 				var cb = a.getMediaSessionCallback();
 				if ((cb == null) || cb.isPlaying() || (cb.getCurrentItem() != null)) return;
+				var sp = a.getContext().getSharedPreferences("seyir_extra", Context.MODE_PRIVATE);
+				if ("ytm".equals(sp.getString("last_src", "")) && !sp.getString("ytm_v", "").isEmpty()
+						&& a.isCarActivity()) {
+					// En son YouTube Müzik dinleniyordu: o şarkıdan devam
+					String t = sp.getString("ytm_t", "");
+					say(a, "Kaldığın yerden: " + (t.isEmpty() ? "YouTube Müzik" : t));
+					YtmDrive.resume(a, sp.getString("ytm_v", ""), sp.getString("ytm_l", ""));
+					VOICE_H.postDelayed(() -> {
+						if (YtmDrive.sPlaying) Dock.home(a);
+					}, 8000);
+					return;
+				}
 				var l = Extra.recents(a.getContext());
 				if (l.isEmpty()) return;
 				say(a, "Kaldığın yerden: " + l.get(0)[1]);
@@ -14070,6 +14235,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (name.isEmpty()) return;
 			String type = isRadioItem(cur) ? "radio" : "tv";
 			SharedPreferences p = a.getContext().getSharedPreferences("seyir_extra", Context.MODE_PRIVATE);
+			seyirFermataPlayAt = SystemClock.uptimeMillis();
+			p.edit().putString("last_src", "fermata").apply();
 			java.util.List<String[]> l = recents(a.getContext());
 			java.util.Iterator<String[]> it = l.iterator();
 			while (it.hasNext()) if (it.next()[1].equalsIgnoreCase(name)) it.remove();
@@ -14120,6 +14287,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				var cb = a.getMediaSessionCallback();
 				ytKeep(findYoutubeWeb(a), 0);
 				if (cb != null) cb.onPause();
+				// YouTube Müzik de dursun
+				try {
+					YtmDrive.extPauseAt = SystemClock.uptimeMillis();
+					android.webkit.WebView w = webBrowserView(a);
+					if (w != null) w.evaluateJavascript(PAUSE_ALL_JS, null);
+				} catch (Throwable ignore) {
+				}
 				toast("Uyku zamanlayıcı: yayın durduruldu");
 			};
 			VOICE_H.postDelayed(sleepR, min * 60000L);

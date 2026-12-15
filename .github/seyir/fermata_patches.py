@@ -641,3 +641,26 @@ patch("proguard-rules.pro",
       "-keep class me.aap.fermata.auto.** { *; }\n"
       "-keep class me.aap.fermata.ui.fragment.HomeFragment$VdService { *; } # seyirVdKeep\n",
       "seyirVdKeep")
+
+# Seyir: direksiyon / arac ekrani medya dugmeleri, Fermata'da bir sey calmiyorsa YouTube Muzik'i
+# kontrol etsin (seyirYtmBtn)
+patch(MSC,
+      "\t\tme.aap.fermata.ui.fragment.HomeFragment.seyirPlayRequested(); // seyirPlayReq\n",
+      "\t\tme.aap.fermata.ui.fragment.HomeFragment.seyirPlayRequested(); // seyirPlayReq\n"
+      "\t\tif (me.aap.fermata.ui.fragment.HomeFragment.seyirYtmMedia(1, getEngine() != null)) return; // seyirYtmBtn1\n",
+      "seyirYtmBtn1")
+patch(MSC,
+      "\t\tme.aap.fermata.ui.fragment.HomeFragment.seyirPauseRequested(); // seyirPauseReq\n",
+      "\t\tme.aap.fermata.ui.fragment.HomeFragment.seyirPauseRequested(); // seyirPauseReq\n"
+      "\t\tif (me.aap.fermata.ui.fragment.HomeFragment.seyirYtmMedia(2, getEngine() != null)) return; // seyirYtmBtn2\n",
+      "seyirYtmBtn2")
+patch(MSC,
+      "\tpublic void onSkipToNext() {\n",
+      "\tpublic void onSkipToNext() {\n"
+      "\t\tif (me.aap.fermata.ui.fragment.HomeFragment.seyirYtmMedia(3, getEngine() != null)) return; // seyirYtmBtn3\n",
+      "seyirYtmBtn3")
+patch(MSC,
+      "\tpublic void onSkipToPrevious() {\n",
+      "\tpublic void onSkipToPrevious() {\n"
+      "\t\tif (me.aap.fermata.ui.fragment.HomeFragment.seyirYtmMedia(4, getEngine() != null)) return; // seyirYtmBtn4\n",
+      "seyirYtmBtn4")
