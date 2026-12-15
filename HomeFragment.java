@@ -2694,7 +2694,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		var dwl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
 		dwl.topMargin = dp(10);
 		left.addView(dialWrap, dwl);
-		top.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.3f));
+		top.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.27f));
 
 		// Orta: küçük ekran (çalan TV / radyo / YT Müzik) + altında oynatıcı
 		LinearLayout mid = col(ctx);
@@ -2741,18 +2741,23 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			nl.topMargin = dp(10);
 			mid.addView(nowPlayingCard(ctx, true, true), nl);
 		}
-		top.addView(mid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.42f));
+		top.addView(mid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.41f));
 
 		// Sağ: kartlar (görev çubuğundakiler hariç), iki sütun
 		java.util.List<Integer> items = new java.util.ArrayList<>();
 		for (int i : visibleItems(ctx)) if (!isTaskItem(i)) items.add(i);
-		int half = (items.size() + 1) / 2;
-		LinearLayout cards = row(ctx);
-		cards.addView(tileColumn(ctx, items, 0, half), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
-		var c2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-		c2.leftMargin = dp(8);
-		cards.addView(tileColumn(ctx, items, half, items.size()), c2);
-		top.addView(cards, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.28f));
+		// İkili sıralar: simge üstte, adı altında tam okunur (alt yazı yok)
+		java.util.List<View> rows2 = new java.util.ArrayList<>();
+		for (int k = 0; k < items.size(); k += 2) {
+			LinearLayout r2 = row(ctx);
+			r2.addView(taskTile(ctx, items.get(k)), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+			var tl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+			tl.leftMargin = dp(8);
+			if (k + 1 < items.size()) r2.addView(taskTile(ctx, items.get(k + 1)), tl);
+			else r2.addView(new View(ctx), tl);
+			rows2.add(r2);
+		}
+		top.addView(scrollRows(ctx, rows2, 4, 8, 76), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.32f));
 		root.addView(top, h(1));
 
 		// ---- Alt: görev çubuğu ----
@@ -2823,6 +2828,28 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		frame.addView(winLayer, wl);
 		updateTaskBadge();
 		return frame;
+	}
+
+	/** Görev çubuğu teması kartı: renkli baloncuk simge üstte, adı altta tam (kart deseni korunur). */
+	private View taskTile(Context ctx, int i) {
+		LinearLayout t = col(ctx);
+		t.setGravity(Gravity.CENTER);
+		t.setPadding(dp(6), dp(8), dp(6), dp(8));
+		t.setBackground(new LayerDrawable(new Drawable[]{tileBg(i, 16),
+				new CardPattern(i, dp(16), 0, getResources().getDisplayMetrics().density)}));
+		t.addView(tileIcon(ctx, i, 9), new LinearLayout.LayoutParams(dp(40), dp(40)));
+		TextView n = new TextView(ctx);
+		n.setText(cardName(i));
+		n.setTextColor(TEXT);
+		n.setTypeface(Typeface.DEFAULT_BOLD);
+		n.setTextSize(15);
+		n.setSingleLine(true);
+		n.setEllipsize(android.text.TextUtils.TruncateAt.END);
+		n.setGravity(Gravity.CENTER);
+		n.setPadding(0, dp(6), 0, 0);
+		t.addView(n, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+		bindTile(t, i);
+		return t;
 	}
 
 	private LinearLayout.LayoutParams taskLp(int left) {
@@ -12805,7 +12832,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					if (ch != rail) ch.setPadding(0, 0, 0, 0);
 				}
 			}
-			MsgScreen.imeAware(root, rail);
+			MsgScreen.imeAware(root, win ? null : rail);
 		}
 
 		private static GradientDrawable card(float d, boolean sel) {
@@ -12818,13 +12845,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		private static View listView(MainActivityDelegate a, Context ctx, float d, java.util.List<Msgs.M> cv) {
+			boolean win = (host != null);
 			LinearLayout col = new LinearLayout(ctx);
 			col.setOrientation(LinearLayout.VERTICAL);
 			LinearLayout head = new LinearLayout(ctx);
 			head.setOrientation(LinearLayout.HORIZONTAL);
 			head.setGravity(Gravity.CENTER_VERTICAL);
 			TextView t = new TextView(ctx);
-			t.setText("Mesajlar");
+			t.setText(win ? "" : "Mesajlar"); // pencerede başlık pencerenin üstünde zaten var
 			t.setTextSize(22);
 			t.setTypeface(Typeface.DEFAULT_BOLD);
 			t.setTextColor(TEXT);
@@ -12869,8 +12897,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			gs.setHorizontalScrollBarEnabled(false);
 			LinearLayout gr = new LinearLayout(ctx);
 			gr.setOrientation(LinearLayout.HORIZONTAL);
-			gr.setPadding(0, (int) (10 * d), 0, 0);
+			gr.setPadding(0, win ? 0 : (int) (10 * d), 0, 0);
 			gs.addView(gr);
+			if (win) {
+				// Pencerede yer kazanmak için: gruplar ve "Yeni mesaj" tek satırda
+				head.removeView(t);
+				head.removeView(nw);
+				head.addView(gs, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+				var nl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (40 * d));
+				nl.leftMargin = (int) (8 * d);
+				head.addView(nw, nl);
+			}
 			int[] gcol = {AMBER, 0xFF25D366, 0xFF5AA9F0, 0xFFAFA9EC};
 			for (int i = 0; i < GROUPS.length; i++) {
 				final int gi = i;
@@ -12897,7 +12934,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				lp.rightMargin = (int) (8 * d);
 				gr.addView(c, lp);
 			}
-			col.addView(gs);
+			if (!win) col.addView(gs);
 			android.widget.ScrollView sv = new android.widget.ScrollView(ctx);
 			sv.setVerticalScrollBarEnabled(false);
 			LinearLayout lst = new LinearLayout(ctx);
@@ -12938,8 +12975,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				r.setOrientation(LinearLayout.HORIZONTAL);
 				r.setGravity(Gravity.CENTER_VERTICAL);
 				r.setBackground(card(d, sel));
-				r.setPadding((int) (10 * d), (int) (10 * d), (int) (10 * d), (int) (10 * d));
-				r.addView(Phone.avatarView(ctx, d, name(m), null, 44));
+				r.setPadding((int) (12 * d), (int) (12 * d), (int) (12 * d), (int) (12 * d));
+				r.addView(Phone.avatarView(ctx, d, name(m), null, 50));
 				LinearLayout tx = new LinearLayout(ctx);
 				tx.setOrientation(LinearLayout.VERTICAL);
 				tx.setPadding((int) (10 * d), 0, 0, 0);
@@ -12947,7 +12984,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				l1.setOrientation(LinearLayout.HORIZONTAL);
 				TextView n = new TextView(ctx);
 				n.setText(name(m));
-				n.setTextSize(15);
+				n.setTextSize(18);
 				n.setTypeface(Typeface.DEFAULT_BOLD);
 				n.setTextColor(TEXT);
 				n.setSingleLine(true);
@@ -12965,7 +13002,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				ss.setSpan(new android.text.style.ForegroundColorSpan(gc), 0, m.app.length(), 0);
 				ss.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), 0, m.app.length(), 0);
 				s.setText(ss);
-				s.setTextSize(13);
+				s.setTextSize(15);
+				s.setPadding(0, (int) (2 * d), 0, 0);
 				s.setTextColor(m.seen ? TEXT_DIM : TEXT);
 				s.setSingleLine(true);
 				s.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -13123,7 +13161,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 			// Nereden gönderilsin: WhatsApp · SMS
 			if ((num != null) && (defCh != 0)) {
-				LinearLayout cr = new LinearLayout(ctx);
+				boolean inline = (host != null) && (host.getHeight() <= 430 * d);
+				LinearLayout cr = inline ? acts : new LinearLayout(ctx);
 				cr.setOrientation(LinearLayout.HORIZONTAL);
 				cr.setGravity(Gravity.CENTER_VERTICAL);
 				cr.setPadding(0, (int) (8 * d), 0, 0);
@@ -13154,11 +13193,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						chan = ci;
 						build(a);
 					});
-					var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (40 * d));
-					lp.rightMargin = (int) (8 * d);
+					var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, inline ? (int) (52 * d) : (int) (40 * d));
+					if (inline) lp.leftMargin = (int) (8 * d);
+					else lp.rightMargin = (int) (8 * d);
 					cr.addView(c, lp);
 				}
-				col.addView(cr);
+				if (inline) cr.removeView(lb);
+				else col.addView(cr);
 			}
 
 			// Yazarak cevap: kutu + gönder
@@ -13198,8 +13239,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				col.addView(cmp);
 			}
 
-			// Hazır cevaplar
-			if (canReply) {
+			// Hazır cevaplar (pencere çok alçaksa yer açmak için gizli)
+			boolean tall = (host == null) || (host.getHeight() > 430 * d);
+			if (canReply && tall) {
 				android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(ctx);
 				hs.setHorizontalScrollBarEnabled(false);
 				LinearLayout qr = new LinearLayout(ctx);
@@ -13662,7 +13704,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					if (ch != rail) ch.setPadding(0, 0, 0, 0);
 				}
 			}
-			MsgScreen.imeAware(root, rail);
+			MsgScreen.imeAware(root, win ? null : rail);
 
 			switch (mode) {
 				case M_CONTACTS -> buildContacts(a, ctx, d, body);
@@ -13805,7 +13847,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				for (C c : loadContacts(ctx)) if (c.photo != null) photos.put(digits(c.number), c.photo);
 				MAPS_H.post(() -> {
 					if (!grid.isAttachedToWindow()) return;
-					int rows = portrait ? 3 : 2;
+					int rows = (portrait && (host == null)) ? 3 : 2;
 					int max = cols * rows - 2; // sesle ara + ekle
 					java.util.List<View> tiles = new java.util.ArrayList<>();
 					tiles.add(micTile(a, ctx, d));
