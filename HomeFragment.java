@@ -5340,7 +5340,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 	public static void seyirNotifConnected(android.service.notification.NotificationListenerService l) {
 		notifL = (l == null) ? null : new java.lang.ref.WeakReference<>(l);
-		if (l != null) MAPS_H.postDelayed(Msgs::catchUp, 500);
+		if (l != null) {
+			MAPS_H.postDelayed(Msgs::catchUp, 500);
+			Msgs.startPoll();
+		}
 	}
 
 	// =====================================================================================
@@ -5500,7 +5503,49 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			return (c == null) ? "" : c.toString().trim();
 		}
 
-		static volatile long anyAt, waAt;
+		static volatile long anyAt, waAt, pollAt;
+		static volatile int waActive = -1;
+		private static boolean polling;
+
+		/**
+		 * Yedek yol: bildirim gelince Android'in haber vermesi bazen kaçıyor (Samsung). Bildirim
+		 * çubuğundaki mesajlara 4 saniyede bir bakar; yeni olanları normal mesaj gibi ekler.
+		 */
+		static void startPoll() {
+			if (polling) return;
+			polling = true;
+			MAPS_H.postDelayed(POLL, 4000);
+		}
+
+		private static final Runnable POLL = new Runnable() {
+			@Override
+			public void run() {
+				android.service.notification.NotificationListenerService l = (notifL == null) ? null : notifL.get();
+				if (l == null) {
+					polling = false;
+					return;
+				}
+				long since = pollAt;
+				long now = System.currentTimeMillis();
+				int wa = 0;
+				try {
+					android.service.notification.StatusBarNotification[] arr = l.getActiveNotifications();
+					if (arr != null) for (var sbn : arr) {
+						if (sbn.getPackageName().startsWith("com.whatsapp")) wa++;
+						try {
+							// İlk turda eskiler sessiz; sonra yeni gelenler kartla / sesli okunarak
+							onPosted(sbn, (since == 0) || (sbn.getPostTime() <= since));
+						} catch (Throwable ignore) {
+						}
+					}
+				} catch (Throwable ex) {
+					Guard.log("mesaj-yoklama", ex);
+				}
+				waActive = wa;
+				pollAt = now;
+				MAPS_H.postDelayed(this, 4000);
+			}
+		};
 
 		/** Bildirim çubuğunda bekleyen mesajları (Seyir kapalıyken gelenler dahil) sessizce ekle. */
 		static void catchUp() {
@@ -5552,6 +5597,48 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (who.isEmpty() || text.isEmpty()) return;
 			if (text.matches("(?i)\\d+ (yeni )?(mesaj|message).*")) return; // özet bildirimi
 			ensureLoaded(me.aap.fermata.FermataApplication.get());
+			// Bildirimdeki önceki mesajlar da (art arda gelenler kaçmasın): sessizce, kendi saatleriyle
+			try {
+				android.os.Parcelable[] ms = e.getParcelableArray(android.app.Notification.EXTRA_MESSAGES);
+				if ((ms != null) && (ms.length > 1)) {
+					boolean added = false;
+					for (int i = 0; i < ms.length - 1; i++) {
+						if (!(ms[i] instanceof Bundle b)) continue;
+						String t = cs(b.getCharSequence("text"));
+						if (t.isEmpty()) continue;
+						String snd = cs(b.getCharSequence("sender"));
+						if (snd.isEmpty() && (b.getParcelable("sender_person") instanceof android.app.Person pp))
+							snd = cs(pp.getName());
+						String w = snd.isEmpty() ? who : (conv.isEmpty() ? snd : (conv + " · " + snd));
+						if (!conv.isEmpty() && snd.isEmpty()) w = who;
+						boolean dup = false;
+						synchronized (list) {
+							for (M o : list)
+								if (o.pkg.equals(pkg) && o.text.equals(t) && (o.who.equals(w) || o.mine)) {
+									dup = true;
+									break;
+								}
+						}
+						if (dup) continue;
+						M pm = new M();
+						pm.pkg = pkg;
+						pm.app = APPS.containsKey(pkg) ? APPS.get(pkg) : appName(pkg);
+						pm.who = w;
+						pm.text = t;
+						long tm = b.getLong("time", 0);
+						pm.at = (tm > 0) ? tm : System.currentTimeMillis() - (ms.length - i) * 1000L;
+						pm.mine = snd.isEmpty();
+						pm.seen = pm.mine;
+						synchronized (list) {
+							list.add(pm);
+							list.sort((p, q) -> Long.compare(q.at, p.at));
+						}
+						added = true;
+					}
+					if (added) persist();
+				}
+			} catch (Throwable ignore) {
+			}
 			long now = System.currentTimeMillis();
 			synchronized (list) {
 				for (M o : list) {
@@ -5578,6 +5665,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (silent) {
 				m.at = Math.min(now, sbn.getPostTime() > 0 ? sbn.getPostTime() : now);
 				persist();
+				MAPS_H.post(MsgScreen::refresh);
 				return;
 			}
 			persist();
@@ -11608,11 +11696,18 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			String st;
 			if (!Ext.granted(ctx)) st = "Seyir'in bildirim erişimi kapalı, WhatsApp mesajlarını göremiyor.";
 			else if (!Msgs.listening()) st = "Bildirim erişimi açık ama Seyir şu an bildirimleri alamıyor.";
-			else if (Msgs.waAt == 0) st = "Seyir bildirimleri alıyor ama henüz WhatsApp bildirimi gelmedi. "
-					+ "Bildirim erişiminde \"Konuşmalar\" türü kapalı olabilir.";
-			else st = "WhatsApp bildirimleri geliyor. Yeni WhatsApp mesajları burada görünecek.";
+			else st = "Seyir bildirimleri dinliyor. Yeni WhatsApp mesajları birkaç saniye içinde burada görünür.";
 			t.setText(st);
 			lst.addView(t);
+			TextView dg = new TextView(ctx);
+			dg.setText("Durum: dinleyici " + (Msgs.listening() ? "bağlı" : "bağlı değil")
+					+ " · son bildirim " + (Msgs.anyAt == 0 ? "yok" : Phone.agoText(Msgs.anyAt))
+					+ " · son WhatsApp bildirimi " + (Msgs.waAt == 0 ? "yok" : Phone.agoText(Msgs.waAt))
+					+ " · bildirim çubuğundaki WhatsApp: " + (Msgs.waActive < 0 ? "?" : String.valueOf(Msgs.waActive)));
+			dg.setTextSize(12);
+			dg.setTextColor(0xFF8A8B91);
+			dg.setPadding(0, 0, 0, (int) (8 * d));
+			lst.addView(dg);
 			TextView h = new TextView(ctx);
 			h.setText("Çözüm: Bildirim erişiminde Seyir Auto'ya dokunun, izin verilen bildirim türlerinin "
 					+ "hepsini açın (Gerçek zamanlı, Konuşmalar, Bildirimler, Sessiz). WhatsApp'ın kendi "
@@ -12087,6 +12182,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				caught = true;
 				Msgs.catchUp();
 			}
+			Msgs.startPoll();
 			java.util.List<Msgs.M> cv = convs(ctx);
 			if ((openKey == null) && !portrait && !cv.isEmpty()) openKey = key(cv.get(0));
 
@@ -12258,7 +12354,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			var slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
 			slp.topMargin = (int) (8 * d);
 			col.addView(sv, slp);
-			if ((filter == 1) && (cv.isEmpty() || (Msgs.waAt == 0))) waHelp(a, ctx, d, lst);
+			boolean waIn = false;
+			synchronized (Msgs.list) {
+				for (Msgs.M x : Msgs.list) if ((group(x) == 1) && !x.mine && (System.currentTimeMillis() - x.at < 3 * 3600000L)) {
+					waIn = true;
+					break;
+				}
+			}
+			if ((filter == 1) && (cv.isEmpty() || !waIn)) waHelp(a, ctx, d, lst);
 			if (cv.isEmpty() && (filter != 1)) {
 				TextView e = new TextView(ctx);
 				e.setText("Henüz mesaj yok. Seyir açıkken WhatsApp, SMS, Telegram gibi uygulamalardan gelen mesajlar burada toplanır.");
