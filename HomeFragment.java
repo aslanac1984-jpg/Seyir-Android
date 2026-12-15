@@ -6433,7 +6433,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						return true;
 					}
 					case T_PANEL -> {
-						String r = panel(data.readInt() != 0);
+						boolean on = data.readInt() != 0;
+						String r = panel(on);
+						// Panel yöntemi bu telefonda olmazsa: telefonu uyut (güç düğmesi gibi). Arka ekran artık
+						// telefon uyuyunca da çalışıyor; uyandırmak için güç düğmesi.
+						if (!r.isEmpty()) {
+							exec("input keyevent " + (on ? "224" : "223"));
+							r = "sleep";
+						}
 						if (reply != null) reply.writeString(r);
 						return true;
 					}
@@ -6489,7 +6496,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			waiting.add(r);
 			if (args == null) args = new rikka.shizuku.Shizuku.UserServiceArgs(new android.content.ComponentName(
 					ctx.getPackageName(), VdService.class.getName())).daemon(false).processNameSuffix("vd")
-					.debuggable(false).version(5);
+					.debuggable(false).version(6);
 			try {
 				rikka.shizuku.Shizuku.bindUserService(args, CONN);
 			} catch (Throwable ex) {
@@ -6665,7 +6672,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					data.writeInt(off ? 0 : 1);
 					svc.transact(VdService.T_PANEL, data, rep, 0);
 					String r = rep.readString();
-					if ((r == null) || r.isEmpty()) {
+					if ("sleep".equals(r)) {
+						panelOff = false;
+						toast(ctx, off ? "Telefon uyutuldu, uygulama arabada çalışmaya devam ediyor"
+								: "Telefon uyandırıldı");
+					} else if ((r == null) || r.isEmpty()) {
 						panelOff = off;
 						toast(ctx, off ? "Telefonun ekranı kapatıldı (telefon uyumuyor). Açmak için bu düğmeye ya da telefonun güç düğmesine bas"
 								: "Telefonun ekranı açıldı");
