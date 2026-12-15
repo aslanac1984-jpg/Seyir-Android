@@ -8889,7 +8889,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				// Veri az gitsin, daha hızlı açılsın / takılmasın: videolu şarkılarda düşük görüntü kalitesi
 				+ "try{var mp=document.getElementById('movie_player');if(mp&&vid&&window.__syQ!=vid&&mp.setPlaybackQualityRange){"
 				+ "window.__syQ=vid;mp.setPlaybackQualityRange('small','small');if(mp.setPlaybackQuality)mp.setPlaybackQuality('small');}}catch(e){}"
-				+ "return JSON.stringify({t:tt,ar:aa,art:a,vid:vid,ls:ls,c:v?v.currentTime:0,rs:v?v.readyState:0,e:v?v.ended:false,"
+				+ "var ad=!!document.querySelector('#movie_player.ad-showing, .html5-video-player.ad-showing, ytmusic-player[player-ui-state=AD]');"
+				+ "if(ad){try{var sk=document.querySelector('.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button');if(sk)sk.click();}catch(e){}}"
+				+ "return JSON.stringify({ad:ad,t:tt,ar:aa,art:a,vid:vid,ls:ls,c:v?v.currentTime:0,rs:v?v.readyState:0,e:v?v.ended:false,"
 				+ "d:(v&&isFinite(v.duration))?v.duration:0,p:v?!v.paused:false,"
 				+ "lk:lk?(lk.getAttribute('like-status')||''):'',"
 				+ "rp:rp?(rp.getAttribute('title')||rp.getAttribute('aria-label')||''):''});}catch(e){return '{}';}})()";
@@ -10222,6 +10224,19 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if (!ar.contentEquals(artist.getText())) artist.setText(ar);
 				double c = o.optDouble("c", 0);
 				dur = o.optDouble("d", 0);
+				if (o.optBoolean("ad", false)) {
+					// Reklam: sessiz ve hızlı geçiyor; ekranda gösterme, bekçiler karışmasın
+					adAt = SystemClock.uptimeMillis();
+					if (!"Reklam geçiliyor…".contentEquals(title.getText())) title.setText("Reklam geçiliyor…");
+					artist.setText("Şarkı birazdan başlayacak");
+					seek.setProgress(0);
+					tPos.setText("");
+					tDur.setText("");
+					playIc.setType(IC_PAUSE);
+					lastC = -1;
+					stuckSince = SystemClock.uptimeMillis();
+					return;
+				}
 				conflict(playing, c, vid);
 				lastPlaying = playing;
 				if ((seekTo > 0) && vid.equals(seekVid) && (dur > 0)) {
@@ -10316,7 +10331,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 		}
 
-		private long lastOtherCheck, otherSeenAt;
+		private long lastOtherCheck, otherSeenAt, adAt;
 		private double prevC;
 		private String prevVid = "";
 		private int resumes;
