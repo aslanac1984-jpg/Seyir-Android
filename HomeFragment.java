@@ -5363,6 +5363,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			boolean seen, mine;
 			String smsTo; // Seyir'den yeni SMS: bildirim yerine doğrudan numaraya
 			long tid; // SMS sohbet numarası (telefonun SMS kayıtlarından)
+			String waNum; // WhatsApp'a numarayla yazmak için
 		}
 
 		// ---- Kalıcı kayıt: WhatsApp vb. mesajlar Seyir kapanınca silinmesin ----
@@ -11593,10 +11594,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		/** Sohbetteki kişinin numarasıyla WhatsApp'tan gönder (grup sohbetinde olmaz). */
 		static boolean waSendFor(Msgs.M m, String text) {
 			Context ctx = me.aap.fermata.FermataApplication.get();
-			if ((m.who == null) || m.who.contains(" · ")) {
+			if ((m.who == null) || (m.who.contains(" · ") && (m.waNum == null))) {
 				SeyirMap.speak("Grup sohbetine buradan yazılamıyor");
 				return false;
 			}
+			if ((m.waNum != null) && !m.waNum.isEmpty()) return waSend(ctx, m.waNum, text);
 			String[] c = Phone.granted(ctx) ? Phone.find(ctx, m.who) : null;
 			if (c == null) {
 				SeyirMap.speak("Rehberde numarasını bulamadım: " + m.who);
@@ -11621,13 +11623,210 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		static void show(MainActivityDelegate a) {
 			openKey = null;
+			newMode = false;
 			build(a);
+		}
+
+		/** Yeni mesaj: önce nereden (WhatsApp / SMS), sonra kime (rehber ya da sesle). */
+		private static View newView(MainActivityDelegate a, Context ctx, float d) {
+			LinearLayout col = new LinearLayout(ctx);
+			col.setOrientation(LinearLayout.VERTICAL);
+			TextView t = new TextView(ctx);
+			t.setText("Yeni mesaj");
+			t.setTextSize(22);
+			t.setTypeface(Typeface.DEFAULT_BOLD);
+			t.setTextColor(TEXT);
+			col.addView(t);
+			LinearLayout cr = new LinearLayout(ctx);
+			cr.setOrientation(LinearLayout.HORIZONTAL);
+			cr.setPadding(0, (int) (10 * d), 0, 0);
+			String[] cn = {"WhatsApp", "SMS"};
+			int[] cc = {0xFF25D366, 0xFF5AA9F0};
+			for (int i = 0; i < 2; i++) {
+				final int ci = i + 1;
+				boolean on = (newChan == ci);
+				TextView c = new TextView(ctx);
+				c.setText(cn[i]);
+				c.setTextSize(16);
+				c.setTypeface(Typeface.DEFAULT_BOLD);
+				c.setGravity(Gravity.CENTER);
+				GradientDrawable g = new GradientDrawable();
+				g.setCornerRadius(24 * d);
+				g.setColor(on ? cc[i] : THEME_COLORS[themeId][1]);
+				g.setStroke((int) (2 * d), cc[i]);
+				c.setBackground(g);
+				c.setTextColor(on ? 0xFF111214 : TEXT);
+				c.setOnClickListener(v -> {
+					newChan = ci;
+					build(a);
+				});
+				var lp = new LinearLayout.LayoutParams(0, (int) (48 * d), 1f);
+				if (i > 0) lp.leftMargin = (int) (8 * d);
+				cr.addView(c, lp);
+			}
+			View mic = bigBtn(ctx, d, IC_MIC, "Sesle söyle", true, v -> newMsgVoice(a, newChan));
+			var ml = new LinearLayout.LayoutParams(0, (int) (48 * d), 1f);
+			ml.leftMargin = (int) (8 * d);
+			cr.addView(mic, ml);
+			col.addView(cr);
+			android.widget.EditText q = new android.widget.EditText(ctx);
+			q.setHint("Kişi ara");
+			q.setHintTextColor(0xFF8A8B91);
+			q.setTextColor(TEXT);
+			q.setTextSize(16);
+			q.setSingleLine(true);
+			q.setPadding((int) (18 * d), 0, (int) (18 * d), 0);
+			GradientDrawable qg = new GradientDrawable();
+			qg.setCornerRadius(24 * d);
+			qg.setColor(THEME_COLORS[themeId][1]);
+			qg.setStroke((int) d, THEME_COLORS[themeId][2]);
+			q.setBackground(qg);
+			var ql = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (48 * d));
+			ql.topMargin = (int) (10 * d);
+			col.addView(q, ql);
+			android.widget.ScrollView sv = new android.widget.ScrollView(ctx);
+			sv.setVerticalScrollBarEnabled(false);
+			LinearLayout lst = new LinearLayout(ctx);
+			lst.setOrientation(LinearLayout.VERTICAL);
+			lst.setPadding(0, (int) (4 * d), 0, (int) (20 * d));
+			sv.addView(lst);
+			col.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+			if (!Phone.granted(ctx)) {
+				Phone.ensurePerms(a, () -> build(a));
+				return col;
+			}
+			new Thread(() -> {
+				java.util.List<Phone.C> all = Phone.loadContacts(ctx);
+				MAPS_H.post(() -> {
+					Runnable fill = () -> {
+						lst.removeAllViews();
+						String f = norm(q.getText().toString());
+						int n = 0;
+						for (Phone.C c : all) {
+							if (!f.isEmpty() && !norm(c.name).contains(f) && !Phone.digits(c.number).contains(f)) continue;
+							if (n++ >= 120) break;
+							LinearLayout r = new LinearLayout(ctx);
+							r.setOrientation(LinearLayout.HORIZONTAL);
+							r.setGravity(Gravity.CENTER_VERTICAL);
+							r.setBackground(card(d, false));
+							r.setPadding((int) (10 * d), (int) (8 * d), (int) (10 * d), (int) (8 * d));
+							r.addView(Phone.avatarView(ctx, d, c.name, c.photo, 40));
+							LinearLayout tx = new LinearLayout(ctx);
+							tx.setOrientation(LinearLayout.VERTICAL);
+							tx.setPadding((int) (10 * d), 0, 0, 0);
+							TextView nm = new TextView(ctx);
+							nm.setText(c.name);
+							nm.setTextSize(16);
+							nm.setTypeface(Typeface.DEFAULT_BOLD);
+							nm.setTextColor(TEXT);
+							nm.setSingleLine(true);
+							tx.addView(nm);
+							TextView nb = new TextView(ctx);
+							nb.setText(c.number);
+							nb.setTextSize(13);
+							nb.setTextColor(TEXT_DIM);
+							tx.addView(nb);
+							r.addView(tx, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+							r.setOnClickListener(v -> openDraft(a, c.name, c.number, newChan));
+							var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+							lp.topMargin = (int) (8 * d);
+							lst.addView(r, lp);
+						}
+					};
+					fill.run();
+					q.addTextChangedListener(new android.text.TextWatcher() {
+						@Override
+						public void beforeTextChanged(CharSequence x, int st, int c, int af) {
+						}
+
+						@Override
+						public void onTextChanged(CharSequence x, int st, int b, int c) {
+						}
+
+						@Override
+						public void afterTextChanged(android.text.Editable x) {
+							MAPS_H.removeCallbacks(fill);
+							MAPS_H.postDelayed(fill, 250);
+						}
+					});
+				});
+			}, "SeyirNewMsg").start();
+			return col;
+		}
+
+		/** Kişiye yeni yazışma: SMS sohbeti varsa onu, yoksa boş bir taslak açar. */
+		static void openDraft(MainActivityDelegate a, String name, String number, int ch) {
+			newMode = false;
+			Context ctx = a.getContext();
+			if ((ch == 2) && smsOk(ctx)) {
+				String dg = Phone.digits(number);
+				for (Msgs.M x : smsThreads(ctx, 300))
+					if (Phone.digits(x.smsTo).equals(dg)) {
+						openKey = key(x);
+						chan = 2;
+						build(a);
+						return;
+					}
+			}
+			Msgs.M base = new Msgs.M();
+			base.who = name;
+			base.text = "";
+			base.at = System.currentTimeMillis();
+			base.seen = true;
+			base.pkg = (ch == 2) ? "seyir.sms" : "com.whatsapp";
+			base.app = (ch == 2) ? "SMS" : "WhatsApp";
+			if (ch == 2) base.smsTo = number;
+			else base.waNum = number;
+			draft = base;
+			chan = ch;
+			openKey = "draft";
+			build(a);
+		}
+
+		/** Sesle yeni mesaj: kime → ne yazayım → onay; seçilen kanaldan (WhatsApp / SMS). */
+		static void newMsgVoice(MainActivityDelegate a, int ch) {
+			Context ctx = a.getContext();
+			if (!Phone.granted(ctx)) {
+				Phone.ensurePerms(a, () -> newMsgVoice(a, ch));
+				return;
+			}
+			SeyirMap.speak("Kime yazayım?");
+			MAPS_H.postDelayed(() -> {
+				try {
+					a.startSpeechRecognizer(null, false).onCompletion((q, err) -> MAPS_H.post(() -> {
+						if ((q == null) || q.isEmpty() || q.get(0).trim().isEmpty()) {
+							SeyirMap.speak("Anlayamadım");
+							return;
+						}
+						String[] c = Phone.find(ctx, q.get(0).trim());
+						if (c == null) {
+							SeyirMap.speak("Rehberde bulamadım: " + q.get(0));
+							return;
+						}
+						openDraft(a, c[0], c[1], ch);
+						Msgs.M t = (draft != null) ? target(draft, ch, c[1]) : null;
+						if (t == null) {
+							Msgs.M x = new Msgs.M();
+							x.who = c[0];
+							t = target(x, ch, c[1]);
+						}
+						Msgs.voiceReply(a, t);
+					}));
+				} catch (Throwable ex) {
+					Guard.log("mesaj-kime", ex);
+				}
+			}, 1300);
 		}
 
 		static boolean hide(MainActivityDelegate a) {
 			FrameLayout fl = content(a);
 			View v = (fl == null) ? null : fl.findViewWithTag(TAG);
 			if (v == null) return false;
+			if (newMode) {
+				newMode = false;
+				build(a);
+				return true;
+			}
 			// Telefonda sohbet açıksa önce listeye
 			if ((openKey != null) && (fl.getHeight() > fl.getWidth())) {
 				openKey = null;
@@ -11648,6 +11847,60 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		/** Sohbetler: her kişi için en yeni mesaj (en yeni sohbet üstte). */
+		// ---- Nereden gönderilsin: WhatsApp mı, SMS mi ----
+		private static int chan; // 0: sohbetin kendi uygulaması, 1: WhatsApp, 2: SMS
+		private static Msgs.M draft; // Yeni mesaj: henüz yazışma olmayan kişi
+		private static boolean newMode;
+		private static int newChan = 1;
+
+		/** Seçilen kanala göre gönderilecek hedef. */
+		static Msgs.M target(Msgs.M base, int ch, String num) {
+			if (ch == 2) {
+				if (base.smsTo != null) return base;
+				Msgs.M t = new Msgs.M();
+				t.pkg = "seyir.sms";
+				t.app = "SMS";
+				t.who = base.who;
+				t.text = "";
+				t.at = System.currentTimeMillis();
+				t.smsTo = num;
+				t.seen = true;
+				return t;
+			}
+			if (ch == 1) {
+				if ((group(base) == 1) && (base.reply != null)) return base;
+				Msgs.M t = new Msgs.M();
+				t.pkg = "com.whatsapp";
+				t.app = "WhatsApp";
+				t.who = base.who;
+				t.text = "";
+				t.at = System.currentTimeMillis();
+				t.waNum = num;
+				t.seen = true;
+				return t;
+			}
+			return base;
+		}
+
+		/** Gönderdikten sonra yeni yazışmayı aç (WhatsApp → kendi sohbeti, SMS → telefonun SMS sohbeti). */
+		private static void afterSend(MainActivityDelegate a, Msgs.M t) {
+			draft = null;
+			if (t.smsTo != null) {
+				String dg = Phone.digits(t.smsTo);
+				MAPS_H.postDelayed(() -> {
+					for (Msgs.M x : smsThreads(a.getContext(), 80))
+						if (Phone.digits(x.smsTo).equals(dg)) {
+							openKey = key(x);
+							break;
+						}
+					build(a);
+				}, 1200);
+			} else {
+				openKey = key(t);
+				MAPS_H.postDelayed(() -> build(a), 600);
+			}
+		}
+
 		private static java.util.List<Msgs.M> convs(Context ctx) {
 			boolean sms = smsOk(ctx);
 			java.util.LinkedHashMap<String, Msgs.M> m = new java.util.LinkedHashMap<>();
@@ -11665,6 +11918,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		private static java.util.List<Msgs.M> thread(Context ctx, String k) {
+			if ("draft".equals(k)) {
+				java.util.List<Msgs.M> l = new java.util.ArrayList<>();
+				if (draft != null) l.add(draft);
+				return l;
+			}
 			if (k.startsWith("sms|")) {
 				try {
 					long tid = Long.parseLong(k.substring(4));
@@ -11728,7 +11986,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 			boolean showList = !portrait || (openKey == null);
 			boolean showThread = (openKey != null);
-			if (showList) {
+			if (newMode) {
+				main.addView(newView(a, ctx, d), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+				showList = false;
+				showThread = false;
+			} else if (showList) {
 				View lst = listView(a, ctx, d, cv);
 				main.addView(lst, portrait ? new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
 						: new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.4f));
@@ -11738,7 +12000,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				var lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, portrait ? 1f : 0.6f);
 				if (showList) lp.leftMargin = p12;
 				main.addView(th, lp);
-			} else if (!portrait) {
+			} else if (!portrait && !newMode) {
 				TextView e = new TextView(ctx);
 				e.setText("Seyir açıkken gelen mesajlar burada görünür");
 				e.setTextColor(TEXT_DIM);
@@ -11783,7 +12045,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			t.setSingleLine(true);
 			head.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 			TextView nw = new TextView(ctx);
-			nw.setText("Yeni SMS");
+			nw.setText("Yeni mesaj");
 			nw.setTextSize(14);
 			nw.setTypeface(Typeface.DEFAULT_BOLD);
 			nw.setTextColor(0xFF111214);
@@ -11793,7 +12055,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			ng.setCornerRadius(20 * d);
 			ng.setColor(AMBER);
 			nw.setBackground(ng);
-			nw.setOnClickListener(v -> newSmsVoice(a));
+			nw.setOnClickListener(v -> {
+				newMode = true;
+				build(a);
+			});
 			head.addView(nw, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (40 * d)));
 			col.addView(head);
 
@@ -11924,6 +12189,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				}
 				r.setOnClickListener(v -> {
 					openKey = k;
+					chan = 0;
 					build(a);
 				});
 				var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -11999,6 +12265,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			lst.setPadding(0, (int) (6 * d), 0, (int) (6 * d));
 			sv.addView(lst);
 			for (Msgs.M x : th) {
+				if ((x.text == null) || x.text.isEmpty()) continue; // yeni mesaj taslağı
 				LinearLayout b = new LinearLayout(ctx);
 				b.setOrientation(LinearLayout.VERTICAL);
 				b.setPadding((int) (14 * d), (int) (10 * d), (int) (14 * d), (int) (8 * d));
@@ -12034,8 +12301,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			acts.setPadding(0, (int) (8 * d), 0, 0);
 			acts.addView(bigBtn(ctx, d, IC_PLAY2, "Sesli oku", false, v -> Msgs.read(lastF)),
 					new LinearLayout.LayoutParams(0, (int) (52 * d), 1f));
-			boolean canReply = (lastF.reply != null) || (lastF.smsTo != null)
-					|| ((group(lastF) == 1) && !lastF.who.contains(" · "));
+			// Kişinin numarası (WhatsApp / SMS seçimi için)
+			String num = (lastF.smsTo != null) ? lastF.smsTo : lastF.waNum;
+			if ((num == null) && Phone.granted(ctx) && !lastF.who.contains(" · ")) {
+				String[] c = Phone.find(ctx, lastF.who);
+				if (c != null) num = c[1];
+			}
+			int defCh = (group(lastF) == 1) ? 1 : (group(lastF) == 2) ? 2 : 0;
+			int ch = (chan != 0) && (num != null) ? chan : defCh;
+			final Msgs.M tgt = (num == null) ? lastF : target(lastF, ch, num);
+			boolean canReply = (tgt.reply != null) || (tgt.smsTo != null)
+					|| ((group(tgt) == 1) && ((tgt.waNum != null) || !tgt.who.contains(" · ")));
 			var rl = new LinearLayout.LayoutParams(0, (int) (52 * d), 1.3f);
 			rl.leftMargin = (int) (8 * d);
 			acts.addView(bigBtn(ctx, d, IC_MIC, canReply ? "Sesle cevap ver" : "Cevap verilemiyor", true, v -> {
@@ -12043,9 +12319,49 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					SeyirMap.speak(lastF.app + " bu mesaja buradan cevap vermeye izin vermiyor");
 					return;
 				}
-				Msgs.voiceReply(a, lastF);
+				Msgs.voiceReply(a, tgt);
 			}), rl);
 			col.addView(acts);
+
+			// Nereden gönderilsin: WhatsApp · SMS
+			if ((num != null) && (defCh != 0)) {
+				LinearLayout cr = new LinearLayout(ctx);
+				cr.setOrientation(LinearLayout.HORIZONTAL);
+				cr.setGravity(Gravity.CENTER_VERTICAL);
+				cr.setPadding(0, (int) (8 * d), 0, 0);
+				TextView lb = new TextView(ctx);
+				lb.setText("Gönder:");
+				lb.setTextSize(14);
+				lb.setTextColor(TEXT_DIM);
+				lb.setPadding(0, 0, (int) (8 * d), 0);
+				cr.addView(lb);
+				String[] cn = {"WhatsApp", "SMS"};
+				int[] cc = {0xFF25D366, 0xFF5AA9F0};
+				for (int i = 0; i < 2; i++) {
+					final int ci = i + 1;
+					boolean on = (ch == ci);
+					TextView c = new TextView(ctx);
+					c.setText(cn[i]);
+					c.setTextSize(14);
+					c.setTypeface(Typeface.DEFAULT_BOLD);
+					c.setGravity(Gravity.CENTER);
+					c.setPadding((int) (16 * d), 0, (int) (16 * d), 0);
+					GradientDrawable g = new GradientDrawable();
+					g.setCornerRadius(20 * d);
+					g.setColor(on ? cc[i] : THEME_COLORS[themeId][1]);
+					g.setStroke((int) (1.5f * d), cc[i]);
+					c.setBackground(g);
+					c.setTextColor(on ? 0xFF111214 : TEXT);
+					c.setOnClickListener(v -> {
+						chan = ci;
+						build(a);
+					});
+					var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (40 * d));
+					lp.rightMargin = (int) (8 * d);
+					cr.addView(c, lp);
+				}
+				col.addView(cr);
+			}
 
 			// Yazarak cevap: kutu + gönder
 			if (canReply) {
@@ -12069,11 +12385,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				View sendB = Dock.circle(ctx, d, IC_NEXT, 48, 0xFF111214, AMBER, AMBER, 1, v -> {
 					String txt = et.getText().toString();
 					if (txt.trim().isEmpty()) return;
-					if (sendAny(lastF, txt)) {
+					if (sendAny(tgt, txt)) {
 						et.setText("");
 						var imm = (android.view.inputmethod.InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
 						if (imm != null) imm.hideSoftInputFromWindow(et.getWindowToken(), 0);
-						MAPS_H.postDelayed(() -> build(a), 800);
+						afterSend(a, tgt);
 					} else {
 						Toast.makeText(ctx, "Gönderilemedi", Toast.LENGTH_SHORT).show();
 					}
@@ -12102,9 +12418,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					c.setPadding((int) (14 * d), 0, (int) (14 * d), 0);
 					c.setBackground(card(d, false));
 					c.setOnClickListener(v -> {
-						if (sendAny(lastF, q)) {
+						if (sendAny(tgt, q)) {
 							SeyirMap.speak("Gönderildi");
-							MAPS_H.postDelayed(() -> build(a), 800);
+							afterSend(a, tgt);
 						} else {
 							SeyirMap.speak("Gönderilemedi");
 						}
