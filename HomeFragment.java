@@ -8577,7 +8577,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				+ "var vid='',ls='';try{var q=new URLSearchParams(location.search);vid=q.get('v')||'';ls=q.get('list')||'';}catch(e){}"
 				+ "var lk=document.querySelector('ytmusic-player-bar ytmusic-like-button-renderer');"
 				+ "var rp=document.querySelector('ytmusic-player-bar .repeat');"
-				+ "return JSON.stringify({t:m?m.title:'',ar:m?m.artist:'',art:a,vid:vid,ls:ls,c:v?v.currentTime:0,"
+				+ "var tt=m?m.title:'',aa=m?m.artist:'';"
+				+ "if(!tt){var te=document.querySelector('ytmusic-player-bar .title');if(te)tt=te.textContent.trim();}"
+				+ "if(!aa){var be=document.querySelector('ytmusic-player-bar .byline');if(be)aa=be.textContent.trim().split(' • ')[0];}"
+				// Veri az gitsin, daha hızlı açılsın / takılmasın: videolu şarkılarda düşük görüntü kalitesi
+				+ "try{var mp=document.getElementById('movie_player');if(mp&&vid&&window.__syQ!=vid&&mp.setPlaybackQualityRange){"
+				+ "window.__syQ=vid;mp.setPlaybackQualityRange('small','small');if(mp.setPlaybackQuality)mp.setPlaybackQuality('small');}}catch(e){}"
+				+ "return JSON.stringify({t:tt,ar:aa,art:a,vid:vid,ls:ls,c:v?v.currentTime:0,rs:v?v.readyState:0,e:v?v.ended:false,"
 				+ "d:(v&&isFinite(v.duration))?v.duration:0,p:v?!v.paused:false,"
 				+ "lk:lk?(lk.getAttribute('like-status')||''):'',"
 				+ "rp:rp?(rp.getAttribute('title')||rp.getAttribute('aria-label')||''):''});}catch(e){return '{}';}})()";
@@ -9452,6 +9458,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					return;
 				}
 				cache.put(r.key(), out);
+				if (!prefetched) {
+					prefetched = true;
+					root.postDelayed(() -> prefetch(0), 600);
+				}
 				if (cur == r) {
 					items = out;
 					render();
@@ -9460,6 +9470,76 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			} catch (Throwable ex) {
 				message("Liste okunamadı.", false);
 			}
+		}
+
+		private boolean prefetched;
+
+		/** Diğer sekmeleri arka planda sırayla önceden al: sekmeye geçince hemen açılsın. */
+		private void prefetch(int i) {
+			if (i >= TABS.length || !shown) return;
+			try {
+				org.json.JSONObject b = new org.json.JSONObject();
+				b.put("browseId", TABS[i][1]);
+				Req r = new Req("browse", b.toString(), TABS[i][0], "1".equals(TABS[i][2]));
+				android.webkit.WebView wv = web();
+				if (cache.containsKey(r.key()) || (wv == null)) {
+					prefetch(i + 1);
+					return;
+				}
+				String rid = "p" + i;
+				wv.evaluateJavascript(API_JS + "window.__syq('" + rid + "','browse'," + r.body + ");", null);
+				pollPre(r, rid, i, 0);
+			} catch (Throwable ignore) {
+			}
+		}
+
+		private void pollPre(Req r, String rid, int i, int n) {
+			root.postDelayed(() -> {
+				android.webkit.WebView wv = web();
+				if (wv == null || !shown) return;
+				wv.evaluateJavascript("(function(){var s=window.__syr&&window.__syr['" + rid + "'];if(s){delete window.__syr['"
+						+ rid + "'];return s;}return '';})()", res -> {
+					String s = unq(res);
+					if (s.isEmpty()) {
+						if (n < 40) pollPre(r, rid, i, n + 1);
+						else prefetch(i + 1);
+						return;
+					}
+					try {
+						org.json.JSONArray in = new org.json.JSONObject(s).optJSONArray("items");
+						org.json.JSONArray out = clean(in);
+						if (out.length() > 0) {
+							cache.put(r.key(), out);
+							// Kullanıcı bu sekmede bekliyorsa hemen göster
+							if ((cur != null) && cur.key().equals(r.key()) && (items.length() == 0)) {
+								items = out;
+								render();
+							}
+						}
+					} catch (Throwable ignore) {
+					}
+					prefetch(i + 1);
+				});
+			}, 300);
+		}
+
+		private static org.json.JSONArray clean(org.json.JSONArray in) {
+			org.json.JSONArray out = new org.json.JSONArray();
+			if (in == null) return out;
+			for (int i = 0; i < in.length(); i++) {
+				org.json.JSONObject x = in.optJSONObject(i);
+				if (x == null) continue;
+				if (x.has("h")) {
+					if ((out.length() > 0) && out.optJSONObject(out.length() - 1).has("h")) out.remove(out.length() - 1);
+					out.put(x);
+					continue;
+				}
+				if (x.optString("t", "").isEmpty()) continue;
+				if (!x.has("v") && !x.has("b") && !x.has("l")) continue;
+				out.put(x);
+			}
+			if ((out.length() > 0) && out.optJSONObject(out.length() - 1).has("h")) out.remove(out.length() - 1);
+			return out;
 		}
 
 		private void message(String m, boolean login) {
@@ -9810,6 +9890,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if (!ar.contentEquals(artist.getText())) artist.setText(ar);
 				double c = o.optDouble("c", 0);
 				dur = o.optDouble("d", 0);
+				watchdog(playing, c, o.optBoolean("e", false));
 				if (!dragging) {
 					seek.setProgress((dur > 0) ? (int) (c * 1000 / dur) : 0);
 					tPos.setText(fmt(c));
@@ -9827,6 +9908,28 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if (au.isEmpty() && !vid.isEmpty()) au = "https://i.ytimg.com/vi/" + vid + "/hqdefault.jpg";
 				loadArt(au);
 			} catch (Throwable ignore) {
+			}
+		}
+
+		private double lastC = -1;
+		private long stuckSince, lastNudge;
+
+		/**
+		 * Şarkı çalıyor görünürken süre ilerlemiyorsa (internet yavaş, yükleme takıldı) oynatıcıyı dürter:
+		 * yarım saniye ileri alıp yeniden başlatır. En fazla 6 saniyede bir.
+		 */
+		private void watchdog(boolean playing, double c, boolean ended) {
+			long now = SystemClock.uptimeMillis();
+			if (!playing || ended || dragging || (dur <= 0) || (c >= dur - 2) || (Math.abs(c - lastC) > 0.05)) {
+				lastC = c;
+				stuckSince = now;
+				return;
+			}
+			if ((now - stuckSince > 5000) && (now - lastNudge > 6000)) {
+				lastNudge = now;
+				stuckSince = now;
+				js("(function(){try{var v=document.querySelector('video');if(v&&!v.ended){v.currentTime=v.currentTime+0.5;"
+						+ "var p=v.play();if(p&&p.catch)p.catch(function(){});}}catch(e){}})()");
 			}
 		}
 
