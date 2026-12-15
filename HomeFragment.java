@@ -10459,83 +10459,19 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				stuckSince = now;
 				return;
 			}
-			// 2) Çalarken takılma
+			// 2) Çalarken takılma. İleri almak (dürtmek) tamponu silip daha çok takılmaya yol açıyordu,
+			//    sayfayı yeniden açmak da şarkıyı başa sarıp durduruyordu. Artık: yükleniyorsa (veri yok)
+			//    bekle; veri varken ilerlemiyorsa yalnızca yeniden başlat, ileri alma yok.
 			if (!playing || (dur <= 0) || (c >= dur - 2) || (Math.abs(c - lastC) > 0.05)) {
-				if (Math.abs(c - lastC) > 0.05) nudges = 0;
 				lastC = c;
 				stuckSince = now;
 				return;
 			}
-			if ((now - stuckSince > 3000) && (now - lastNudge > 3500)) {
+			if ((rs >= 3) && (now - stuckSince > 4000) && (now - lastNudge > 5000)) {
 				lastNudge = now;
 				stuckSince = now;
-				if (nudges++ < 2) {
-					js("(function(){try{var v=document.querySelector('video');if(v&&!v.ended){v.currentTime=v.currentTime+0.5;"
-							+ "var p=v.play();if(p&&p.catch)p.catch(function(){});}}catch(e){}})()");
-				} else {
-					nudges = 0;
-					reopen(c);
-				}
-			}
-		}
-
-		private long lastOtherCheck, otherSeenAt, adAt;
-		private double prevC;
-		private String prevVid = "";
-		private int resumes;
-
-		/**
-		 * Telefondaki YouTube Müzik uygulaması da çalarsa (aynı hesap aynı anda iki yerde çalamaz,
-		 * YouTube birini durdurur) uygulamayı duraklatır. Seyir'deki şarkı bu yüzden durduysa ya da
-		 * başa sardıysa kaldığı yerden devam ettirir.
-		 */
-		private void conflict(boolean playing, double c, String vid) {
-			long now = SystemClock.uptimeMillis();
-			if (playing && (now - lastOtherCheck > 2000)) {
-				lastOtherCheck = now;
-				if (pauseOtherYtm()) otherSeenAt = now;
-			}
-			if (!vid.equals(prevVid)) {
-				prevVid = vid;
-				resumes = 0;
-			} else if (lastPlaying && !playing && !userPaused && (prevC > 3) && (dur > 0) && (prevC < dur - 3)
-					&& (resumes < 3)) {
-				// Kendiliğinden durdu: başa sardıysa (YouTube "başka cihazda çalıyor" diye durdurunca böyle oluyor)
-				// ya da az önce telefondaki uygulama da çalıyordu
-				boolean reset = c < 1;
-				if (!pauseOtherYtm() && !reset && (now - otherSeenAt > 6000)) {
-					prevC = c;
-					return;
-				}
-				resumes++;
-				final double at = reset ? prevC : c;
-				root.postDelayed(() -> js("(function(){try{var v=document.querySelector('video');if(v){if(v.currentTime<1)v.currentTime="
-						+ String.format(java.util.Locale.US, "%.1f", at) + ";var p=v.play();if(p&&p.catch)p.catch(function(){"
-						+ "var b=document.querySelector('ytmusic-player-bar #play-pause-button');if(b)b.click();});}}catch(e){}})()"), 700);
-			}
-			prevC = c;
-		}
-
-		/** Telefondaki YouTube Müzik uygulaması çalıyorsa duraklatır; true: çalıyordu. */
-		private boolean pauseOtherYtm() {
-			try {
-				Context ctx = root.getContext();
-				if (!Ext.granted(ctx)) return false;
-				var m = (android.media.session.MediaSessionManager) ctx.getSystemService(Context.MEDIA_SESSION_SERVICE);
-				if (m == null) return false;
-				boolean any = false;
-				for (var mc : m.getActiveSessions(new android.content.ComponentName(ctx,
-						me.aap.fermata.media.service.MediaSessionListener.class))) {
-					String p = mc.getPackageName();
-					if ((p == null) || p.equals(ctx.getPackageName()) || !p.contains("youtube.music")) continue;
-					if (Ext.isPlaying(mc)) {
-						mc.getTransportControls().pause();
-						any = true;
-					}
-				}
-				return any;
-			} catch (Throwable ex) {
-				return false;
+				js("(function(){try{var v=document.querySelector('video');if(v&&!v.ended){"
+						+ "var p=v.play();if(p&&p.catch)p.catch(function(){});}}catch(e){}})()");
 			}
 		}
 
