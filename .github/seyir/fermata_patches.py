@@ -716,3 +716,25 @@ patch("fermata/src/main/java/me/aap/fermata/media/service/MediaSessionListener.j
       "\t}\n\n"
       "\t@Override // seyirMsgHook\n",
       "seyirNotifConn")
+
+# Seyir Mesajlar: kendi bildirim dinleyicisi (butun turler), Fermata'ninki "hicbir tur" ile izinlendigi icin
+# Samsung'da WhatsApp bildirimlerini alamiyordu (seyirMsgListener)
+patch("fermata/src/main/AndroidManifest.xml",
+      "        <service\n            android:name=\"me.aap.fermata.media.service.MediaSessionListener\"",
+      "        <service\n"
+      "            android:name=\"me.aap.fermata.ui.fragment.HomeFragment$SeyirNotifService\"\n"
+      "            android:exported=\"true\"\n"
+      "            android:label=\"Seyir Mesajlar\"\n"
+      "            android:permission=\"android.permission.BIND_NOTIFICATION_LISTENER_SERVICE\">\n"
+      "            <intent-filter>\n"
+      "                <action android:name=\"android.service.notification.NotificationListenerService\" />\n"
+      "            </intent-filter>\n"
+      "            <!-- seyirMsgListener -->\n"
+      "        </service>\n\n"
+      "        <service\n            android:name=\"me.aap.fermata.media.service.MediaSessionListener\"",
+      "seyirMsgListener")
+patch("proguard-rules.pro",
+      "-keep class me.aap.fermata.ui.fragment.HomeFragment$VdService { *; } # seyirVdKeep\n",
+      "-keep class me.aap.fermata.ui.fragment.HomeFragment$VdService { *; } # seyirVdKeep\n"
+      "-keep class me.aap.fermata.ui.fragment.HomeFragment$SeyirNotifService { *; } # seyirMsgKeep\n",
+      "seyirMsgKeep")

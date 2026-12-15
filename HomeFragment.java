@@ -5335,10 +5335,63 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 	}
 
+	/**
+	 * Seyir'in mesajlar için kendi bildirim dinleyicisi. Fermata'nınki eskiden "hiçbir tür" ile
+	 * izinlendiği için Samsung'da WhatsApp (Konuşmalar) bildirimlerini alamıyordu ve bu ayar Samsung'da
+	 * gösterilmiyor. Yeni dinleyici bütün türlerle başlar.
+	 */
+	public static final class SeyirNotifService extends android.service.notification.NotificationListenerService {
+		@Override
+		public void onListenerConnected() {
+			super.onListenerConnected();
+			try {
+				seyirNotifConnected(this);
+			} catch (Throwable ignore) {
+			}
+		}
+
+		@Override
+		public void onNotificationPosted(android.service.notification.StatusBarNotification sbn) {
+			seyirNotif(sbn);
+		}
+	}
+
+	static android.content.ComponentName msgListener(Context ctx) {
+		return new android.content.ComponentName(ctx.getPackageName(), SeyirNotifService.class.getName());
+	}
+
+	static boolean msgListenerOn(Context ctx) {
+		try {
+			var nm = (android.app.NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+			return nm.isNotificationListenerAccessGranted(msgListener(ctx));
+		} catch (Throwable ex) {
+			return false;
+		}
+	}
+
+	/** Mesaj dinleyicisine izin: Shizuku ile sormadan. true: verildi / zaten vardı. */
+	static void msgListenerGrant(Context ctx, Runnable done) {
+		if (msgListenerOn(ctx)) {
+			if (done != null) done.run();
+			return;
+		}
+		if (!seyirShizukuReady()) return;
+		String comp = msgListener(ctx).flattenToString();
+		new Thread(() -> {
+			seyirShell("cmd notification allow_listener '" + comp + "'");
+			MAPS_H.postDelayed(() -> {
+				if (done != null) done.run();
+			}, 1200);
+		}, "SeyirMsgListener").start();
+	}
+
 	/** Bildirim dinleyicisi bağlandı (Fermata çağırır): o an bekleyen mesajları da al. */
 	static java.lang.ref.WeakReference<android.service.notification.NotificationListenerService> notifL;
 
 	public static void seyirNotifConnected(android.service.notification.NotificationListenerService l) {
+		android.service.notification.NotificationListenerService cur = (notifL == null) ? null : notifL.get();
+		// Seyir'in kendi dinleyicisi varken Fermata'nınki onun yerini almasın (o bütün türleri görüyor)
+		if ((cur instanceof SeyirNotifService) && !(l instanceof SeyirNotifService)) return;
 		notifL = (l == null) ? null : new java.lang.ref.WeakReference<>(l);
 		if (l != null) {
 			MAPS_H.postDelayed(Msgs::catchUp, 500);
@@ -11685,7 +11738,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			return l;
 		}
 
-		private static boolean observing, caught;
+		private static boolean observing, caught, grantTried;
 
 		/** WhatsApp mesajı gelmiyorsa: nedenini ve çözüm düğmelerini göster. */
 		private static void waHelp(MainActivityDelegate a, Context ctx, float d, LinearLayout lst) {
@@ -11694,13 +11747,16 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			t.setTextColor(TEXT);
 			t.setPadding(0, (int) (16 * d), 0, (int) (8 * d));
 			String st;
-			if (!Ext.granted(ctx)) st = "Seyir'in bildirim erişimi kapalı, WhatsApp mesajlarını göremiyor.";
+			if (!msgListenerOn(ctx)) st = "\"Seyir Mesajlar\" bildirim erişimi kapalı. WhatsApp mesajları için açılması gerekiyor: "
+					+ "Ayarlar > Uygulamalar > ⋮ > Özel erişim > Bildirim erişimi > Seyir Mesajlar.";
+			else if (!Ext.granted(ctx)) st = "Seyir'in bildirim erişimi kapalı, WhatsApp mesajlarını göremiyor.";
 			else if (!Msgs.listening()) st = "Bildirim erişimi açık ama Seyir şu an bildirimleri alamıyor.";
 			else st = "Seyir bildirimleri dinliyor. Yeni WhatsApp mesajları birkaç saniye içinde burada görünür.";
 			t.setText(st);
 			lst.addView(t);
 			TextView dg = new TextView(ctx);
-			dg.setText("Durum: dinleyici " + (Msgs.listening() ? "bağlı" : "bağlı değil")
+			dg.setText("Durum: Seyir Mesajlar " + (msgListenerOn(ctx) ? "açık" : "kapalı")
+					+ " · dinleyici " + (Msgs.listening() ? "bağlı" : "bağlı değil")
 					+ " · son bildirim " + (Msgs.anyAt == 0 ? "yok" : Phone.agoText(Msgs.anyAt))
 					+ " · son WhatsApp bildirimi " + (Msgs.waAt == 0 ? "yok" : Phone.agoText(Msgs.waAt))
 					+ " · bildirim çubuğundaki WhatsApp: " + (Msgs.waActive < 0 ? "?" : String.valueOf(Msgs.waActive)));
@@ -11709,26 +11765,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			dg.setPadding(0, 0, 0, (int) (8 * d));
 			lst.addView(dg);
 			TextView h = new TextView(ctx);
-			h.setText("Çözüm: Bildirim erişiminde Seyir Auto'ya dokunun, izin verilen bildirim türlerinin "
-					+ "hepsini açın (Gerçek zamanlı, Konuşmalar, Bildirimler, Sessiz). WhatsApp'ın kendi "
-					+ "ayarlarında da bildirimler açık olmalı.");
+			h.setText("WhatsApp'ın kendi ayarlarında da bildirimler açık olmalı. Mesaj okunmadan bildirim "
+					+ "olarak durursa Seyir onu alır.");
 			h.setTextSize(13);
 			h.setTextColor(TEXT_DIM);
 			lst.addView(h);
 			LinearLayout br = new LinearLayout(ctx);
 			br.setOrientation(LinearLayout.HORIZONTAL);
 			br.setPadding(0, (int) (12 * d), 0, 0);
-			br.addView(bigBtn(ctx, d, IC_SETTINGS, "Bildirim türlerini aç", true, v -> {
+			br.addView(bigBtn(ctx, d, IC_SETTINGS, "Bildirim erişimi", true, v -> {
 				try {
-					Intent i;
-					if (android.os.Build.VERSION.SDK_INT >= 30) {
-						i = new Intent("android.settings.NOTIFICATION_LISTENER_DETAIL_SETTINGS");
-						i.putExtra("android.provider.extra.NOTIFICATION_LISTENER_COMPONENT_NAME",
-								new android.content.ComponentName(ctx, me.aap.fermata.media.service.MediaSessionListener.class)
-										.flattenToString());
-					} else {
-						i = new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
-					}
+					Intent i = new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
 					i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
 					ctx.startActivity(i);
 					if (a.isCarActivity()) Toast.makeText(ctx, "Ayar telefonda açıldı", Toast.LENGTH_SHORT).show();
@@ -11741,15 +11788,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				var rl = new LinearLayout.LayoutParams(0, (int) (50 * d), 1f);
 				rl.leftMargin = (int) (8 * d);
 				br.addView(bigBtn(ctx, d, IC_REFRESH, "Erişimi yenile", false, v -> {
-					String comp = new android.content.ComponentName(ctx,
-							me.aap.fermata.media.service.MediaSessionListener.class).flattenToString();
+					String comp = msgListener(ctx).flattenToString();
 					new Thread(() -> {
-						seyirShell("cmd notification disallow_listener " + comp);
+						seyirShell("cmd notification disallow_listener '" + comp + "'");
 						try {
 							Thread.sleep(800);
 						} catch (InterruptedException ignore) {
 						}
-						seyirShell("cmd notification allow_listener " + comp);
+						seyirShell("cmd notification allow_listener '" + comp + "'");
 						MAPS_H.postDelayed(() -> {
 							Toast.makeText(ctx, "Bildirim erişimi yenilendi", Toast.LENGTH_SHORT).show();
 							build(a);
@@ -12183,6 +12229,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				Msgs.catchUp();
 			}
 			Msgs.startPoll();
+			if (!msgListenerOn(ctx) && !grantTried) {
+				grantTried = true;
+				msgListenerGrant(ctx, () -> {
+					Msgs.catchUp();
+					refresh();
+				});
+			}
 			java.util.List<Msgs.M> cv = convs(ctx);
 			if ((openKey == null) && !portrait && !cv.isEmpty()) openKey = key(cv.get(0));
 
