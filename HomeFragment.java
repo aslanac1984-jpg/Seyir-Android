@@ -79,10 +79,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 	// ---- Temalar: renkler + ana sayfa düzeni (Ana sayfayı düzenle > TEMA) ----
 	static final String[] THEME_NAMES = {"Karbon", "Neon Gece", "Kokpit", "Okyanus", "Büyük düğmeler", "Kaydırmalı",
-			"Elektrik Mavisi", "Analog Gösterge", "Spor", "Gösterge Paneli"};
+			"Elektrik Mavisi", "Analog Gösterge", "Spor", "Gösterge Paneli", "Görev çubuğu"};
 	static final String[] THEME_SUBS = {"Kartlar · altın", "Kartlar · neon", "Ortada hız göstergesi",
 			"Yan menü", "6 dev düğme", "Yana kaydırmalı kartlar", "Parçalı mavi halka", "İbreli kadran",
-			"Hız + pusula", "Hız · harita · yolculuk"};
+			"Hız + pusula", "Hız · harita · yolculuk", "Pencereler · baloncuk"};
 	// bg, kart, çerçeve, vurgu, metin, soluk metin
 	static final int[][] THEME_COLORS = {
 			{0xFF111214, 0xFF1A1B1F, 0xFF2B2C31, 0xFFE0A34A, 0xFFE6E6E8, 0xFF9A9BA1},
@@ -94,12 +94,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			{0xFF05080F, 0xFF0B1220, 0xFF1C2A44, 0xFF3B82F6, 0xFFEAF2FF, 0xFF8496B8},
 			{0xFF0E0D0B, 0xFF191714, 0xFF2E2A23, 0xFFD4A84B, 0xFFF4EBD9, 0xFFA89A80},
 			{0xFF0B0B0B, 0xFF161616, 0xFF2B2B2B, 0xFFF97316, 0xFFFAFAFA, 0xFF9CA3AF},
-			{0xFF0A0F2E, 0xFF151C4A, 0xFF2E3A7A, 0xFF8B7CF6, 0xFFF4F5FF, 0xFF9AA3D0}};
-	static final int L_CARDS = 0, L_COCKPIT = 1, L_SIDE = 2, L_BIG = 3, L_CAROUSEL = 4, L_DASH = 5;
+			{0xFF0A0F2E, 0xFF151C4A, 0xFF2E3A7A, 0xFF8B7CF6, 0xFFF4F5FF, 0xFF9AA3D0},
+			{0xFF0D0E10, 0xFF1A1B20, 0xFF2B2D33, 0xFFF2B227, 0xFFF1F1F1, 0xFF8D9097}};
+	static final int L_CARDS = 0, L_COCKPIT = 1, L_SIDE = 2, L_BIG = 3, L_CAROUSEL = 4, L_DASH = 5, L_TASK = 6;
 	static final int[] THEME_LAYOUT = {L_CARDS, L_CARDS, L_COCKPIT, L_SIDE, L_BIG, L_CAROUSEL,
-			L_COCKPIT, L_COCKPIT, L_COCKPIT, L_DASH};
+			L_COCKPIT, L_COCKPIT, L_COCKPIT, L_DASH, L_TASK};
 	/** Kokpit göstergesi: 0 düz halka, 1 parçalı halka, 2 ibreli kadran, 3 halka + pusula. */
-	static final int[] THEME_GAUGE = {0, 0, 0, 0, 0, 0, 1, 2, 3, 4};
+	static final int[] THEME_GAUGE = {0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 0};
 
 	static boolean cockpit() {
 		return THEME_LAYOUT[themeId] == L_COCKPIT;
@@ -324,6 +325,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		releaseMiniVideo(null);
 		miniVideo = null;
 		headerView = null;
+		winLayer = null;
+		taskBadge = null;
+		Phone.host = null;
+		MsgScreen.host = null;
 		releaseMap();
 		dashViews = null;
 		npBars = null;
@@ -340,6 +345,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		else if (lay == L_BIG) body = buildBig(ctx, true);
 		else if (lay == L_CAROUSEL) body = buildCarousel(ctx);
 		else if (lay == L_DASH) body = buildDash(ctx);
+		else if (lay == L_TASK) body = buildTaskbar(ctx);
 		else body = buildLandscape(ctx);
 		container.addView(body,
 				new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -935,6 +941,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	};
 
 	private void updateNowPlaying() {
+		updateTaskBadge();
 		if ((npTitle == null) || (getContext() == null)) return;
 		MainActivityDelegate a;
 		try {
@@ -2607,6 +2614,441 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		java.util.List<View> rows = new java.util.ArrayList<>();
 		for (int k = from; k < to; k++) rows.add(rowTile(ctx, items.get(k), true, 10));
 		return scrollRows(ctx, rows, 5, 8);
+	}
+
+	// =====================================================================
+	// Görev çubuğu teması: üstte hız baloncuğu · küçük ekran · kartlar; altta bilgisayardaki gibi
+	// uzun görev çubuğu (Telefon, Mesajlar, Arabam nerede, Benzinlik, Uygulamalar). Basınca pencere
+	// açılır; "Yan yana" ile ikinci pencere yanına açılır.
+	// =====================================================================
+	static final int[] TASK_ITEMS = {14, 15, 13, 12, 8};
+	private static java.lang.ref.WeakReference<HomeFragment> taskHome;
+	private FrameLayout winLayer;
+	private final java.util.List<Integer> openWins = new java.util.ArrayList<>();
+	private final java.util.Map<Integer, View> taskBtns = new java.util.HashMap<>();
+	private boolean winSplit;
+	private TextView taskBadge;
+
+	private static boolean isTaskItem(int i) {
+		for (int t : TASK_ITEMS) if (t == i) return true;
+		return false;
+	}
+
+	private View buildTaskbar(Context ctx) {
+		taskHome = new java.lang.ref.WeakReference<>(this);
+		openWins.clear();
+		taskBtns.clear();
+		winSplit = false;
+		FrameLayout frame = new FrameLayout(ctx);
+		LinearLayout root = col(ctx);
+		root.setPadding(dp(12), dp(10), dp(12), dp(10));
+
+		// ---- Üst: hız baloncuğu · küçük ekran · kartlar ----
+		LinearLayout top = row(ctx);
+		// Sol: tarih / düğmeler + hız baloncuğu
+		LinearLayout left = col(ctx);
+		left.addView(topBar(ctx));
+		LinearLayout ring = col(ctx);
+		ring.setGravity(Gravity.CENTER);
+		speed = new TextView(ctx);
+		speed.setText("0");
+		speed.setTextSize(52);
+		speed.setTypeface(Typeface.DEFAULT_BOLD);
+		speed.setTextColor(TEXT);
+		speed.setIncludeFontPadding(false);
+		speed.setGravity(Gravity.CENTER);
+		ring.addView(speed);
+		TextView unit = new TextView(ctx);
+		unit.setText("KM/S");
+		unit.setLetterSpacing(0.3f);
+		unit.setTextSize(13);
+		unit.setTextColor(AMBER);
+		unit.setGravity(Gravity.CENTER);
+		ring.addView(unit);
+		gps = new TextView(ctx);
+		gps.setTextSize(11);
+		setGps("GPS", TEXT_DIM);
+		gps.setGravity(Gravity.CENTER);
+		ring.addView(gps);
+		compass = null;
+		gauge = new GaugeView(ctx, 0, THEME_COLORS[themeId][0], AMBER, TEXT, TEXT_DIM);
+		FrameLayout dial = new FrameLayout(ctx);
+		dial.addView(gauge, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+		dial.addView(ring, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+		FrameLayout dialWrap = new FrameLayout(ctx) {
+			@Override
+			protected void onLayout(boolean ch, int l, int t, int r, int b) {
+				// Kadran her zaman kare ve ortada (alan ne olursa olsun baloncuk gibi yuvarlak)
+				int sz = Math.min(r - l, b - t);
+				int x = ((r - l) - sz) / 2, y = ((b - t) - sz) / 2;
+				dial.layout(x, y, x + sz, y + sz);
+			}
+		};
+		dialWrap.addView(dial);
+		GradientDrawable lb = new GradientDrawable();
+		lb.setCornerRadius(dp(22));
+		lb.setColor(THEME_COLORS[themeId][1]);
+		lb.setStroke(dp(1), CARD_STROKE);
+		dialWrap.setBackground(lb);
+		dialWrap.setPadding(dp(10), dp(10), dp(10), dp(10));
+		var dwl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+		dwl.topMargin = dp(10);
+		left.addView(dialWrap, dwl);
+		top.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.3f));
+
+		// Orta: küçük ekran (çalan TV / radyo / YT Müzik) + altında oynatıcı
+		LinearLayout mid = col(ctx);
+		mid.setPadding(dp(12), 0, dp(12), 0);
+		FrameLayout stage = new FrameLayout(ctx);
+		GradientDrawable sb = new GradientDrawable();
+		sb.setCornerRadius(dp(22));
+		sb.setColor(THEME_COLORS[themeId][1]);
+		sb.setStroke(dp(1), CARD_STROKE);
+		stage.setBackground(sb);
+		LinearLayout idle = col(ctx);
+		idle.setGravity(Gravity.CENTER);
+		ImageView ii = new ImageView(ctx);
+		ii.setImageDrawable(new LineIcon(IC_TV, TEXT_DIM, dp(2)));
+		idle.addView(ii, new LinearLayout.LayoutParams(dp(40), dp(40)));
+		TextView it = new TextView(ctx);
+		it.setText("Küçük ekran");
+		it.setTextSize(15);
+		it.setTypeface(Typeface.DEFAULT_BOLD);
+		it.setTextColor(TEXT);
+		it.setPadding(0, dp(8), 0, 0);
+		idle.addView(it);
+		TextView is = new TextView(ctx);
+		is.setText("Kanal, radyo ya da YouTube Müzik seçin");
+		is.setTextSize(12);
+		is.setTextColor(TEXT_DIM);
+		idle.addView(is);
+		stage.addView(idle, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+		headerView = idle;
+		videoSlot = new FrameLayout(ctx);
+		slotKeepsSpace = true;
+		videoSlot.setVisibility(View.INVISIBLE);
+		videoSlot.setClipToOutline(true);
+		videoSlot.setOutlineProvider(new android.view.ViewOutlineProvider() {
+			@Override
+			public void getOutline(View v, android.graphics.Outline o) {
+				o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(22));
+			}
+		});
+		stage.addView(videoSlot, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+		mid.addView(stage, h(1));
+		if (prefNowPlaying(ctx)) {
+			var nl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+			nl.topMargin = dp(10);
+			mid.addView(nowPlayingCard(ctx, true, true), nl);
+		}
+		top.addView(mid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.42f));
+
+		// Sağ: kartlar (görev çubuğundakiler hariç), iki sütun
+		java.util.List<Integer> items = new java.util.ArrayList<>();
+		for (int i : visibleItems(ctx)) if (!isTaskItem(i)) items.add(i);
+		int half = (items.size() + 1) / 2;
+		LinearLayout cards = row(ctx);
+		cards.addView(tileColumn(ctx, items, 0, half), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+		var c2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+		c2.leftMargin = dp(8);
+		cards.addView(tileColumn(ctx, items, half, items.size()), c2);
+		top.addView(cards, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.28f));
+		root.addView(top, h(1));
+
+		// ---- Alt: görev çubuğu ----
+		LinearLayout bar = row(ctx);
+		bar.setGravity(Gravity.CENTER_VERTICAL);
+		bar.setPadding(dp(12), 0, dp(12), 0);
+		GradientDrawable bb = new GradientDrawable();
+		bb.setCornerRadius(dp(30));
+		bb.setColor(THEME_COLORS[themeId][1]);
+		bb.setStroke(dp(1), CARD_STROKE);
+		bar.setBackground(bb);
+		View home = taskBubble(ctx, IC_HOME, (AMBER & 0x00FFFFFF) | 0x33000000, AMBER, v -> closeAllWins());
+		home.setContentDescription("Ana ekran: pencereleri kapat");
+		bar.addView(home, taskLp(0));
+		View sep = new View(ctx);
+		sep.setBackgroundColor(CARD_STROKE);
+		var sl = new LinearLayout.LayoutParams(dp(1), dp(30));
+		sl.setMargins(dp(12), 0, dp(4), 0);
+		bar.addView(sep, sl);
+		for (int i : TASK_ITEMS) {
+			FrameLayout holder = new FrameLayout(ctx);
+			View b = taskBubble(ctx, CARD_ICONS[i], 0, 0xFFFFFFFF, v -> toggleWin(i));
+			b.setBackground(bubble(COLORS[i][0], COLORS[i][1]));
+			b.setContentDescription(cardName(i));
+			holder.addView(b, new FrameLayout.LayoutParams(dp(46), dp(46), Gravity.CENTER));
+			if (i == 15) {
+				taskBadge = new TextView(ctx);
+				taskBadge.setTextSize(11);
+				taskBadge.setTypeface(Typeface.DEFAULT_BOLD);
+				taskBadge.setTextColor(0xFFFFFFFF);
+				taskBadge.setGravity(Gravity.CENTER);
+				taskBadge.setPadding(dp(5), 0, dp(5), 0);
+				GradientDrawable bg = new GradientDrawable();
+				bg.setCornerRadius(dp(9));
+				bg.setColor(0xFFE24B4A);
+				taskBadge.setBackground(bg);
+				taskBadge.setVisibility(View.GONE);
+				holder.addView(taskBadge, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(18),
+						Gravity.TOP | Gravity.END));
+			}
+			taskBtns.put(i, b);
+			var hl = new LinearLayout.LayoutParams(dp(54), dp(54));
+			hl.leftMargin = dp(8);
+			bar.addView(holder, hl);
+		}
+		bar.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
+		TextClock clk = new TextClock(ctx);
+		clk.setFormat24Hour("HH:mm");
+		clk.setFormat12Hour("HH:mm");
+		clk.setTextSize(20);
+		clk.setTypeface(Typeface.DEFAULT_BOLD);
+		clk.setTextColor(TEXT);
+		clk.setPadding(0, 0, dp(14), 0);
+		bar.addView(clk);
+		View mic = taskBubble(ctx, IC_MIC, AMBER, 0xFF111214,
+				v -> openAssistant(MainActivityDelegate.get(v.getContext())));
+		mic.setContentDescription("Sesli asistan");
+		bar.addView(mic, taskLp(0));
+		var bl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(66));
+		bl.topMargin = dp(10);
+		root.addView(bar, bl);
+		frame.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+		// Pencere katmanı: görev çubuğunun üstünde
+		winLayer = new FrameLayout(ctx);
+		var wl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+		wl.setMargins(dp(12), dp(10), dp(12), dp(10 + 66 + 10));
+		frame.addView(winLayer, wl);
+		updateTaskBadge();
+		return frame;
+	}
+
+	private LinearLayout.LayoutParams taskLp(int left) {
+		var l = new LinearLayout.LayoutParams(dp(46), dp(46));
+		l.leftMargin = left;
+		return l;
+	}
+
+	private View taskBubble(Context ctx, int icon, int bg, int fg, View.OnClickListener cl) {
+		ImageView b = new ImageView(ctx);
+		b.setImageDrawable(new LineIcon(icon, fg, dp(2)));
+		int p = dp(11);
+		b.setPadding(p, p, p, p);
+		if (bg != 0) {
+			GradientDrawable g = new GradientDrawable();
+			g.setShape(GradientDrawable.OVAL);
+			g.setColor(bg);
+			b.setBackground(g);
+		}
+		b.setClickable(true);
+		b.setOnClickListener(cl);
+		b.setOnTouchListener((v, e) -> {
+			int act = e.getActionMasked();
+			if (act == MotionEvent.ACTION_DOWN) v.animate().scaleX(0.88f).scaleY(0.88f).setDuration(70).start();
+			else if ((act == MotionEvent.ACTION_UP) || (act == MotionEvent.ACTION_CANCEL))
+				v.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
+			return false;
+		});
+		return b;
+	}
+
+	/** Mesajlar baloncuğundaki okunmamış sayısı (şimdi çalıyor ile her saniye). */
+	private void updateTaskBadge() {
+		if (taskBadge == null) return;
+		int n = 0;
+		java.util.Set<String> seen = new java.util.HashSet<>();
+		synchronized (Msgs.list) {
+			for (Msgs.M x : Msgs.list)
+				if (!x.mine && !x.seen && seen.add(MsgScreen.key(x))) n++;
+		}
+		taskBadge.setText(String.valueOf(n));
+		taskBadge.setVisibility((n > 0) ? View.VISIBLE : View.GONE);
+	}
+
+	/** Görev çubuğu açıkken Mesajlar / Telefon pencere olarak açılsın (sesli komut, kart). */
+	static boolean taskWinOpen(MainActivityDelegate a, int idx) {
+		HomeFragment h = (taskHome == null) ? null : taskHome.get();
+		if ((h == null) || (h.winLayer == null) || !h.winLayer.isAttachedToWindow()) return false;
+		if (!(a.getActiveFragment() instanceof HomeFragment)) return false;
+		if (!h.openWins.contains(idx)) h.openWin(idx);
+		return true;
+	}
+
+	static void taskWinClose(int idx) {
+		HomeFragment h = (taskHome == null) ? null : taskHome.get();
+		if (h != null) h.closeWin(idx);
+	}
+
+	private void toggleWin(int idx) {
+		MainActivityDelegate a = MainActivityDelegate.get(requireContext());
+		if ((idx != 14) && (idx != 15)) {
+			// Arabam nerede, Benzinlik, Uygulamalar: kendi ekranlarında
+			open(idx, a);
+			return;
+		}
+		if (openWins.contains(idx)) closeWin(idx);
+		else openWin(idx);
+	}
+
+	private void openWin(int idx) {
+		if (winLayer == null) return;
+		// Yan yana kapalıyken tek pencere: yenisi eskisinin yerine açılır
+		if (!winSplit) for (Integer o : new java.util.ArrayList<>(openWins)) closeWin(o);
+		else if (openWins.size() >= 2) closeWin(openWins.get(0));
+		Context ctx = winLayer.getContext();
+		MainActivityDelegate a = MainActivityDelegate.get(ctx);
+		FrameLayout win = new FrameLayout(ctx);
+		win.setTag("seyir_win_" + idx);
+		GradientDrawable wg = new GradientDrawable();
+		wg.setCornerRadius(dp(22));
+		wg.setColor(THEME_COLORS[themeId][0] | 0xFF000000);
+		wg.setStroke(dp(2), (idx == 14) ? 0xFF5DCAA5 : AMBER);
+		win.setBackground(wg);
+		win.setElevation(dp(14));
+		win.setClickable(true);
+		LinearLayout wc = col(ctx);
+		wc.setPadding(dp(12), dp(8), dp(12), dp(10));
+		// Başlık: simge · ad · yan yana · kapat
+		LinearLayout head = row(ctx);
+		head.setGravity(Gravity.CENTER_VERTICAL);
+		ImageView hi = new ImageView(ctx);
+		hi.setImageDrawable(new LineIcon(CARD_ICONS[idx], 0xFFFFFFFF, dp(2)));
+		int hp = dp(7);
+		hi.setPadding(hp, hp, hp, hp);
+		hi.setBackground(bubble(COLORS[idx][0], COLORS[idx][1]));
+		head.addView(hi, new LinearLayout.LayoutParams(dp(32), dp(32)));
+		TextView ht = new TextView(ctx);
+		ht.setText(cardName(idx));
+		ht.setTextSize(16);
+		ht.setTypeface(Typeface.DEFAULT_BOLD);
+		ht.setTextColor(TEXT);
+		ht.setPadding(dp(10), 0, 0, 0);
+		head.addView(ht, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		TextView split = new TextView(ctx);
+		split.setText(winSplit ? "Tek pencere" : "Yan yana");
+		split.setTextSize(13);
+		split.setTypeface(Typeface.DEFAULT_BOLD);
+		split.setTextColor(TEXT);
+		split.setGravity(Gravity.CENTER);
+		split.setPadding(dp(12), 0, dp(12), 0);
+		GradientDrawable spg = new GradientDrawable();
+		spg.setCornerRadius(dp(18));
+		spg.setColor(THEME_COLORS[themeId][1]);
+		spg.setStroke(dp(1), CARD_STROKE);
+		split.setBackground(spg);
+		split.setContentDescription("Yan yana pencere: ikinci pencereyi görev çubuğundan açın");
+		split.setOnClickListener(v -> {
+			winSplit = !winSplit;
+			if (!winSplit) while (openWins.size() > 1) closeWin(openWins.get(0));
+			else Toast.makeText(v.getContext(), "Görev çubuğundan ikinci pencereyi açın", Toast.LENGTH_SHORT).show();
+			refreshWinHeads();
+			layoutWins();
+		});
+		split.setTag("split");
+		head.addView(split, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
+		ImageView x = new ImageView(ctx);
+		x.setImageDrawable(new LineIcon(IC_CLOSE, 0xFFFF6B6B, dp(2)));
+		int xp = dp(9);
+		x.setPadding(xp, xp, xp, xp);
+		GradientDrawable xg = new GradientDrawable();
+		xg.setShape(GradientDrawable.OVAL);
+		xg.setColor(THEME_COLORS[themeId][1]);
+		xg.setStroke(dp(1), 0xFFE24B4A);
+		x.setBackground(xg);
+		x.setContentDescription("Pencereyi kapat");
+		x.setOnClickListener(v -> closeWin(idx));
+		var xl = new LinearLayout.LayoutParams(dp(36), dp(36));
+		xl.leftMargin = dp(8);
+		head.addView(x, xl);
+		wc.addView(head);
+		FrameLayout body = new FrameLayout(ctx);
+		var bl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+		bl.topMargin = dp(6);
+		wc.addView(body, bl);
+		win.addView(wc, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+		winLayer.addView(win);
+		openWins.add(idx);
+		layoutWins();
+		markTask();
+		win.setAlpha(0f);
+		win.setScaleX(0.96f);
+		win.setScaleY(0.96f);
+		win.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(160).start();
+		// İçerik pencere yerleşince (genişliğine göre düzen seçilir)
+		body.post(() -> {
+			if (idx == 14) Phone.showIn(a, body);
+			else MsgScreen.showIn(a, body);
+		});
+	}
+
+	private void refreshWinHeads() {
+		if (winLayer == null) return;
+		for (int i = 0; i < winLayer.getChildCount(); i++) {
+			View s = winLayer.getChildAt(i).findViewWithTag("split");
+			if (s instanceof TextView t) t.setText(winSplit ? "Tek pencere" : "Yan yana");
+		}
+	}
+
+	/** Tek pencere: ortada geniş; iki pencere: yan yana, ekranı ikiye böler. */
+	private void layoutWins() {
+		if (winLayer == null) return;
+		int n = openWins.size();
+		for (int k = 0; k < n; k++) {
+			View w = winLayer.findViewWithTag("seyir_win_" + openWins.get(k));
+			if (w == null) continue;
+			FrameLayout.LayoutParams lp;
+			if (n == 1) {
+				lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+				int side = (int) (winLayer.getWidth() * 0.16f);
+				lp.setMargins(side, 0, side, 0);
+			} else {
+				int half = (winLayer.getWidth() - dp(10)) / 2;
+				lp = new FrameLayout.LayoutParams(half, ViewGroup.LayoutParams.MATCH_PARENT,
+						(k == 0) ? Gravity.START : Gravity.END);
+			}
+			w.setLayoutParams(lp);
+		}
+		// Pencere boyu değişince içerik yeniden düzenlensin
+		winLayer.postDelayed(() -> {
+			if (openWins.contains(14)) Phone.rebuildIn();
+			if (openWins.contains(15)) MsgScreen.refresh();
+		}, 120);
+	}
+
+	private void closeWin(int idx) {
+		if (winLayer == null) return;
+		View w = winLayer.findViewWithTag("seyir_win_" + idx);
+		if (w != null) winLayer.removeView(w);
+		openWins.remove(Integer.valueOf(idx));
+		if (idx == 14) Phone.host = null;
+		if (idx == 15) MsgScreen.host = null;
+		if (openWins.isEmpty()) winSplit = false;
+		layoutWins();
+		markTask();
+	}
+
+	private void closeAllWins() {
+		for (Integer o : new java.util.ArrayList<>(openWins)) closeWin(o);
+	}
+
+	/** Açık pencerelerin baloncuğu altın halkalı. */
+	private void markTask() {
+		for (var e : taskBtns.entrySet()) {
+			View b = e.getValue();
+			int i = e.getKey();
+			Drawable base = bubble(COLORS[i][0], COLORS[i][1]);
+			if (openWins.contains(i)) {
+				GradientDrawable ring = new GradientDrawable();
+				ring.setShape(GradientDrawable.OVAL);
+				ring.setColor(0);
+				ring.setStroke(dp(3), AMBER);
+				b.setBackground(new android.graphics.drawable.LayerDrawable(new Drawable[]{base, ring}));
+			} else {
+				b.setBackground(base);
+			}
+		}
 	}
 
 	// =====================================================================
@@ -11645,6 +12087,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				"Tamam", "10 dakikaya oradayım"};
 		private static String openKey;
 		private static java.lang.ref.WeakReference<MainActivityDelegate> actRef;
+		static FrameLayout host; // Görev çubuğu penceresi (null: tam ekran)
+
+		static void showIn(MainActivityDelegate a, FrameLayout h) {
+			host = h;
+			openKey = null;
+			newMode = false;
+			build(a);
+		}
 		// Gruplar: 0 tümü, 1 WhatsApp, 2 Mesajlar (SMS), 3 diğer uygulamalar
 		private static int filter;
 		private static final String[] GROUPS = {"Tümü", "WhatsApp", "Mesajlar", "Diğer"};
@@ -11919,6 +12369,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		static void show(MainActivityDelegate a) {
+			if (taskWinOpen(a, 15)) return;
 			openKey = null;
 			newMode = false;
 			build(a);
@@ -12124,6 +12575,18 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				build(a);
 				return true;
 			}
+			if ((host != null) && (v.getParent() == host)) {
+				// Pencerede: dar pencerede sohbetten listeye, sonra pencereyi kapat
+				float dd = host.getResources().getDisplayMetrics().density;
+				if ((openKey != null) && (host.getWidth() < 560 * dd)) {
+					openKey = null;
+					build(a);
+				} else {
+					openKey = null;
+					taskWinClose(15);
+				}
+				return true;
+			}
 			// Telefonda sohbet açıksa önce listeye
 			if ((openKey != null) && (fl.getHeight() > fl.getWidth())) {
 				openKey = null;
@@ -12238,14 +12701,16 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		private static void build(MainActivityDelegate a) {
-			FrameLayout fl = content(a);
+			if ((host != null) && !host.isAttachedToWindow()) host = null;
+			FrameLayout fl = (host != null) ? host : content(a);
 			if (fl == null) return;
 			actRef = new java.lang.ref.WeakReference<>(a);
 			View old = fl.findViewWithTag(TAG);
-			if (old != null) fl.removeView(old);
+			if ((old != null) && (old.getParent() instanceof ViewGroup og)) og.removeView(old);
 			Context ctx = fl.getContext();
 			float d = ctx.getResources().getDisplayMetrics().density;
-			boolean portrait = fl.getHeight() > fl.getWidth();
+			boolean win = (fl == host);
+			boolean portrait = win ? (fl.getWidth() < 560 * d) : (fl.getHeight() > fl.getWidth());
 			int[] tc = THEME_COLORS[themeId];
 			Msgs.ensureLoaded(ctx);
 			observe(ctx);
@@ -12330,6 +12795,16 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 			fl.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 					ViewGroup.LayoutParams.MATCH_PARENT));
+			if (win) {
+				// Pencerede: şerit yok (görev çubuğu var), zemin pencerenin kendisi
+				rail.setVisibility(View.GONE);
+				root.setBackgroundColor(0);
+				root.setElevation(0);
+				if (root.getChildCount() > 0) for (int ci = 0; ci < root.getChildCount(); ci++) {
+					View ch = root.getChildAt(ci);
+					if (ch != rail) ch.setPadding(0, 0, 0, 0);
+				}
+			}
 			MsgScreen.imeAware(root, rail);
 		}
 
@@ -12870,8 +13345,23 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		private static java.util.List<C> contacts;
 		private static long contactsAt;
+		static FrameLayout host; // Görev çubuğu penceresi (null: tam ekran)
+		private static int hostMode;
+		private static java.lang.ref.WeakReference<MainActivityDelegate> hostAct;
+
+		static void showIn(MainActivityDelegate a, FrameLayout h) {
+			host = h;
+			hostAct = new java.lang.ref.WeakReference<>(a);
+			ensurePerms(a, () -> build(a, M_HOME));
+		}
+
+		static void rebuildIn() {
+			MainActivityDelegate a = (hostAct == null) ? null : hostAct.get();
+			if ((a != null) && (host != null) && host.isAttachedToWindow()) build(a, hostMode);
+		}
 
 		static void show(MainActivityDelegate a) {
+			if (taskWinOpen(a, 14)) return;
 			ensurePerms(a, () -> build(a, M_HOME));
 		}
 
@@ -12879,9 +13369,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			FrameLayout fl = content(a);
 			View v = (fl == null) ? null : fl.findViewWithTag(TAG);
 			if (v == null) return false;
+			boolean win = (host != null) && (v.getParent() == host);
 			// Kişiler / tuş takımından önce ana telefon ekranına
-			if (Integer.valueOf(M_HOME).equals(v.getTag(R.id.home_fragment))) fl.removeView(v);
-			else build(a, M_HOME);
+			if (!Integer.valueOf(M_HOME).equals(v.getTag(R.id.home_fragment))) build(a, M_HOME);
+			else if (win) taskWinClose(14);
+			else fl.removeView(v);
 			return true;
 		}
 
@@ -13075,13 +13567,16 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		// ---------------- Ekran ----------------
 
 		private static void build(MainActivityDelegate a, int mode) {
-			FrameLayout fl = content(a);
+			if ((host != null) && !host.isAttachedToWindow()) host = null;
+			FrameLayout fl = (host != null) ? host : content(a);
 			if (fl == null) return;
+			hostMode = mode;
 			View old = fl.findViewWithTag(TAG);
-			if (old != null) fl.removeView(old);
+			if ((old != null) && (old.getParent() instanceof ViewGroup og)) og.removeView(old);
 			Context ctx = fl.getContext();
 			float d = ctx.getResources().getDisplayMetrics().density;
-			boolean portrait = fl.getHeight() > fl.getWidth();
+			boolean win = (fl == host);
+			boolean portrait = win ? (fl.getWidth() < 560 * d) : (fl.getHeight() > fl.getWidth());
 			int[] tc = THEME_COLORS[themeId];
 
 			LinearLayout root = new LinearLayout(ctx);
@@ -13157,6 +13652,16 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 			fl.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 					ViewGroup.LayoutParams.MATCH_PARENT));
+			if (win) {
+				// Pencerede: şerit yok (görev çubuğu var), zemin pencerenin kendisi
+				rail.setVisibility(View.GONE);
+				root.setBackgroundColor(0);
+				root.setElevation(0);
+				if (root.getChildCount() > 0) for (int ci = 0; ci < root.getChildCount(); ci++) {
+					View ch = root.getChildAt(ci);
+					if (ch != rail) ch.setPadding(0, 0, 0, 0);
+				}
+			}
 			MsgScreen.imeAware(root, rail);
 
 			switch (mode) {
@@ -14701,23 +15206,38 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			return g;
 		}
 
+		/** Seçilebilen temalar: kullanıcının kullandığı tema (ilk görüldüğünde saklanır) + Görev çubuğu. */
+		static int[] shownThemes(Context ctx) {
+			SharedPreferences p = homePrefs(ctx);
+			int cur = prefTheme(ctx);
+			int kept = p.getInt("kept_theme", -1);
+			if (kept < 0) {
+				kept = (cur == 10) ? 2 : cur;
+				p.edit().putInt("kept_theme", kept).apply();
+			}
+			return new int[]{kept, 10};
+		}
+
 		private static void fillBody(Context ctx, float d, LinearLayout body) {
 			body.removeAllViews();
 
 			// Tema seçimi (renkler + ana sayfa düzeni)
 			body.addView(section(ctx, d, "TEMA"));
 			int th = prefTheme(ctx);
-			for (int r0 = 0; r0 < THEME_NAMES.length; r0 += 3) {
+			// İstek üzerine yalnız iki tema: şu an kullanılan + Görev çubuğu (diğerleri kaldırıldı)
+			int[] shownT = shownThemes(ctx);
+			for (int r0 = 0; r0 < shownT.length; r0 += 3) {
 				LinearLayout trow = new LinearLayout(ctx);
 				trow.setOrientation(LinearLayout.HORIZONTAL);
-				for (int t0 = r0; t0 < r0 + 3; t0++) {
-					if (t0 >= THEME_NAMES.length) {
+				for (int k0 = r0; k0 < r0 + 3; k0++) {
+					if (k0 >= shownT.length) {
 						// Son sırada boşluk: kutular aynı genişlikte kalsın
 						var fl0 = new LinearLayout.LayoutParams(0, 1, 1f);
 						fl0.setMargins((int) (6 * d), 0, 0, 0);
 						trow.addView(new View(ctx), fl0);
 						continue;
 					}
+					int t0 = shownT[k0];
 					final int ti = t0;
 					int[] tc = THEME_COLORS[t0];
 					LinearLayout sw = new LinearLayout(ctx);
@@ -14765,7 +15285,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						fillBody(ctx, d, body);
 					});
 					var lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-					lp.setMargins(t0 % 3 == 0 ? 0 : (int) (6 * d), (int) (6 * d), 0, 0);
+					lp.setMargins(k0 % 3 == 0 ? 0 : (int) (6 * d), (int) (6 * d), 0, 0);
 					trow.addView(sw, lp);
 				}
 				body.addView(trow);
