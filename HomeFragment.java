@@ -5327,10 +5327,20 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	/** Fermata'nın bildirim dinleyicisinden (MediaSessionListener) gelen her bildirim. */
 	public static void seyirNotif(android.service.notification.StatusBarNotification sbn) {
 		try {
-			Msgs.onPosted(sbn);
+			Msgs.anyAt = System.currentTimeMillis();
+			if (sbn.getPackageName().startsWith("com.whatsapp")) Msgs.waAt = Msgs.anyAt;
+			Msgs.onPosted(sbn, false);
 		} catch (Throwable ex) {
 			Guard.log("mesaj", ex);
 		}
+	}
+
+	/** Bildirim dinleyicisi bağlandı (Fermata çağırır): o an bekleyen mesajları da al. */
+	static java.lang.ref.WeakReference<android.service.notification.NotificationListenerService> notifL;
+
+	public static void seyirNotifConnected(android.service.notification.NotificationListenerService l) {
+		notifL = (l == null) ? null : new java.lang.ref.WeakReference<>(l);
+		if (l != null) MAPS_H.postDelayed(Msgs::catchUp, 500);
 	}
 
 	// =====================================================================================
@@ -5490,7 +5500,32 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			return (c == null) ? "" : c.toString().trim();
 		}
 
-		static void onPosted(android.service.notification.StatusBarNotification sbn) {
+		static volatile long anyAt, waAt;
+
+		/** Bildirim çubuğunda bekleyen mesajları (Seyir kapalıyken gelenler dahil) sessizce ekle. */
+		static void catchUp() {
+			android.service.notification.NotificationListenerService l = (notifL == null) ? null : notifL.get();
+			if (l == null) return;
+			try {
+				android.service.notification.StatusBarNotification[] a = l.getActiveNotifications();
+				if (a == null) return;
+				for (var sbn : a) {
+					try {
+						onPosted(sbn, true);
+					} catch (Throwable ignore) {
+					}
+				}
+				MsgScreen.refresh();
+			} catch (Throwable ex) {
+				Guard.log("mesaj-bekleyen", ex);
+			}
+		}
+
+		static boolean listening() {
+			return (notifL != null) && (notifL.get() != null);
+		}
+
+		static void onPosted(android.service.notification.StatusBarNotification sbn, boolean silent) {
 			android.app.Notification n = sbn.getNotification();
 			if (n == null) return;
 			if ((n.flags & (android.app.Notification.FLAG_GROUP_SUMMARY | android.app.Notification.FLAG_ONGOING_EVENT)) != 0) return;
@@ -5520,7 +5555,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			long now = System.currentTimeMillis();
 			synchronized (list) {
 				for (M o : list) {
-					if (o.pkg.equals(pkg) && o.who.equals(who) && o.text.equals(text) && (now - o.at < 10 * 60000)) return;
+					if (o.pkg.equals(pkg) && o.who.equals(who) && o.text.equals(text)
+							&& (silent || (now - o.at < 10 * 60000))) return;
 				}
 			}
 			M m = new M();
@@ -5538,6 +5574,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			synchronized (list) {
 				list.add(0, m);
 				while (list.size() > 800) list.remove(list.size() - 1);
+			}
+			if (silent) {
+				m.at = Math.min(now, sbn.getPostTime() > 0 ? sbn.getPostTime() : now);
+				persist();
+				return;
 			}
 			persist();
 			MAPS_H.post(() -> arrived(m));
@@ -11556,7 +11597,73 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			return l;
 		}
 
-		private static boolean observing;
+		private static boolean observing, caught;
+
+		/** WhatsApp mesajı gelmiyorsa: nedenini ve çözüm düğmelerini göster. */
+		private static void waHelp(MainActivityDelegate a, Context ctx, float d, LinearLayout lst) {
+			TextView t = new TextView(ctx);
+			t.setTextSize(14);
+			t.setTextColor(TEXT);
+			t.setPadding(0, (int) (16 * d), 0, (int) (8 * d));
+			String st;
+			if (!Ext.granted(ctx)) st = "Seyir'in bildirim erişimi kapalı, WhatsApp mesajlarını göremiyor.";
+			else if (!Msgs.listening()) st = "Bildirim erişimi açık ama Seyir şu an bildirimleri alamıyor.";
+			else if (Msgs.waAt == 0) st = "Seyir bildirimleri alıyor ama henüz WhatsApp bildirimi gelmedi. "
+					+ "Bildirim erişiminde \"Konuşmalar\" türü kapalı olabilir.";
+			else st = "WhatsApp bildirimleri geliyor. Yeni WhatsApp mesajları burada görünecek.";
+			t.setText(st);
+			lst.addView(t);
+			TextView h = new TextView(ctx);
+			h.setText("Çözüm: Bildirim erişiminde Seyir Auto'ya dokunun, izin verilen bildirim türlerinin "
+					+ "hepsini açın (Gerçek zamanlı, Konuşmalar, Bildirimler, Sessiz). WhatsApp'ın kendi "
+					+ "ayarlarında da bildirimler açık olmalı.");
+			h.setTextSize(13);
+			h.setTextColor(TEXT_DIM);
+			lst.addView(h);
+			LinearLayout br = new LinearLayout(ctx);
+			br.setOrientation(LinearLayout.HORIZONTAL);
+			br.setPadding(0, (int) (12 * d), 0, 0);
+			br.addView(bigBtn(ctx, d, IC_SETTINGS, "Bildirim türlerini aç", true, v -> {
+				try {
+					Intent i;
+					if (android.os.Build.VERSION.SDK_INT >= 30) {
+						i = new Intent("android.settings.NOTIFICATION_LISTENER_DETAIL_SETTINGS");
+						i.putExtra("android.provider.extra.NOTIFICATION_LISTENER_COMPONENT_NAME",
+								new android.content.ComponentName(ctx, me.aap.fermata.media.service.MediaSessionListener.class)
+										.flattenToString());
+					} else {
+						i = new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
+					}
+					i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+					ctx.startActivity(i);
+					if (a.isCarActivity()) Toast.makeText(ctx, "Ayar telefonda açıldı", Toast.LENGTH_SHORT).show();
+				} catch (Throwable ex) {
+					ctx.startActivity(new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+							.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+				}
+			}), new LinearLayout.LayoutParams(0, (int) (50 * d), 1f));
+			if (seyirShizukuReady()) {
+				var rl = new LinearLayout.LayoutParams(0, (int) (50 * d), 1f);
+				rl.leftMargin = (int) (8 * d);
+				br.addView(bigBtn(ctx, d, IC_REFRESH, "Erişimi yenile", false, v -> {
+					String comp = new android.content.ComponentName(ctx,
+							me.aap.fermata.media.service.MediaSessionListener.class).flattenToString();
+					new Thread(() -> {
+						seyirShell("cmd notification disallow_listener " + comp);
+						try {
+							Thread.sleep(800);
+						} catch (InterruptedException ignore) {
+						}
+						seyirShell("cmd notification allow_listener " + comp);
+						MAPS_H.postDelayed(() -> {
+							Toast.makeText(ctx, "Bildirim erişimi yenilendi", Toast.LENGTH_SHORT).show();
+							build(a);
+						}, 1500);
+					}, "SeyirNotifReset").start();
+				}), rl);
+			}
+			lst.addView(br);
+		}
 		private static final Runnable REFRESH = MsgScreen::refresh;
 
 		/** SMS gelince / gidince açık ekran yenilensin. */
@@ -11976,6 +12083,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			int[] tc = THEME_COLORS[themeId];
 			Msgs.ensureLoaded(ctx);
 			observe(ctx);
+			if (!caught) {
+				caught = true;
+				Msgs.catchUp();
+			}
 			java.util.List<Msgs.M> cv = convs(ctx);
 			if ((openKey == null) && !portrait && !cv.isEmpty()) openKey = key(cv.get(0));
 
@@ -12147,7 +12258,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			var slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
 			slp.topMargin = (int) (8 * d);
 			col.addView(sv, slp);
-			if (cv.isEmpty()) {
+			if ((filter == 1) && (cv.isEmpty() || (Msgs.waAt == 0))) waHelp(a, ctx, d, lst);
+			if (cv.isEmpty() && (filter != 1)) {
 				TextView e = new TextView(ctx);
 				e.setText("Henüz mesaj yok. Seyir açıkken WhatsApp, SMS, Telegram gibi uygulamalardan gelen mesajlar burada toplanır.");
 				e.setTextColor(TEXT_DIM);

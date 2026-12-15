@@ -694,3 +694,25 @@ patch("fermata/src/auto/java/me/aap/fermata/auto/AccessibilityEventDispatcherSer
       "\t\tvar type = event.getEventType();\n"
       "\t\tme.aap.fermata.ui.fragment.HomeFragment.seyirA11y(this, event); // seyirA11yHook\n",
       "seyirA11yHook")
+
+# Seyir Mesajlar: bildirim dinleyicisi baglaninca bekleyen mesajlar da alinsin (seyirNotifConn)
+patch("fermata/src/main/java/me/aap/fermata/media/service/MediaSessionListener.java",
+      "\t@Override // seyirMsgHook\n",
+      "\t@Override // seyirNotifConn\n"
+      "\tpublic void onListenerConnected() {\n"
+      "\t\tsuper.onListenerConnected();\n"
+      "\t\ttry {\n"
+      "\t\t\tme.aap.fermata.ui.fragment.HomeFragment.seyirNotifConnected(this);\n"
+      "\t\t} catch (Throwable ignore) {\n"
+      "\t\t}\n"
+      "\t}\n\n"
+      "\t@Override\n"
+      "\tpublic void onListenerDisconnected() {\n"
+      "\t\ttry {\n"
+      "\t\t\tme.aap.fermata.ui.fragment.HomeFragment.seyirNotifConnected(null);\n"
+      "\t\t} catch (Throwable ignore) {\n"
+      "\t\t}\n"
+      "\t\tsuper.onListenerDisconnected();\n"
+      "\t}\n\n"
+      "\t@Override // seyirMsgHook\n",
+      "seyirNotifConn")
