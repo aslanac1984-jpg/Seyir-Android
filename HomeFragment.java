@@ -5202,12 +5202,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			bar.addView(holder, hl);
 		}
 		{
-			View sb = taskBubble(ctx, IC_SPLIT, 0, 0xFFFFFFFF, v -> SidePanel.toggle(MainActivityDelegate.get(v.getContext())));
-			sb.setBackground(bubble(0xFF9575CD, 0xFF5E35B1));
-			sb.setContentDescription("Yan panel");
+			View spb = taskBubble(ctx, IC_SPLIT, 0, 0xFFFFFFFF, v -> SidePanel.toggle(MainActivityDelegate.get(v.getContext())));
+			spb.setBackground(bubble(0xFF9575CD, 0xFF5E35B1));
+			spb.setContentDescription("Yan panel");
 			var sbl = new LinearLayout.LayoutParams(dp(46), dp(46));
 			sbl.leftMargin = dp(16);
-			bar.addView(sb, sbl);
+			bar.addView(spb, sbl);
 		}
 		bar.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
 		taskMini = Mini.make(MainActivityDelegate.get(ctx), ctx, getResources().getDisplayMetrics().density);
