@@ -1059,9 +1059,45 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		static boolean on;
 		static final String TAG = "seyir_side";
 
+		private static SharedPreferences prefs(Context c) {
+			return c.getSharedPreferences("seyir_extra", Context.MODE_PRIVATE);
+		}
+
+		/** Panel solda mı (sürücü tarafı tercihi). */
+		static boolean left(Context c) {
+			return prefs(c).getBoolean("side_left", false);
+		}
+
 		static int width(FrameLayout fl) {
 			float d = fl.getResources().getDisplayMetrics().density;
-			return (int) Math.max(300 * d, fl.getWidth() * 0.34f);
+			float f = prefs(fl.getContext()).getFloat("side_frac", 0.34f);
+			return (int) Math.max(260 * d, fl.getWidth() * f);
+		}
+
+		/** Ana ekrana / harita ekranına panelin yanındaki boşluğu ver. */
+		static void margins(FrameLayout fl, FrameLayout.LayoutParams lp) {
+			int w = on ? width(fl) : 0;
+			boolean l = left(fl.getContext());
+			lp.leftMargin = l ? w : 0;
+			lp.rightMargin = l ? 0 : w;
+		}
+
+		/** Seyir açılınca son düzen (yan panel + harita / uygulama) geri gelsin. */
+		static void restore(MainActivityDelegate a) {
+			SharedPreferences p = prefs(a.getContext());
+			if (!p.getBoolean("side_on", false) || on) return;
+			show(a);
+			String what = p.getString("side_what", "");
+			if ("map".equals(what)) {
+				if (SeyirMap.enabled(a)) SeyirMap.show(a, null);
+			} else if (what.startsWith("app:")) {
+				String[] pc = what.substring(4).split("/", 2);
+				if (pc.length == 2) VdScreen.open(a, pc[0], pc[1], p.getString("side_label", "Uygulama"));
+			}
+		}
+
+		static void remember(Context c, String what, String label) {
+			if (on) prefs(c).edit().putString("side_what", what).putString("side_label", label).apply();
 		}
 
 		static void toggle(MainActivityDelegate a) {
@@ -1071,6 +1107,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		static void hide(MainActivityDelegate a) {
 			on = false;
+			prefs(a.getContext()).edit().putBoolean("side_on", false).apply();
 			View c = a.findViewById(android.R.id.content);
 			if (c instanceof FrameLayout fl) {
 				View v = fl.findViewWithTag(TAG);
@@ -1084,12 +1121,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		static void fit(MainActivityDelegate a, boolean reopenVd) {
 			View c = a.findViewById(android.R.id.content);
 			if (!(c instanceof FrameLayout fl)) return;
-			int w = on ? width(fl) : 0;
 			for (String t : new String[]{"seyir_map", "seyir_vd"}) {
 				View v = fl.findViewWithTag(t);
 				if ((v == null) || !(v.getLayoutParams() instanceof FrameLayout.LayoutParams lp)) continue;
-				if (lp.rightMargin == w) continue;
-				lp.rightMargin = w;
+				int ol = lp.leftMargin, or = lp.rightMargin;
+				margins(fl, lp);
+				if ((lp.leftMargin == ol) && (lp.rightMargin == or)) continue;
 				v.setLayoutParams(lp);
 				// Telefon uygulaması ekranı yeni boyutta yeniden açılır (görüntü sıkışmasın)
 				if (reopenVd && "seyir_vd".equals(t)) VdScreen.reopen(a);
@@ -1102,15 +1139,18 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			View cv = a.findViewById(android.R.id.content);
 			if (!(cv instanceof FrameLayout fl)) return;
 			on = true;
+			prefs(a.getContext()).edit().putBoolean("side_on", true).apply();
 			View old = fl.findViewWithTag(TAG);
 			if (old != null) fl.removeView(old);
 			Context ctx = fl.getContext();
 			float d = ctx.getResources().getDisplayMetrics().density;
+			boolean lft = left(ctx);
+			FrameLayout box = new FrameLayout(ctx);
+			box.setTag(TAG);
+			box.setElevation(75 * d);
 			LinearLayout p = new LinearLayout(ctx);
-			p.setTag(TAG);
 			p.setOrientation(LinearLayout.VERTICAL);
 			p.setClickable(true);
-			p.setElevation(75 * d);
 			int pd = (int) (14 * d);
 			p.setPadding(pd, pd, pd, pd);
 			GradientDrawable bg = new GradientDrawable();
@@ -1137,6 +1177,24 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			un.setTextSize(14);
 			un.setTextColor(TEXT_DIM);
 			top.addView(un);
+			// Tarafları değiştir: panel sola / sağa
+			TextView sw = new TextView(ctx);
+			sw.setText("⇄");
+			sw.setTextSize(22);
+			sw.setTextColor(Color.WHITE);
+			sw.setGravity(Gravity.CENTER);
+			GradientDrawable swg = new GradientDrawable();
+			swg.setShape(GradientDrawable.OVAL);
+			swg.setColor(0xFF2A2D36);
+			sw.setBackground(swg);
+			sw.setContentDescription("Panelin tarafını değiştir");
+			sw.setOnClickListener(v -> {
+				prefs(ctx).edit().putBoolean("side_left", !left(ctx)).apply();
+				show(a);
+			});
+			var swl = new LinearLayout.LayoutParams((int) (44 * d), (int) (44 * d));
+			swl.leftMargin = (int) (10 * d);
+			top.addView(sw, swl);
 			p.addView(top);
 
 			// Oynatıcı
@@ -1227,6 +1285,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				b.setTextColor((i == 2) ? Color.WHITE : 0xFF111214);
 				b.setOnClickListener(v -> {
 					if (k == 0) {
+						remember(ctx, "map", "Harita");
 						if (SeyirMap.enabled(a)) SeyirMap.show(a, null);
 						else if (!seyirCarMaps(a)) openWebStatic(a, "https://www.google.com/maps");
 					} else if (k == 1) openPhoneApps(a);
@@ -1238,11 +1297,46 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 			p.addView(br);
 
-			fl.addView(p, new FrameLayout.LayoutParams(width(fl), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
+			box.addView(p, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+			// Tutamak: panelin iç kenarı; sürükleyince panel genişler / daralır
+			View grip = new View(ctx) {
+				private final Paint gp = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+				@Override
+				protected void onDraw(@NonNull Canvas c) {
+					gp.setColor(AMBER);
+					float cx = getWidth() / 2f, cy = getHeight() / 2f;
+					c.drawRoundRect(cx - 3 * d, cy - 36 * d, cx + 3 * d, cy + 36 * d, 3 * d, 3 * d, gp);
+				}
+			};
+			box.addView(grip, new FrameLayout.LayoutParams((int) (28 * d), ViewGroup.LayoutParams.MATCH_PARENT,
+					lft ? Gravity.END : Gravity.START));
+			var blp = new FrameLayout.LayoutParams(width(fl), ViewGroup.LayoutParams.MATCH_PARENT, lft ? Gravity.START : Gravity.END);
+			grip.setOnTouchListener((v, e) -> {
+				int W = fl.getWidth();
+				if (W <= 0) return false;
+				float x = e.getRawX() - fl.getLocationOnScreen()[0];
+				int nw = (int) (lft ? x : (W - x));
+				nw = Math.max((int) (260 * d), Math.min((int) (W * 0.6f), nw));
+				switch (e.getActionMasked()) {
+					case android.view.MotionEvent.ACTION_MOVE -> {
+						blp.width = nw;
+						box.setLayoutParams(blp);
+					}
+					case android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+						prefs(ctx).edit().putFloat("side_frac", nw / (float) W).apply();
+						fit(a, true);
+					}
+					default -> {
+					}
+				}
+				return true;
+			});
+			fl.addView(box, blp);
 			fit(a, true);
 			Runnable[] t = new Runnable[1];
 			t[0] = () -> {
-				if (!p.isAttachedToWindow()) return;
+				if (!box.isAttachedToWindow()) return;
 				spd.setText(String.valueOf(Math.round(Math.max(0, Extra.speedKmh))));
 				try {
 					Mini.update(mini, a);
@@ -10036,7 +10130,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			rail.addView(bClose, new LinearLayout.LayoutParams((int) (48 * d), (int) (48 * d)));
 			root.addView(rail, new FrameLayout.LayoutParams((int) (64 * d), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
 			var rlp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-			if (SidePanel.on) rlp.rightMargin = SidePanel.width(fl); // yan panel açıksa uygulama solda kalır
+			SidePanel.margins(fl, rlp); // yan panel açıksa uygulama yanında kalır
+			SidePanel.remember(ctx, "app:" + curComp, label);
 			fl.addView(root, rlp);
 			View sp0 = fl.findViewWithTag(SidePanel.TAG);
 			if (sp0 != null) sp0.bringToFront();
@@ -10256,6 +10351,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				} catch (Throwable ignore) {
 				}
 			}, 20000);
+			if (a.isCarActivity()) MAPS_H.postDelayed(() -> {
+				try {
+					SidePanel.restore(a);
+				} catch (Throwable ex) {
+					Guard.log("yan-panel", ex);
+				}
+			}, 3000);
 			Recolor.attach(a);
 			Splash.show(a);
 			ViewGroup content = a.findViewById(android.R.id.content);
