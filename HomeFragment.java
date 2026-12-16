@@ -750,6 +750,228 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	}
 
 	/** Şimdi çalıyor kartı: üstte simge + ad + durum, altta önceki / oynat-duraklat / sonraki. */
+	// ---- Ev / iş: tek dokunuşla navigasyon; istenirse seçilen kişiye otomatik "Yoldayım" ----
+	static final class Places {
+		private static final String P = "seyir_places";
+
+		static double[] get(Context ctx, String w) {
+			SharedPreferences p = ctx.getSharedPreferences(P, Context.MODE_PRIVATE);
+			if (!p.contains(w + "_lat")) return null;
+			return new double[]{Double.longBitsToDouble(p.getLong(w + "_lat", 0)), Double.longBitsToDouble(p.getLong(w + "_lon", 0))};
+		}
+
+		static String label(String w) {
+			return "ev".equals(w) ? "Ev" : "İş";
+		}
+
+		static boolean saveHere(MainActivityDelegate a, String w) {
+			double[] h = Park.here(a.getContext());
+			if (h == null) {
+				say(a, "Konum alınamadı, GPS açık mı?");
+				return false;
+			}
+			a.getContext().getSharedPreferences(P, Context.MODE_PRIVATE).edit()
+					.putLong(w + "_lat", Double.doubleToRawLongBits(h[0])).putLong(w + "_lon", Double.doubleToRawLongBits(h[1])).apply();
+			say(a, label(w) + " adresi kaydedildi: şu an bulunduğunuz yer");
+			return true;
+		}
+
+		static void setNotify(MainActivityDelegate a, String w, String who) {
+			String[] c = Phone.find(a.getContext(), who);
+			if (c == null) {
+				say(a, "Rehberde bulamadım: " + who);
+				return;
+			}
+			a.getContext().getSharedPreferences(P, Context.MODE_PRIVATE).edit()
+					.putString(w + "_nname", c[0]).putString(w + "_nnum", c[1]).apply();
+			say(a, ("ev".equals(w) ? "Eve" : "İşe") + " giderken " + c[0] + " kişisine yoldayım mesajı gidecek");
+		}
+
+		static void go(MainActivityDelegate a, String w) {
+			Context ctx = a.getContext();
+			double[] l = get(ctx, w);
+			if (l == null) {
+				say(a, label(w) + " adresi kayıtlı değil. " + label(w) + "deyken düğmeye basılı tutun ya da \""
+						+ ("ev".equals(w) ? "evi" : "işi") + " kaydet\" deyin");
+				return;
+			}
+			String ll = l[0] + "," + l[1];
+			try {
+				Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("google.navigation:q=" + ll + "&mode=d"))
+						.setPackage("com.google.android.apps.maps");
+				if (a.isCarActivity()) seyirNavMaps(ctx, i);
+				else ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+			} catch (Throwable ex) {
+				openWebStatic(a, "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=" + ll);
+			}
+			SharedPreferences p = ctx.getSharedPreferences(P, Context.MODE_PRIVATE);
+			String nn = p.getString(w + "_nname", ""), num = p.getString(w + "_nnum", "");
+			say(a, ("ev".equals(w) ? "Eve" : "İşe") + " yol tarifi" + (num.isEmpty() ? "" : ". Bir dakika içinde " + nn + " kişisine yoldayım mesajı gidecek"));
+			if (!num.isEmpty()) {
+				// Haritalar kalan süreyi bildirsin diye biraz bekle
+				MAPS_H.postDelayed(() -> {
+					boolean ok = MsgScreen.sendSms(num, Msgs.yoldayim());
+					SeyirMap.speak(ok ? nn + " kişisine yoldayım mesajı gönderildi" : "Yoldayım mesajı gönderilemedi");
+				}, 50000);
+			}
+		}
+	}
+
+	// ---- Sık dinlenen radyolar: logolarıyla (küçük ekran boşken) ----
+	static final class RadioFav {
+		static java.io.File logo(Context ctx, String name) {
+			java.io.File d = new java.io.File(ctx.getFilesDir(), "radio_logos");
+			d.mkdirs();
+			return new java.io.File(d, Integer.toHexString(name.toLowerCase(TR).hashCode()) + ".png");
+		}
+
+		/** Dinlenen radyo: sayacı artır, logosunu bir kez kaydet. */
+		static void played(MainActivityDelegate a, PlayableItem cur, String name) {
+			Context ctx = a.getContext();
+			SharedPreferences p = ctx.getSharedPreferences("seyir_radiofav", Context.MODE_PRIVATE);
+			p.edit().putInt("n|" + name, p.getInt("n|" + name, 0) + 1).putLong("t|" + name, System.currentTimeMillis()).apply();
+			java.io.File f = logo(ctx, name);
+			if (f.exists()) return;
+			try {
+				cur.getIconUri().main().onSuccess(uri -> {
+					if ((uri == null) || "android.resource".equals(uri.getScheme())) return;
+					cur.getLib().getBitmap(uri.toString(), true, false).main().onSuccess(b -> {
+						if (b == null) return;
+						new Thread(() -> {
+							try (java.io.FileOutputStream o = new java.io.FileOutputStream(f)) {
+								b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, o);
+							} catch (Throwable ignore) {
+							}
+						}, "SeyirRadioLogo").start();
+					});
+				});
+			} catch (Throwable ignore) {
+			}
+		}
+
+		/** En çok dinlenen radyolar (adları). */
+		static java.util.List<String> top(Context ctx, int max) {
+			SharedPreferences p = ctx.getSharedPreferences("seyir_radiofav", Context.MODE_PRIVATE);
+			java.util.List<String> l = new java.util.ArrayList<>();
+			for (String k : p.getAll().keySet()) if (k.startsWith("n|")) l.add(k.substring(2));
+			l.sort((x, y) -> {
+				int c = Integer.compare(p.getInt("n|" + y, 0), p.getInt("n|" + x, 0));
+				return (c != 0) ? c : Long.compare(p.getLong("t|" + y, 0), p.getLong("t|" + x, 0));
+			});
+			return (l.size() > max) ? l.subList(0, max) : l;
+		}
+	}
+
+	/** Küçük ekran boşken: Eve git / İşe git ve sık dinlenen radyolar. */
+	private View idleStage(Context ctx) {
+		MainActivityDelegate a = MainActivityDelegate.get(ctx);
+		LinearLayout c = col(ctx);
+		c.setPadding(dp(12), dp(10), dp(12), dp(10));
+		LinearLayout pr = row(ctx);
+		for (String w : new String[]{"ev", "is"}) {
+			boolean has = Places.get(ctx, w) != null;
+			TextView b = new TextView(ctx);
+			b.setText(("ev".equals(w) ? "⌂  Eve git" : "▣  İşe git") + (has ? "" : "  +"));
+			b.setTextSize(15);
+			b.setTypeface(Typeface.DEFAULT_BOLD);
+			b.setTextColor(has ? 0xFF111214 : TEXT);
+			b.setGravity(Gravity.CENTER);
+			GradientDrawable g = new GradientDrawable();
+			g.setCornerRadius(dp(20));
+			if (has) g.setColor(AMBER);
+			else {
+				g.setColor(THEME_COLORS[themeId][0]);
+				g.setStroke(dp(1), CARD_STROKE);
+			}
+			b.setBackground(g);
+			b.setOnClickListener(v -> Places.go(a, w));
+			b.setOnLongClickListener(v -> {
+				if (Places.saveHere(a, w)) rebuildSoon();
+				return true;
+			});
+			var lp = new LinearLayout.LayoutParams(0, dp(42), 1f);
+			if ("is".equals(w)) lp.leftMargin = dp(8);
+			pr.addView(b, lp);
+		}
+		c.addView(pr);
+		java.util.List<String> top = RadioFav.top(ctx, 6);
+		if (top.isEmpty()) {
+			TextView is = new TextView(ctx);
+			is.setText("Kanal, radyo ya da YouTube Müzik seçin. Dinlediğiniz radyolar burada çıkar.");
+			is.setTextSize(13);
+			is.setTextColor(TEXT_DIM);
+			is.setGravity(Gravity.CENTER);
+			c.addView(is, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+			return c;
+		}
+		android.widget.GridLayout gr = new android.widget.GridLayout(ctx);
+		gr.setColumnCount(3);
+		var glp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+		glp.topMargin = dp(8);
+		c.addView(gr, glp);
+		gr.post(() -> {
+			int cols = 3, rows = (top.size() + 2) / 3;
+			int gap = dp(6);
+			int tw = (gr.getWidth() - gap * (cols - 1)) / cols;
+			int th = Math.max(dp(44), (gr.getHeight() - gap * (rows - 1)) / Math.max(1, rows));
+			for (int i = 0; i < top.size(); i++) {
+				String name = top.get(i);
+				LinearLayout t = row(ctx);
+				t.setGravity(Gravity.CENTER_VERTICAL);
+				t.setPadding(dp(6), 0, dp(6), 0);
+				GradientDrawable g = new GradientDrawable();
+				g.setCornerRadius(dp(14));
+				g.setColor(THEME_COLORS[themeId][0]);
+				g.setStroke(dp(1), CARD_STROKE);
+				t.setBackground(g);
+				ImageView lg = new ImageView(ctx);
+				java.io.File f = RadioFav.logo(ctx, name);
+				android.graphics.Bitmap bm = f.exists() ? android.graphics.BitmapFactory.decodeFile(f.getPath()) : null;
+				int ls = Math.min(dp(40), th - dp(10));
+				if (bm != null) {
+					lg.setImageBitmap(bm);
+					lg.setScaleType(ImageView.ScaleType.FIT_CENTER);
+					GradientDrawable lb = new GradientDrawable();
+					lb.setCornerRadius(dp(10));
+					lb.setColor(0xFFF4F4F6);
+					lg.setBackground(lb);
+					lg.setPadding(dp(3), dp(3), dp(3), dp(3));
+				} else {
+					lg.setImageDrawable(new LineIcon(IC_RADIO, AMBER, dp(2)));
+					lg.setPadding(dp(7), dp(7), dp(7), dp(7));
+				}
+				t.addView(lg, new LinearLayout.LayoutParams(ls, ls));
+				TextView n = new TextView(ctx);
+				n.setText(name);
+				n.setTextSize(13);
+				n.setTypeface(Typeface.DEFAULT_BOLD);
+				n.setTextColor(TEXT);
+				n.setMaxLines(2);
+				n.setEllipsize(android.text.TextUtils.TruncateAt.END);
+				n.setPadding(dp(6), 0, 0, 0);
+				t.addView(n, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+				t.setOnClickListener(v -> {
+					Extra.playRecent(a, new String[]{"radio", name});
+					VOICE_H.postDelayed(() -> {
+						if ((a.getActiveFragment() != null) && !(a.getActiveFragment() instanceof HomeFragment)
+								&& a.getMediaSessionCallback().isPlaying()) Dock.home(a);
+					}, 4000);
+				});
+				var lp = new android.widget.GridLayout.LayoutParams();
+				lp.width = tw;
+				lp.height = th;
+				lp.setMargins(((i % cols) == 0) ? 0 : gap, (i < cols) ? 0 : gap, 0, 0);
+				gr.addView(t, lp);
+			}
+		});
+		return c;
+	}
+
+	private void rebuildSoon() {
+		View v = getView();
+		if (v != null) v.postDelayed(this::rebuild, 300);
+	}
+
 	// ---- Mini oynatıcı: her ekranın alt çubuğunda kapak · ad · önceki / oynat / sonraki (kaydırınca geçer) ----
 	static final class Mini {
 		static final String TAG = "seyir_mini";
@@ -998,6 +1220,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					if (YtmDrive.sHasSong && !YtmDrive.sTitle.isEmpty()) return (YtmDrive.sPlaying ? "♪ " : "❚❚ ") + YtmDrive.sTitle;
 				}
 				case 12 -> {
+					String bw = Fuel.bakimWarn(ctx);
+					if (!bw.isEmpty()) return "⚠ " + bw;
 					java.util.List<Fuel.E> es = Fuel.load(ctx);
 					if (es.isEmpty()) return "";
 					double[] per = new double[es.size()];
@@ -2033,6 +2257,39 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 		}
 
+		// --- Ev / iş ---
+		{
+			java.util.regex.Matcher mn = java.util.regex.Pattern.compile(
+					"(?iu)^(eve|i[şs]e)\\s+gider(?:ken|ken de)?\\s+(.+)\\s+haber\\s+ver.*$").matcher(raw.trim());
+			if (mn.find()) {
+				String w = norm(mn.group(1)).startsWith("ev") ? "ev" : "is";
+				String who = mn.group(2).replaceAll("['’`´]\\p{L}*$", "").trim();
+				Places.setNotify(a, w, who);
+				return true;
+			}
+		}
+		if (has(s, "evi kaydet", "ev adresini kaydet", "burasi ev", "burasi evim", "evimi kaydet")) {
+			Places.saveHere(a, "ev");
+			return true;
+		}
+		if (has(s, "isi kaydet", "is adresini kaydet", "burasi is", "burasi isyeri", "isyerini kaydet", "burasi isyerim")) {
+			Places.saveHere(a, "is");
+			return true;
+		}
+		if (has(s, "eve git", "eve gidelim", "eve gotur", "eve don", "eve donelim", "evin yolu", "eve yol tarifi")) {
+			Places.go(a, "ev");
+			return true;
+		}
+		if (has(s, "ise git", "ise gidelim", "ise gotur", "isyerine git", "isyerine gidelim", "ise yol tarifi")) {
+			Places.go(a, "is");
+			return true;
+		}
+		if (has(s, "bakim", "muayene", "sigorta", "kasko", "yag degisimi")) {
+			String w = Fuel.bakimWarn(a.getContext());
+			say(a, w.isEmpty() ? "Yaklaşan bir bakım yok" : w);
+			Fuel.show(a);
+			return true;
+		}
 		// --- Yakıt defteri ---
 		if (has(s, "yakit defteri", "yakit ekle", "yakit kaydet", "benzin aldim", "depo doldurdum", "depoyu doldurdum",
 				"yakit aldim", "mazot aldim", "dizel aldim", "lpg aldim", "yakit tuketimi", "kac litre yakiyor")) {
@@ -3047,23 +3304,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		sb.setColor(THEME_COLORS[themeId][1]);
 		sb.setStroke(dp(1), CARD_STROKE);
 		stage.setBackground(sb);
-		LinearLayout idle = col(ctx);
-		idle.setGravity(Gravity.CENTER);
-		ImageView ii = new ImageView(ctx);
-		ii.setImageDrawable(new LineIcon(IC_TV, TEXT_DIM, dp(2)));
-		idle.addView(ii, new LinearLayout.LayoutParams(dp(40), dp(40)));
-		TextView it = new TextView(ctx);
-		it.setText("Küçük ekran");
-		it.setTextSize(15);
-		it.setTypeface(Typeface.DEFAULT_BOLD);
-		it.setTextColor(TEXT);
-		it.setPadding(0, dp(8), 0, 0);
-		idle.addView(it);
-		TextView is = new TextView(ctx);
-		is.setText("Kanal, radyo ya da YouTube Müzik seçin");
-		is.setTextSize(12);
-		is.setTextColor(TEXT_DIM);
-		idle.addView(is);
+		View idle = idleStage(ctx);
 		stage.addView(idle, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 		headerView = idle;
 		videoSlot = new FrameLayout(ctx);
@@ -8127,6 +8368,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			} catch (Throwable ex) {
 				Guard.log("arama", ex);
 			}
+			if (a.isCarActivity()) MAPS_H.postDelayed(() -> {
+				try {
+					Fuel.bakimRemind(a);
+				} catch (Throwable ignore) {
+				}
+			}, 20000);
 			Recolor.attach(a);
 			Splash.show(a);
 			ViewGroup content = a.findViewById(android.R.id.content);
@@ -14329,6 +14576,151 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 		}
 
+		// ---- Bakım: yağ değişimi (km), muayene / sigorta / kasko (tarih) ----
+		static final String[][] BAKIM = {{"yag", "Yağ değişimi"}, {"muayene", "Muayene"}, {"sigorta", "Trafik sigortası"}, {"kasko", "Kasko"}};
+
+		/** {metin, aciliyet 0 iyi / 1 yaklaşıyor / 2 geçti / -1 ayarlanmadı} */
+		static Object[] bakimState(Context ctx, String k) {
+			SharedPreferences p = ctx.getSharedPreferences(TAG, Context.MODE_PRIVATE);
+			if ("yag".equals(k)) {
+				if (!p.contains("yag_odo")) return new Object[]{"Değiştirince \"Yapıldı\"ya basın", -1};
+				double left = Double.longBitsToDouble(p.getLong("yag_odo", 0)) + p.getInt("yag_km", 10000) - Extra.odoKm;
+				long days = 365 - (System.currentTimeMillis() - p.getLong("yag_at", 0)) / 86400000L;
+				if ((left <= 0) || (days <= 0)) return new Object[]{"Zamanı geldi", 2};
+				return new Object[]{String.format(TR, "%,.0f km kaldı", left), (left < 500) || (days < 15) ? 1 : 0};
+			}
+			long due = p.getLong(k + "_due", 0);
+			if (due == 0) return new Object[]{"Tarihi girin", -1};
+			long days = (long) Math.ceil((due - System.currentTimeMillis()) / 86400000.0);
+			if (days < 0) return new Object[]{"Süresi geçti!", 2};
+			if (days == 0) return new Object[]{"Bugün son gün", 2};
+			return new Object[]{days + " gün kaldı · " + new java.text.SimpleDateFormat("d MMM yyyy", TR).format(new java.util.Date(due)),
+					(days <= 15) ? 1 : 0};
+		}
+
+		/** En acil bakım uyarısı (yoksa boş). */
+		static String bakimWarn(Context ctx) {
+			String best = "";
+			int bl = 0;
+			for (String[] b : BAKIM) {
+				Object[] s = bakimState(ctx, b[0]);
+				int lv = (Integer) s[1];
+				if (lv > bl) {
+					bl = lv;
+					best = b[1] + ": " + s[0];
+				}
+			}
+			return best;
+		}
+
+		private static void bakimSection(MainActivityDelegate a, Context ctx, float d, LinearLayout col) {
+			TextView hh = new TextView(ctx);
+			hh.setText("Bakım hatırlatıcı");
+			hh.setTextColor(TEXT_DIM);
+			hh.setTextSize(14);
+			hh.setPadding((int) (4 * d), (int) (16 * d), 0, (int) (2 * d));
+			col.addView(hh);
+			SharedPreferences p = ctx.getSharedPreferences(TAG, Context.MODE_PRIVATE);
+			for (String[] b : BAKIM) {
+				String k = b[0];
+				Object[] st = bakimState(ctx, k);
+				int lv = (Integer) st[1];
+				LinearLayout r = new LinearLayout(ctx);
+				r.setGravity(Gravity.CENTER_VERTICAL);
+				r.setPadding((int) (14 * d), (int) (8 * d), (int) (8 * d), (int) (8 * d));
+				GradientDrawable g = MsgScreen.card(d, false);
+				if (lv == 2) g.setStroke((int) (2 * d), 0xFFE24B4A);
+				else if (lv == 1) g.setStroke((int) (2 * d), AMBER);
+				r.setBackground(g);
+				LinearLayout tx = new LinearLayout(ctx);
+				tx.setOrientation(LinearLayout.VERTICAL);
+				TextView t1 = new TextView(ctx);
+				t1.setText(b[1]);
+				t1.setTextSize(17);
+				t1.setTypeface(Typeface.DEFAULT_BOLD);
+				t1.setTextColor(TEXT);
+				TextView t2 = new TextView(ctx);
+				t2.setText((String) st[0]);
+				t2.setTextSize(14);
+				t2.setTextColor((lv == 2) ? 0xFFFF6B6B : (lv == 1) ? AMBER : TEXT_DIM);
+				tx.addView(t1);
+				tx.addView(t2);
+				r.addView(tx, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+				if ("yag".equals(k)) {
+					android.widget.EditText km = field(ctx, d, "Her … km");
+					km.setText(String.valueOf(p.getInt("yag_km", 10000)));
+					km.setTextSize(16);
+					km.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+					r.addView(km, new LinearLayout.LayoutParams((int) (96 * d), (int) (46 * d)));
+					TextView done = smallBtn(ctx, d, "Yapıldı", v -> {
+						int iv = (int) num(km);
+						p.edit().putLong("yag_odo", Double.doubleToRawLongBits(Extra.odoKm)).putLong("yag_at", System.currentTimeMillis())
+								.putInt("yag_km", (iv >= 1000) ? iv : 10000).apply();
+						SeyirMap.speak("Yağ değişimi kaydedildi");
+						build(a);
+					});
+					var dl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (46 * d));
+					dl.leftMargin = (int) (6 * d);
+					r.addView(done, dl);
+				} else {
+					android.widget.EditText dt = field(ctx, d, "gg.aa.yyyy");
+					long due = p.getLong(k + "_due", 0);
+					if (due > 0) dt.setText(new java.text.SimpleDateFormat("dd.MM.yyyy", TR).format(new java.util.Date(due)));
+					dt.setTextSize(16);
+					dt.setInputType(android.text.InputType.TYPE_CLASS_DATETIME | android.text.InputType.TYPE_DATETIME_VARIATION_DATE);
+					r.addView(dt, new LinearLayout.LayoutParams((int) (132 * d), (int) (46 * d)));
+					TextView sv = smallBtn(ctx, d, "Kaydet", v -> {
+						try {
+							java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("d.M.yyyy", TR);
+							f.setLenient(false);
+							String s = dt.getText().toString().trim().replace('/', '.').replace('-', '.').replace(' ', '.');
+							java.util.Date dd = f.parse(s);
+							if (dd == null) throw new Exception();
+							p.edit().putLong(k + "_due", dd.getTime() + 23 * 3600000L).apply();
+							SeyirMap.speak(b[1] + " tarihi kaydedildi");
+							build(a);
+						} catch (Throwable ex) {
+							Toast.makeText(ctx, "Tarihi gün.ay.yıl olarak yazın (ör. 15.03.2027)", Toast.LENGTH_SHORT).show();
+						}
+					});
+					var sl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (46 * d));
+					sl.leftMargin = (int) (6 * d);
+					r.addView(sv, sl);
+				}
+				var rl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+				rl.topMargin = (int) (8 * d);
+				col.addView(r, rl);
+			}
+		}
+
+		private static TextView smallBtn(Context ctx, float d, String t, View.OnClickListener l) {
+			TextView b = new TextView(ctx);
+			b.setText(t);
+			b.setTextSize(15);
+			b.setTypeface(Typeface.DEFAULT_BOLD);
+			b.setTextColor(0xFF111214);
+			b.setGravity(Gravity.CENTER);
+			b.setPadding((int) (14 * d), 0, (int) (14 * d), 0);
+			GradientDrawable g = new GradientDrawable();
+			g.setCornerRadius(23 * d);
+			g.setColor(AMBER);
+			b.setBackground(g);
+			b.setOnClickListener(l);
+			return b;
+		}
+
+		/** Günde bir kez: yaklaşan / geçen bakımı sesle söyle. */
+		static void bakimRemind(MainActivityDelegate a) {
+			Context ctx = a.getContext();
+			SharedPreferences p = ctx.getSharedPreferences(TAG, Context.MODE_PRIVATE);
+			String day = Extra.today();
+			if (day.equals(p.getString("warn_day", ""))) return;
+			String w = bakimWarn(ctx);
+			if (w.isEmpty()) return;
+			p.edit().putString("warn_day", day).apply();
+			say(a, "Hatırlatma. " + w);
+		}
+
 		static void build(MainActivityDelegate a) {
 			if ((host != null) && !host.isAttachedToWindow()) host = null;
 			View cv = a.findViewById(android.R.id.content);
@@ -14365,7 +14757,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				head.setGravity(Gravity.CENTER_VERTICAL);
 				head.addView(Dock.circle(ctx, d, IC_BACK, 48, 0xFFFF6B6B, tc[1], 0xFFE24B4A, 1, v -> hide(a)));
 				TextView t = new TextView(ctx);
-				t.setText("Yakıt defteri");
+				t.setText("Yakıt ve bakım");
 				t.setTextSize(24);
 				t.setTypeface(Typeface.DEFAULT_BOLD);
 				t.setTextColor(TEXT);
@@ -14502,6 +14894,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			nbl.leftMargin = (int) (8 * d);
 			br.addView(nb, nbl);
 			col.addView(br);
+
+			bakimSection(a, ctx, d, col);
 
 			// Geçmiş
 			TextView hh = new TextView(ctx);
@@ -18447,6 +18841,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			java.util.Iterator<String[]> it = l.iterator();
 			while (it.hasNext()) if (it.next()[1].equalsIgnoreCase(name)) it.remove();
 			l.add(0, new String[]{type, name});
+			if ("radio".equals(type)) {
+				try {
+					RadioFav.played(a, cur, name);
+				} catch (Throwable ignore) {
+				}
+			}
 			StringBuilder b = new StringBuilder();
 			for (int i = 0; (i < l.size()) && (i < 3); i++) {
 				if (b.length() > 0) b.append('\n');
