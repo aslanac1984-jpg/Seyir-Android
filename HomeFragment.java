@@ -1315,7 +1315,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			grip.setOnTouchListener((v, e) -> {
 				int W = fl.getWidth();
 				if (W <= 0) return false;
-				float x = e.getRawX() - fl.getLocationOnScreen()[0];
+				int[] loc = new int[2];
+				fl.getLocationOnScreen(loc);
+				float x = e.getRawX() - loc[0];
 				int nw = (int) (lft ? x : (W - x));
 				nw = Math.max((int) (260 * d), Math.min((int) (W * 0.6f), nw));
 				switch (e.getActionMasked()) {
