@@ -752,3 +752,15 @@ patch("fermata/src/main/AndroidManifest.xml",
       "    <uses-permission android:name=\"android.permission.MANAGE_EXTERNAL_STORAGE\" />\n"
       "    <!-- seyirPhonePerms --><!-- seyirSmsPerm --><!-- seyirReadSms --><!-- seyirAnswerCalls --><!-- seyirAllFiles -->\n",
       "seyirAllFiles")
+
+# Seyir: park suresi hatirlatmasi (seyirParkAlarm)
+patch("fermata/src/main/AndroidManifest.xml",
+      "            <!-- seyirMsgListener -->\n        </service>\n",
+      "            <!-- seyirMsgListener -->\n        </service>\n"
+      "        <receiver android:name=\"me.aap.fermata.ui.fragment.HomeFragment$ParkAlarm\" android:exported=\"false\" /><!-- seyirParkAlarm -->\n",
+      "seyirParkAlarm")
+patch("proguard-rules.pro",
+      "-keep class me.aap.fermata.ui.fragment.HomeFragment$SeyirNotifService { *; } # seyirMsgKeep\n",
+      "-keep class me.aap.fermata.ui.fragment.HomeFragment$SeyirNotifService { *; } # seyirMsgKeep\n"
+      "-keep class me.aap.fermata.ui.fragment.HomeFragment$ParkAlarm { *; } # seyirParkKeep\n",
+      "seyirParkKeep")

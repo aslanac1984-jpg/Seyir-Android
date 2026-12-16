@@ -329,6 +329,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		taskBadge = null;
 		taskMini = null;
 		cockInfo = null;
+		limitTv = null;
 		liveViews.clear();
 		Phone.host = null;
 		MsgScreen.host = null;
@@ -1053,6 +1054,529 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 	}
 
+	// ---- Bilgi kartı: üstte kısa süreli büyük kart (yolculuk özeti, hatırlatma) ----
+	static void infoCard(MainActivityDelegate a, String title, String body) {
+		if (a == null) return;
+		MAPS_H.post(() -> {
+			try {
+				View cv = a.findViewById(android.R.id.content);
+				if (!(cv instanceof FrameLayout fl)) return;
+				Context ctx = fl.getContext();
+				float d = ctx.getResources().getDisplayMetrics().density;
+				View old = fl.findViewWithTag("seyir_info");
+				if (old != null) fl.removeView(old);
+				LinearLayout c = new LinearLayout(ctx);
+				c.setTag("seyir_info");
+				c.setOrientation(LinearLayout.VERTICAL);
+				c.setPadding((int) (22 * d), (int) (16 * d), (int) (22 * d), (int) (16 * d));
+				GradientDrawable g = new GradientDrawable();
+				g.setCornerRadius(24 * d);
+				g.setColor(0xF51B1D21);
+				g.setStroke((int) (2 * d), AMBER);
+				c.setBackground(g);
+				c.setElevation(95 * d);
+				TextView t = new TextView(ctx);
+				t.setText(title);
+				t.setTextSize(20);
+				t.setTypeface(Typeface.DEFAULT_BOLD);
+				t.setTextColor(AMBER);
+				TextView b = new TextView(ctx);
+				b.setText(body);
+				b.setTextSize(18);
+				b.setTextColor(Color.WHITE);
+				b.setPadding(0, (int) (6 * d), 0, 0);
+				c.addView(t);
+				c.addView(b);
+				c.setOnClickListener(v -> fl.removeView(c));
+				var lp = new FrameLayout.LayoutParams((int) Math.min(Math.max(fl.getWidth() * 0.6f, 320 * d), 640 * d),
+						ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+				lp.topMargin = (int) (14 * d);
+				fl.addView(c, lp);
+				c.postDelayed(() -> fl.removeView(c), 15000);
+			} catch (Throwable ignore) {
+			}
+		});
+	}
+
+	// ---- Notlar ve park süresi ----
+	static final class Notes {
+		private static final String P = "seyir_notes";
+		private static boolean homeNotified;
+
+		static org.json.JSONArray load(Context ctx) {
+			try {
+				return new org.json.JSONArray(ctx.getSharedPreferences(P, Context.MODE_PRIVATE).getString("list", "[]"));
+			} catch (Throwable ex) {
+				return new org.json.JSONArray();
+			}
+		}
+
+		static void save(Context ctx, org.json.JSONArray a) {
+			ctx.getSharedPreferences(P, Context.MODE_PRIVATE).edit().putString("list", a.toString()).apply();
+		}
+
+		static void add(Context ctx, String text) {
+			try {
+				org.json.JSONArray a = load(ctx);
+				a.put(new org.json.JSONObject().put("at", System.currentTimeMillis()).put("t", text));
+				save(ctx, a);
+			} catch (Throwable ignore) {
+			}
+		}
+
+		static void remove(Context ctx, long at) {
+			org.json.JSONArray a = load(ctx), n = new org.json.JSONArray();
+			for (int i = 0; i < a.length(); i++) if (a.optJSONObject(i).optLong("at") != at) n.put(a.optJSONObject(i));
+			save(ctx, n);
+		}
+
+		static void readAll(Context ctx) {
+			org.json.JSONArray a = load(ctx);
+			if (a.length() == 0) {
+				SeyirMap.speak("Notunuz yok");
+				return;
+			}
+			StringBuilder sb = new StringBuilder(a.length() + " notunuz var. ");
+			for (int i = 0; i < a.length(); i++) sb.append(i + 1).append(". ").append(a.optJSONObject(i).optString("t")).append(". ");
+			SeyirMap.speak(sb.toString());
+		}
+
+		static void voiceAdd(MainActivityDelegate a) {
+			SeyirMap.speak("Notunuzu söyleyin");
+			MAPS_H.postDelayed(() -> {
+				try {
+					a.startSpeechRecognizer(null, false).onCompletion((q, err) -> MAPS_H.post(() -> {
+						if ((q == null) || q.isEmpty() || q.get(0).trim().isEmpty()) {
+							SeyirMap.speak("Not alınamadı");
+							return;
+						}
+						add(a.getContext(), q.get(0).trim());
+						SeyirMap.speak("Not alındı");
+						rebuild(a);
+					}));
+				} catch (Throwable ex) {
+					Guard.log("not-ses", ex);
+				}
+			}, 1400);
+		}
+
+		/** Eve varınca bekleyen notları hatırlat. */
+		static void onLoc(Location l, float sp) {
+			MainActivityDelegate a = Extra.act;
+			if (a == null) return;
+			double[] h = Places.get(a.getContext(), "ev");
+			if (h == null) return;
+			float[] r = new float[1];
+			Location.distanceBetween(l.getLatitude(), l.getLongitude(), h[0], h[1], r);
+			if (r[0] > 600) homeNotified = false;
+			else if ((r[0] < 150) && (sp < 8) && !homeNotified) {
+				homeNotified = true;
+				org.json.JSONArray n = load(a.getContext());
+				if (n.length() == 0) return;
+				String first = n.optJSONObject(0).optString("t");
+				SeyirMap.speak("Eve geldiniz. " + n.length() + " notunuz var. İlki: " + first);
+				infoCard(a, "Eve geldiniz · " + n.length() + " not", first);
+			}
+		}
+
+		// Park süresi
+		static long parkEnd(Context ctx) {
+			return ctx.getSharedPreferences(P, Context.MODE_PRIVATE).getLong("park_end", 0);
+		}
+
+		static void park(MainActivityDelegate a, int min) {
+			Context ctx = a.getContext();
+			Context app = ctx.getApplicationContext();
+			android.app.AlarmManager am = (android.app.AlarmManager) app.getSystemService(Context.ALARM_SERVICE);
+			for (int k = 0; k < 2; k++) {
+				var pi = android.app.PendingIntent.getBroadcast(app, 7300 + k, new Intent(app, ParkAlarm.class).putExtra("k", k),
+						android.app.PendingIntent.FLAG_IMMUTABLE | android.app.PendingIntent.FLAG_UPDATE_CURRENT);
+				am.cancel(pi);
+				if (min <= 0) continue;
+				long at = System.currentTimeMillis() + min * 60000L - ((k == 0) ? 10 * 60000L : 0);
+				if (at <= System.currentTimeMillis() + 30000) continue;
+				try {
+					am.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, at, pi);
+				} catch (Throwable ex) {
+					am.set(android.app.AlarmManager.RTC_WAKEUP, at, pi);
+				}
+			}
+			ctx.getSharedPreferences(P, Context.MODE_PRIVATE).edit().putLong("park_end", (min > 0) ? System.currentTimeMillis() + min * 60000L : 0).apply();
+			if (min > 0) {
+				if (seyirShizukuReady()) new Thread(() -> seyirShell("pm grant " + app.getPackageName() + " android.permission.POST_NOTIFICATIONS"), "SeyirNotifPerm").start();
+				String t = (min < 60) ? (min + " dakika") : ((min % 60 == 0) ? (min / 60 + " saat") : String.format(TR, "%d saat %d dakika", min / 60, min % 60));
+				SeyirMap.speak("Park süresi " + t + ". Bitmeden on dakika önce hatırlatacağım");
+			} else SeyirMap.speak("Park süresi iptal edildi");
+			rebuild(a);
+		}
+
+		private static final String TAG = "seyir_notes_scr";
+
+		static void rebuild(MainActivityDelegate a) {
+			View cv = a.findViewById(android.R.id.content);
+			if ((cv instanceof FrameLayout fl) && (fl.findViewWithTag(TAG) != null)) show(a);
+		}
+
+		static void show(MainActivityDelegate a) {
+			View cv = a.findViewById(android.R.id.content);
+			if (!(cv instanceof FrameLayout fl)) return;
+			View old = fl.findViewWithTag(TAG);
+			if (old != null) fl.removeView(old);
+			Context ctx = fl.getContext();
+			float d = ctx.getResources().getDisplayMetrics().density;
+			int[] tc = THEME_COLORS[themeId];
+			LinearLayout root = new LinearLayout(ctx);
+			root.setTag(TAG);
+			root.setOrientation(LinearLayout.VERTICAL);
+			root.setClickable(true);
+			root.setBackgroundColor(tc[0] | 0xFF000000);
+			root.setElevation(24 * d);
+			int p = (int) (14 * d);
+			root.setPadding(p, p, p, p);
+			LinearLayout head = new LinearLayout(ctx);
+			head.setGravity(Gravity.CENTER_VERTICAL);
+			head.addView(Dock.circle(ctx, d, IC_BACK, 48, 0xFFFF6B6B, tc[1], 0xFFE24B4A, 1, v -> fl.removeView(root)));
+			TextView t = new TextView(ctx);
+			t.setText("Notlar ve park");
+			t.setTextSize(24);
+			t.setTypeface(Typeface.DEFAULT_BOLD);
+			t.setTextColor(TEXT);
+			t.setPadding((int) (14 * d), 0, 0, 0);
+			head.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+			TextView add = Fuel.smallBtn(ctx, d, "🎤  Sesle not al", v -> voiceAdd(a));
+			add.setTextSize(17);
+			head.addView(add, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (52 * d)));
+			root.addView(head);
+			android.widget.ScrollView sv = new android.widget.ScrollView(ctx);
+			LinearLayout col = new LinearLayout(ctx);
+			col.setOrientation(LinearLayout.VERTICAL);
+			sv.addView(col);
+			root.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+			// Park süresi
+			TextView ph = new TextView(ctx);
+			long end = parkEnd(ctx);
+			long left = end - System.currentTimeMillis();
+			ph.setText((left > 0) ? String.format(TR, "Park süresi: %d sa %d dk kaldı", left / 3600000, (left / 60000) % 60)
+					: "Park süresi (ücretli otopark) · bitmeden 10 dk önce hatırlatır");
+			ph.setTextColor((left > 0) ? AMBER : TEXT_DIM);
+			ph.setTextSize(15);
+			ph.setPadding((int) (4 * d), (int) (14 * d), 0, (int) (6 * d));
+			col.addView(ph);
+			LinearLayout pr = new LinearLayout(ctx);
+			int[] mins = {30, 60, 120, 180, 0};
+			String[] lbl = {"30 dk", "1 saat", "2 saat", "3 saat", "İptal"};
+			for (int i = 0; i < mins.length; i++) {
+				final int m = mins[i];
+				TextView b = new TextView(ctx);
+				b.setText(lbl[i]);
+				b.setTextSize(16);
+				b.setTypeface(Typeface.DEFAULT_BOLD);
+				b.setTextColor(TEXT);
+				b.setGravity(Gravity.CENTER);
+				b.setBackground(MsgScreen.card(d, false));
+				b.setOnClickListener(v -> park(a, m));
+				var lp = new LinearLayout.LayoutParams(0, (int) (52 * d), 1f);
+				if (i > 0) lp.leftMargin = (int) (8 * d);
+				pr.addView(b, lp);
+			}
+			col.addView(pr);
+
+			// Notlar
+			org.json.JSONArray n = load(ctx);
+			TextView nh = new TextView(ctx);
+			nh.setText((n.length() == 0) ? "Not yok. \"Not al: yarın lastikçiyi ara\" deyin ya da yukarıdaki düğmeye basın. Eve varınca hatırlatırım."
+					: "Notlar · bitince ✓'ye basın");
+			nh.setTextColor(TEXT_DIM);
+			nh.setTextSize(15);
+			nh.setPadding((int) (4 * d), (int) (18 * d), 0, (int) (6 * d));
+			col.addView(nh);
+			java.text.SimpleDateFormat df = new java.text.SimpleDateFormat("d MMM HH:mm", TR);
+			for (int i = n.length() - 1; i >= 0; i--) {
+				org.json.JSONObject o = n.optJSONObject(i);
+				final long at = o.optLong("at");
+				LinearLayout r = new LinearLayout(ctx);
+				r.setGravity(Gravity.CENTER_VERTICAL);
+				r.setPadding((int) (14 * d), (int) (10 * d), (int) (8 * d), (int) (10 * d));
+				r.setBackground(MsgScreen.card(d, false));
+				LinearLayout tx = new LinearLayout(ctx);
+				tx.setOrientation(LinearLayout.VERTICAL);
+				TextView a1 = new TextView(ctx);
+				a1.setText(o.optString("t"));
+				a1.setTextSize(18);
+				a1.setTextColor(TEXT);
+				TextView a2 = new TextView(ctx);
+				a2.setText(df.format(new java.util.Date(at)));
+				a2.setTextSize(13);
+				a2.setTextColor(TEXT_DIM);
+				tx.addView(a1);
+				tx.addView(a2);
+				r.addView(tx, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+				r.setOnClickListener(v -> SeyirMap.speak(o.optString("t")));
+				TextView ok = Fuel.smallBtn(ctx, d, "✓", v -> {
+					remove(ctx, at);
+					show(a);
+				});
+				r.addView(ok, new LinearLayout.LayoutParams((int) (56 * d), (int) (46 * d)));
+				var rl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+				rl.topMargin = (int) (8 * d);
+				col.addView(r, rl);
+			}
+			fl.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+		}
+	}
+
+	/** Park süresi hatırlatması (uygulama kapalıyken de). */
+	public static class ParkAlarm extends android.content.BroadcastReceiver {
+		@Override
+		public void onReceive(Context ctx, Intent i) {
+			try {
+				boolean soon = i.getIntExtra("k", 1) == 0;
+				var nm = (android.app.NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+				nm.createNotificationChannel(new android.app.NotificationChannel("seyir_park", "Park süresi",
+						android.app.NotificationManager.IMPORTANCE_HIGH));
+				Intent open = ctx.getPackageManager().getLaunchIntentForPackage(ctx.getPackageName());
+				var pi = (open == null) ? null : android.app.PendingIntent.getActivity(ctx, 0, open, android.app.PendingIntent.FLAG_IMMUTABLE);
+				var b = new android.app.Notification.Builder(ctx, "seyir_park")
+						.setSmallIcon(android.R.drawable.ic_dialog_alert)
+						.setContentTitle(soon ? "Park süreniz 10 dakika sonra doluyor" : "Park süreniz doldu")
+						.setContentText("Seyir · Arabam nerede")
+						.setAutoCancel(true);
+				if (pi != null) b.setContentIntent(pi);
+				nm.notify(7300, b.build());
+				SeyirMap.speak(soon ? "Park süreniz on dakika sonra doluyor" : "Park süreniz doldu");
+			} catch (Throwable ignore) {
+			}
+		}
+	}
+
+	// ---- Yolun hız sınırı (OpenStreetMap) ----
+	static final class RoadLimit {
+		static volatile int limit = -1;
+		private static double qLat = Double.NaN, qLon;
+		private static long qAt, overSince, warnAt;
+		private static volatile boolean busy;
+
+		static boolean warnOn(Context ctx) {
+			return ctx.getSharedPreferences("seyir_extra", Context.MODE_PRIVATE).getBoolean("limit_warn", true);
+		}
+
+		static void onLoc(Location l, float sp) {
+			long now = System.currentTimeMillis();
+			if (sp < 5) return;
+			float[] r = new float[1];
+			if (!Double.isNaN(qLat)) Location.distanceBetween(qLat, qLon, l.getLatitude(), l.getLongitude(), r);
+			if (!busy && (Double.isNaN(qLat) || (r[0] > 250) || (now - qAt > 90000))) {
+				busy = true;
+				qLat = l.getLatitude();
+				qLon = l.getLongitude();
+				qAt = now;
+				double la = qLat, lo = qLon;
+				new Thread(() -> {
+					try {
+						limit = query(la, lo);
+					} catch (Throwable ignore) {
+					}
+					busy = false;
+				}, "SeyirLimit").start();
+			}
+			MainActivityDelegate a = Extra.act;
+			if ((limit > 0) && (a != null) && warnOn(a.getContext()) && (sp > limit + 8)) {
+				if (overSince == 0) overSince = now;
+				if ((now - overSince > 4000) && (now - warnAt > 60000)) {
+					warnAt = now;
+					SeyirMap.speak("Dikkat, hız sınırı " + limit);
+				}
+			} else overSince = 0;
+		}
+
+		private static int query(double la, double lo) throws Exception {
+			String q = "[out:json][timeout:8];way(around:18," + la + "," + lo + ")[highway][maxspeed];out tags 3;";
+			java.net.URL u = new java.net.URL("https://overpass-api.de/api/interpreter?data=" + java.net.URLEncoder.encode(q, "UTF-8"));
+			java.net.HttpURLConnection c = (java.net.HttpURLConnection) u.openConnection();
+			c.setConnectTimeout(8000);
+			c.setReadTimeout(10000);
+			c.setRequestProperty("User-Agent", "SeyirAuto/1.0");
+			if (c.getResponseCode() != 200) return limit;
+			StringBuilder sb = new StringBuilder();
+			try (java.io.BufferedReader rd = new java.io.BufferedReader(new java.io.InputStreamReader(c.getInputStream()))) {
+				for (String s = rd.readLine(); s != null; s = rd.readLine()) sb.append(s);
+			}
+			org.json.JSONArray el = new org.json.JSONObject(sb.toString()).optJSONArray("elements");
+			if ((el == null) || (el.length() == 0)) return -1;
+			String ms = el.getJSONObject(0).optJSONObject("tags").optString("maxspeed", "");
+			String m = ms.toLowerCase(java.util.Locale.ROOT);
+			if (m.contains("urban")) return 50;
+			if (m.contains("rural")) return 90;
+			if (m.contains("motorway")) return 120;
+			if (m.contains("trunk")) return 110;
+			java.util.regex.Matcher mm = java.util.regex.Pattern.compile("(\\d+)").matcher(m);
+			if (!mm.find()) return -1;
+			int v = Integer.parseInt(mm.group(1));
+			if (m.contains("mph")) v = Math.round(v * 1.609f);
+			return ((v >= 10) && (v <= 150)) ? v : -1;
+		}
+	}
+
+	// ---- Sürüş özeti: araç durunca kısa özet, haftalık / aylık toplam ----
+	static final class Trips {
+		private static long start, lastMove;
+		private static double startOdo;
+
+		static void onLoc(float sp) {
+			long now = System.currentTimeMillis();
+			if (sp > 12) {
+				if (start == 0) {
+					start = now;
+					startOdo = Extra.odoKm;
+				}
+				lastMove = now;
+			} else if ((start > 0) && (sp < 3) && (now - lastMove > 150000)) {
+				double km = Extra.odoKm - startOdo;
+				long dur = lastMove - start;
+				start = 0;
+				if ((km < 1) || (dur < 180000)) return;
+				MainActivityDelegate a = Extra.act;
+				if (a == null) return;
+				record(a.getContext(), start == 0 ? now - dur : start, km, dur);
+				long mn = dur / 60000;
+				String ts = (mn < 60) ? (mn + " dakika") : String.format(TR, "%d saat %d dakika", mn / 60, mn % 60);
+				double avg = km / (dur / 3600000.0);
+				SeyirMap.speak(String.format(TR, "Yolculuk bitti. %.0f kilometre, %s.", km, ts));
+				infoCard(a, "Yolculuk bitti", String.format(TR, "%.1f km · %s · ortalama %.0f km/s", km, ts, avg));
+			}
+		}
+
+		static void record(Context ctx, long at, double km, long dur) {
+			try {
+				SharedPreferences p = ctx.getSharedPreferences("seyir_trips", Context.MODE_PRIVATE);
+				org.json.JSONArray a = new org.json.JSONArray(p.getString("list", "[]"));
+				a.put(new org.json.JSONObject().put("at", at).put("km", km).put("ms", dur));
+				while (a.length() > 400) a.remove(0);
+				p.edit().putString("list", a.toString()).apply();
+			} catch (Throwable ignore) {
+			}
+		}
+
+		static org.json.JSONArray all(Context ctx) {
+			try {
+				return new org.json.JSONArray(ctx.getSharedPreferences("seyir_trips", Context.MODE_PRIVATE).getString("list", "[]"));
+			} catch (Throwable ex) {
+				return new org.json.JSONArray();
+			}
+		}
+
+		static void section(Context ctx, float d, LinearLayout col) {
+			org.json.JSONArray a = all(ctx);
+			java.util.Calendar c = java.util.Calendar.getInstance();
+			c.set(java.util.Calendar.HOUR_OF_DAY, 0);
+			c.set(java.util.Calendar.MINUTE, 0);
+			c.set(java.util.Calendar.SECOND, 0);
+			long dayStart = c.getTimeInMillis();
+			c.set(java.util.Calendar.DAY_OF_WEEK, c.getFirstDayOfWeek());
+			long weekStart = c.getTimeInMillis();
+			c.setTimeInMillis(dayStart);
+			c.set(java.util.Calendar.DAY_OF_MONTH, 1);
+			long monthStart = c.getTimeInMillis();
+			double wk = 0, mk = 0;
+			long wm = 0, mm = 0;
+			int wn = 0;
+			for (int i = 0; i < a.length(); i++) {
+				org.json.JSONObject o = a.optJSONObject(i);
+				long at = o.optLong("at");
+				if (at >= weekStart) {
+					wk += o.optDouble("km");
+					wm += o.optLong("ms");
+					wn++;
+				}
+				if (at >= monthStart) {
+					mk += o.optDouble("km");
+					mm += o.optLong("ms");
+				}
+			}
+			TextView h = new TextView(ctx);
+			h.setText("Sürüşler");
+			h.setTextColor(TEXT_DIM);
+			h.setTextSize(14);
+			h.setPadding((int) (4 * d), (int) (16 * d), 0, (int) (6 * d));
+			col.addView(h);
+			LinearLayout sr = new LinearLayout(ctx);
+			String[][] st = {{String.format(TR, "%.0f km", wk), String.format(TR, "Bu hafta · %d sürüş · %d sa %d dk", wn, wm / 3600000, (wm / 60000) % 60)},
+					{String.format(TR, "%.0f km", mk), String.format(TR, "Bu ay · %d sa %d dk", mm / 3600000, (mm / 60000) % 60)}};
+			for (int i = 0; i < st.length; i++) {
+				var lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+				if (i > 0) lp.leftMargin = (int) (8 * d);
+				sr.addView(Fuel.stat(ctx, d, st[i][0], st[i][1]), lp);
+			}
+			col.addView(sr);
+			java.text.SimpleDateFormat df = new java.text.SimpleDateFormat("d MMM HH:mm", TR);
+			for (int i = a.length() - 1, k = 0; (i >= 0) && (k < 5); i--, k++) {
+				org.json.JSONObject o = a.optJSONObject(i);
+				TextView r = new TextView(ctx);
+				long ms = o.optLong("ms");
+				r.setText(String.format(TR, "%s  ·  %.1f km  ·  %d dk", df.format(new java.util.Date(o.optLong("at"))), o.optDouble("km"), ms / 60000));
+				r.setTextColor(TEXT);
+				r.setTextSize(15);
+				r.setPadding((int) (14 * d), (int) (10 * d), (int) (14 * d), (int) (10 * d));
+				r.setBackground(MsgScreen.card(d, false));
+				var rl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+				rl.topMargin = (int) (8 * d);
+				col.addView(r, rl);
+			}
+		}
+	}
+
+	// ---- Otomatik gece modu: güneş batınca ekran biraz kararır ----
+	static final class Night {
+		static boolean on(Context ctx) {
+			return ctx.getSharedPreferences("seyir_extra", Context.MODE_PRIVATE).getBoolean("night_dim", true);
+		}
+
+		static boolean isNight() {
+			java.util.Calendar u = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"));
+			double hr = u.get(java.util.Calendar.HOUR_OF_DAY) + u.get(java.util.Calendar.MINUTE) / 60.0;
+			double la = Extra.lat, lo = Extra.lon;
+			if (Double.isNaN(la)) {
+				int h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+				return (h >= 19) || (h < 7);
+			}
+			int n = u.get(java.util.Calendar.DAY_OF_YEAR);
+			double dec = Math.toRadians(23.44) * Math.sin(Math.toRadians(360.0 / 365 * (n - 81)));
+			double lr = Math.toRadians(la);
+			double cosH = (Math.sin(Math.toRadians(-0.833)) - Math.sin(lr) * Math.sin(dec)) / (Math.cos(lr) * Math.cos(dec));
+			if (cosH <= -1) return false;
+			if (cosH >= 1) return true;
+			double hh = Math.toDegrees(Math.acos(cosH)) / 15.0;
+			double noon = 12 - lo / 15.0;
+			double rise = noon - hh + 0.25, set = noon + hh - 0.25;
+			double x = ((hr - rise) % 24 + 24) % 24;
+			return x > (set - rise);
+		}
+
+		static void tick(MainActivityDelegate a) {
+			View cv = a.findViewById(android.R.id.content);
+			if (!(cv instanceof FrameLayout fl)) return;
+			View ov = fl.findViewWithTag("seyir_night");
+			boolean want = on(a.getContext()) && isNight();
+			if (want && (ov == null)) {
+				View v = new View(fl.getContext());
+				v.setTag("seyir_night");
+				v.setBackgroundColor(0x55000000);
+				v.setClickable(false);
+				v.setFocusable(false);
+				v.setElevation(500 * fl.getResources().getDisplayMetrics().density);
+				fl.addView(v, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+			} else if (!want && (ov != null)) fl.removeView(ov);
+			else if (ov != null) ov.bringToFront();
+		}
+
+		static void set(MainActivityDelegate a, boolean v) {
+			a.getContext().getSharedPreferences("seyir_extra", Context.MODE_PRIVATE).edit().putBoolean("night_dim", v).apply();
+			tick(a);
+			SeyirMap.speak(v ? "Gece modu açık. Hava kararınca ekran kararacak" : "Gece modu kapalı");
+		}
+	}
+
 	// ---- Ev / iş: tek dokunuşla navigasyon; istenirse seçilen kişiye otomatik "Yoldayım" ----
 	static final class Places {
 		private static final String P = "seyir_places";
@@ -1196,7 +1720,24 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if ("is".equals(w)) lp.leftMargin = dp(8);
 			pr.addView(b, lp);
 		}
+		TextView nb = new TextView(ctx);
+		int nn = Notes.load(ctx).length();
+		long pe = Notes.parkEnd(ctx) - System.currentTimeMillis();
+		nb.setText("✎  Notlar" + ((nn > 0) ? " (" + nn + ")" : "") + ((pe > 0) ? String.format(TR, "  ·  Park %d sa %d dk", pe / 3600000, (pe / 60000) % 60) : ""));
+		nb.setTextSize(15);
+		nb.setTypeface(Typeface.DEFAULT_BOLD);
+		nb.setTextColor(TEXT);
+		nb.setGravity(Gravity.CENTER);
+		GradientDrawable ng = new GradientDrawable();
+		ng.setCornerRadius(dp(20));
+		ng.setColor(THEME_COLORS[themeId][0]);
+		ng.setStroke(dp(1), CARD_STROKE);
+		nb.setBackground(ng);
+		nb.setOnClickListener(v -> Notes.show(a));
+		var nbl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+		nbl.topMargin = dp(8);
 		c.addView(pr);
+		c.addView(nb, nbl);
 		java.util.List<String> top = RadioFav.top(ctx, 6);
 		if (top.isEmpty()) {
 			TextView is = new TextView(ctx);
@@ -1564,7 +2105,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 	private final java.util.List<Object[]> liveViews = new java.util.ArrayList<>();
 	private LinearLayout taskMini;
-	private TextView cockInfo;
+	private TextView cockInfo, limitTv;
 
 	/** Kokpit bilgi satırı: varışa kalan süre · hava · bugünkü yol. */
 	private static String cockText() {
@@ -1802,6 +2343,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	private void updateNowPlaying() {
 		updateTaskBadge();
 		refreshLive();
+		if (limitTv != null) {
+			int lm = RoadLimit.limit;
+			boolean show = (lm > 0) && (Extra.speedKmh > 5);
+			limitTv.setVisibility(show ? View.VISIBLE : View.GONE);
+			if (show) limitTv.setText(String.valueOf(lm));
+		}
 		if ((taskMini != null) && (getContext() != null)) {
 			try {
 				Mini.update(taskMini, MainActivityDelegate.get(getContext()), !openWins.isEmpty());
@@ -2578,6 +3125,61 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 		}
 
+		// --- Notlar / park / gece modu / hız uyarısı ---
+		{
+			java.util.regex.Matcher nm = java.util.regex.Pattern.compile("(?iu)^(?:not al|not et|not yaz|hatırlat|unutma)[:,]?\\s+(.+)$").matcher(raw.trim());
+			if (nm.find()) {
+				Notes.add(a.getContext(), nm.group(1).trim());
+				SeyirMap.speak("Not alındı");
+				return true;
+			}
+		}
+		if (only(s, "not al", "not et", "not yaz", "sesli not")) {
+			Notes.voiceAdd(a);
+			return true;
+		}
+		if (has(s, "notlari oku", "notlarimi oku", "notlarim ne")) {
+			Notes.readAll(a.getContext());
+			return true;
+		}
+		if (has(s, "notlar", "notlari goster", "notlarim")) {
+			Notes.show(a);
+			return true;
+		}
+		{
+			java.util.regex.Matcher pm = java.util.regex.Pattern.compile("(?iu)park(?: süresi)?\\s+(\\d+)\\s*(saat|sa|dakika|dk)").matcher(raw);
+			if (pm.find()) {
+				int v = Integer.parseInt(pm.group(1));
+				Notes.park(a, pm.group(2).startsWith("s") ? v * 60 : v);
+				return true;
+			}
+		}
+		if (has(s, "park suresini iptal", "park suresi iptal")) {
+			Notes.park(a, 0);
+			return true;
+		}
+		if (has(s, "gece modu kapat", "gece modunu kapat")) {
+			Night.set(a, false);
+			return true;
+		}
+		if (has(s, "gece modu ac", "gece modunu ac")) {
+			Night.set(a, true);
+			return true;
+		}
+		if (has(s, "hiz uyarisini kapat", "hiz siniri uyarisini kapat")) {
+			a.getContext().getSharedPreferences("seyir_extra", Context.MODE_PRIVATE).edit().putBoolean("limit_warn", false).apply();
+			SeyirMap.speak("Hız sınırı uyarısı kapatıldı");
+			return true;
+		}
+		if (has(s, "hiz uyarisini ac", "hiz siniri uyarisini ac")) {
+			a.getContext().getSharedPreferences("seyir_extra", Context.MODE_PRIVATE).edit().putBoolean("limit_warn", true).apply();
+			SeyirMap.speak("Hız sınırı uyarısı açıldı");
+			return true;
+		}
+		if (has(s, "hiz siniri kac", "hiz siniri ne")) {
+			SeyirMap.speak((RoadLimit.limit > 0) ? ("Bu yolun hız sınırı " + RoadLimit.limit) : "Bu yolun hız sınırını bilmiyorum");
+			return true;
+		}
 		// --- Ev / iş ---
 		{
 			java.util.regex.Matcher mn = java.util.regex.Pattern.compile(
@@ -3633,6 +4235,20 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		speed.setTextColor(TEXT);
 		speed.setIncludeFontPadding(false);
 		speed.setGravity(Gravity.CENTER);
+		limitTv = new TextView(ctx);
+		limitTv.setTextSize(15);
+		limitTv.setTypeface(Typeface.DEFAULT_BOLD);
+		limitTv.setTextColor(0xFF111214);
+		limitTv.setGravity(Gravity.CENTER);
+		GradientDrawable lg2 = new GradientDrawable();
+		lg2.setShape(GradientDrawable.OVAL);
+		lg2.setColor(Color.WHITE);
+		lg2.setStroke(dp(4), 0xFFE24B4A);
+		limitTv.setBackground(lg2);
+		limitTv.setVisibility(View.GONE);
+		var ltl = new LinearLayout.LayoutParams(dp(40), dp(40));
+		ltl.bottomMargin = dp(4);
+		ring.addView(limitTv, ltl);
 		ring.addView(speed);
 		TextView unit = new TextView(ctx);
 		unit.setText("KM/S");
@@ -8895,6 +9511,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			Runnable[] dtick = new Runnable[1];
 			dtick[0] = () -> {
 				if (!bar.isAttachedToWindow()) return;
+				try {
+					if ((SystemClock.uptimeMillis() / 1000) % 30 == 0) Night.tick(a);
+				} catch (Throwable ignore) {
+				}
 				try {
 					// Dar ekranda (telefon dik) yer yok: mini oynatıcı gizli
 					boolean wide = bar.getWidth() > 720 * d;
@@ -15080,7 +15700,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			return "₺" + String.format(TR, (v >= 1000) ? "%,.0f" : "%.2f", v);
 		}
 
-		private static TextView stat(Context ctx, float d, String big, String small) {
+		static TextView stat(Context ctx, float d, String big, String small) {
 			TextView t = new TextView(ctx);
 			var sb = new android.text.SpannableStringBuilder(big + "\n" + small);
 			sb.setSpan(new android.text.style.RelativeSizeSpan(0.6f), big.length(), sb.length(), 0);
@@ -15234,7 +15854,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 		}
 
-		private static TextView smallBtn(Context ctx, float d, String t, View.OnClickListener l) {
+		static TextView smallBtn(Context ctx, float d, String t, View.OnClickListener l) {
 			TextView b = new TextView(ctx);
 			b.setText(t);
 			b.setTextSize(15);
@@ -15298,7 +15918,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				head.setGravity(Gravity.CENTER_VERTICAL);
 				head.addView(Dock.circle(ctx, d, IC_BACK, 48, 0xFFFF6B6B, tc[1], 0xFFE24B4A, 1, v -> hide(a)));
 				TextView t = new TextView(ctx);
-				t.setText("Yakıt ve bakım");
+				t.setText("Araç defteri");
 				t.setTextSize(24);
 				t.setTypeface(Typeface.DEFAULT_BOLD);
 				t.setTextColor(TEXT);
@@ -15437,6 +16057,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			col.addView(br);
 
 			bakimSection(a, ctx, d, col);
+			Trips.section(ctx, d, col);
 
 			// Geçmiş
 			TextView hh = new TextView(ctx);
@@ -19225,6 +19846,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 			checkSpeed(sp);
 			speedVolume(sp);
+			try {
+				RoadLimit.onLoc(l, sp);
+				Trips.onLoc(sp);
+				Notes.onLoc(l, sp);
+			} catch (Throwable ignore) {
+			}
 			if (firstFix) refreshWeather(null);
 			updateUi();
 		}
