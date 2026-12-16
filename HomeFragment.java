@@ -3125,6 +3125,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 		}
 
+		if (has(s, "siradaki sarki ne", "siradaki ne", "sonraki sarki ne", "sirada ne var")) {
+			SeyirMap.speak(YtmDrive.sNext.isEmpty() ? "Sıradaki şarkıyı bilmiyorum" : "Sıradaki şarkı: " + YtmDrive.sNext);
+			return true;
+		}
 		// --- Notlar / park / gece modu / hız uyarısı ---
 		{
 			java.util.regex.Matcher nm = java.util.regex.Pattern.compile("(?iu)^(?:not al|not et|not yaz|hatırlat|unutma)[:,]?\\s+(.+)$").matcher(raw.trim());
@@ -11867,6 +11871,26 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			chips.addView(cVideo, chipLp());
 			chips.addView(cSize, chipLp());
 			right.addView(chips);
+			// Sıradaki şarkı: oynatıcının altında hep görünür, dokununca ona geçer
+			nextTv = new TextView(ctx);
+			nextTv.setTextSize(15);
+			nextTv.setTextColor(TEXT);
+			nextTv.setSingleLine(true);
+			nextTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+			nextTv.setGravity(Gravity.CENTER);
+			nextTv.setPadding((int) (14 * d), (int) (8 * d), (int) (14 * d), (int) (8 * d));
+			GradientDrawable ntg = new GradientDrawable();
+			ntg.setCornerRadius(18 * d);
+			ntg.setColor(0x33FFFFFF);
+			nextTv.setBackground(ntg);
+			nextTv.setVisibility(View.GONE);
+			nextTv.setOnClickListener(v -> {
+				if (nextItem != null) onItem(nextItem, false);
+			});
+			var ntl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+			ntl.gravity = Gravity.CENTER_HORIZONTAL;
+			ntl.topMargin = (int) (10 * d);
+			right.addView(nextTv, ntl);
 			panel.addView(right, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 					ViewGroup.LayoutParams.WRAP_CONTENT));
 			main.addView(panel);
@@ -12784,6 +12808,72 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			});
 		}
 
+		private TextView nextTv;
+		private org.json.JSONObject nextItem;
+		private String nextFor = "";
+		private int nSeq;
+		static volatile String sNext = "";
+
+		/** Çalan şarkının ardından gelecek şarkıyı getir ("Sıradaki: …"). */
+		private void fetchNext() {
+			android.webkit.WebView wv = web();
+			if ((wv == null) || curVid.isEmpty()) return;
+			try {
+				org.json.JSONObject b = new org.json.JSONObject();
+				b.put("videoId", curVid);
+				if (!curList.isEmpty()) b.put("playlistId", curList);
+				b.put("isAudioOnly", true);
+				String rid = "n" + (++nSeq);
+				int my = nSeq;
+				wv.evaluateJavascript(API_JS + "window.__syq('" + rid + "','next'," + b + ");", null);
+				pollNext(rid, my, 0);
+			} catch (Throwable ignore) {
+			}
+		}
+
+		private void pollNext(String rid, int my, int n) {
+			nextTv.postDelayed(() -> {
+				if (my != nSeq) return;
+				android.webkit.WebView wv = web();
+				if (wv == null) return;
+				wv.evaluateJavascript("(function(){var s=window.__syr&&window.__syr['" + rid + "'];if(s){delete window.__syr['"
+						+ rid + "'];return s;}return '';})()", res -> {
+					String s = unq(res);
+					if (s.isEmpty()) {
+						if (n < 40) pollNext(rid, my, n + 1);
+						return;
+					}
+					try {
+						org.json.JSONArray in = new org.json.JSONObject(s).optJSONArray("items");
+						org.json.JSONObject nx = null;
+						boolean after = false;
+						java.util.List<org.json.JSONObject> songs = new java.util.ArrayList<>();
+						if (in != null) for (int i = 0; i < in.length(); i++) {
+							org.json.JSONObject x = in.optJSONObject(i);
+							if ((x == null) || x.has("h") || !x.has("v") || x.optString("t", "").isEmpty()) continue;
+							songs.add(x);
+							if (after && (nx == null)) nx = x;
+							if ((x.optInt("cur", 0) == 1) || id(x.optString("v", "")).equals(curVid)) after = true;
+						}
+						if ((nx == null) && (songs.size() > 1) && !after) nx = songs.get(1);
+						nextItem = nx;
+						if (nx == null) {
+							nextTv.setVisibility(View.GONE);
+							sNext = "";
+							return;
+						}
+						String ar = nx.optString("s", "");
+						int dot = ar.indexOf(" • ");
+						if (dot > 0) ar = ar.substring(0, dot);
+						sNext = nx.optString("t") + (ar.isEmpty() ? "" : ", " + ar);
+						nextTv.setText("Sıradaki ›  " + nx.optString("t") + (ar.isEmpty() ? "" : "  ·  " + ar));
+						nextTv.setVisibility(View.VISIBLE);
+					} catch (Throwable ignore) {
+					}
+				});
+			}, 300);
+		}
+
 		private void onItem(org.json.JSONObject x, boolean queue) {
 			String v = id(x.optString("v", "")), l = id(x.optString("l", "")), b = id(x.optString("b", ""));
 			if (!b.isEmpty() && v.isEmpty()) {
@@ -13038,6 +13128,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if (!"Açılıyor…".equals(t) && !"YouTube Müzik".equals(t)) sTitle = t;
 				sArtist = ar;
 				sArt = au;
+				if (!vid.isEmpty() && !vid.equals(nextFor)) {
+					nextFor = vid;
+					nextTv.postDelayed(this::fetchNext, 1500);
+				}
 			} catch (Throwable ignore) {
 			}
 		}
