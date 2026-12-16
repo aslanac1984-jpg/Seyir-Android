@@ -3554,6 +3554,59 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		return false;
 	}
 
+	/** Yazı kutusuna mikrofon: simgeye dokununca (araç ekranında kutuya dokununca da) söylenen yazılır. */
+	static void micify(android.widget.EditText e) {
+		float d = e.getResources().getDisplayMetrics().density;
+		LineIcon ic = new LineIcon(IC_MIC, AMBER, (int) (2 * d));
+		ic.setBounds(0, 0, (int) (26 * d), (int) (26 * d));
+		e.setCompoundDrawablesRelative(null, null, ic, null);
+		e.setCompoundDrawablePadding((int) (8 * d));
+		e.setOnTouchListener((v, ev) -> {
+			if (ev.getActionMasked() != android.view.MotionEvent.ACTION_UP) return false;
+			MainActivityDelegate a;
+			try {
+				a = MainActivityDelegate.get(v.getContext());
+			} catch (Throwable ex) {
+				return false;
+			}
+			boolean rtl = v.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+			float edge = 44 * d + v.getPaddingEnd();
+			boolean onIcon = rtl ? (ev.getX() <= edge) : (ev.getX() >= v.getWidth() - edge);
+			// Araç ekranında klavye açılmıyor: kutuya dokunmak da sesle yazdırır
+			if (onIcon || a.isCarActivity()) {
+				dictate(a, e);
+				return true;
+			}
+			return false;
+		});
+	}
+
+	static void dictate(MainActivityDelegate a, android.widget.EditText e) {
+		CharSequence h = e.getHint();
+		e.setHint("Dinliyorum… söyleyin");
+		try {
+			a.startSpeechRecognizer(null, false).onCompletion((q, err) -> MAPS_H.post(() -> {
+				e.setHint(h);
+				if ((q == null) || q.isEmpty() || q.get(0).trim().isEmpty()) {
+					Toast.makeText(e.getContext(), "Anlaşılamadı, tekrar deneyin", Toast.LENGTH_SHORT).show();
+					return;
+				}
+				String t = q.get(0).trim();
+				if ((e.getInputType() & android.text.InputType.TYPE_MASK_CLASS) == android.text.InputType.TYPE_CLASS_NUMBER)
+					t = t.replaceAll("[^0-9.,]", "");
+				e.setText(t);
+				try {
+					e.setSelection(e.length());
+				} catch (Throwable ignore) {
+				}
+				e.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+			}));
+		} catch (Throwable ex) {
+			e.setHint(h);
+			Guard.log("sesle-yaz", ex);
+		}
+	}
+
 	/** Gemini varsayılan modeli (Google'ın güncel örneklerindeki). */
 	static final String GEMINI_DEF = "gemini-3.8-flash";
 
@@ -11246,6 +11299,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			sp.addView(si, new LinearLayout.LayoutParams((int) (20 * d), (int) (20 * d)));
 			search = new android.widget.EditText(ctx);
 			search.setHint("Şarkı veya sanatçı ara");
+			micify(search);
 			search.setHintTextColor(0xFF8A8B91);
 			search.setTextSize(16);
 			search.setSingleLine(true);
@@ -12653,6 +12707,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			sp.addView(si, new LinearLayout.LayoutParams((int) (22 * d), (int) (22 * d)));
 			search = new android.widget.EditText(ctx);
 			search.setHint("YouTube'da ara");
+			micify(search);
 			search.setHintTextColor(0xFF8A8B91);
 			search.setTextSize(17);
 			search.setSingleLine(true);
@@ -13547,6 +13602,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			col.addView(cr);
 			android.widget.EditText q = new android.widget.EditText(ctx);
 			q.setHint("Kişi ara");
+			micify(q);
 			q.setHintTextColor(0xFF8A8B91);
 			q.setTextColor(TEXT);
 			q.setTextSize(16);
@@ -14494,6 +14550,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				cmp.setPadding(0, (int) (8 * d), 0, 0);
 				android.widget.EditText et = new android.widget.EditText(ctx);
 				et.setHint("Mesaj yaz");
+				micify(et);
 				et.setHintTextColor(0xFF8A8B91);
 				et.setTextColor(TEXT);
 				et.setTextSize(16);
@@ -15011,6 +15068,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private static android.widget.EditText field(Context ctx, float d, String hint) {
 			android.widget.EditText e = new android.widget.EditText(ctx);
 			e.setHint(hint);
+			micify(e);
 			e.setHintTextColor(TEXT_DIM);
 			e.setTextColor(TEXT);
 			e.setTextSize(20);
@@ -16076,6 +16134,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					ViewGroup.LayoutParams.MATCH_PARENT));
 			android.widget.EditText q = new android.widget.EditText(ctx);
 			q.setHint("Kişi ara");
+			micify(q);
 			q.setHintTextColor(0xFF8A8B91);
 			q.setTextColor(TEXT);
 			q.setTextSize(16);
