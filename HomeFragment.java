@@ -1054,6 +1054,367 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 	}
 
+	// ---- Tam ekran hız göstergeleri: kaydırarak 6 farklı renkli tasarım; biri ortasında harita ----
+	static final class SpeedDash extends View {
+		static final String[] NAMES = {"Neon halka", "Klasik", "Gökkuşağı çubuk", "Spor", "Harita", "Dijital"};
+		static final String TAG = "seyir_speeddash";
+		int style;
+		private float shown;
+		private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+		private final android.graphics.RectF rf = new android.graphics.RectF();
+		private android.graphics.Bitmap map;
+		private double mapLat = Double.NaN, mapLon;
+		private long mapAt;
+		private boolean mapBusy;
+		private final float d;
+		private final MainActivityDelegate a;
+		private final android.view.GestureDetector gd;
+		private Runnable onStyle;
+
+		SpeedDash(Context ctx, MainActivityDelegate a) {
+			super(ctx);
+			this.a = a;
+			d = ctx.getResources().getDisplayMetrics().density;
+			style = ctx.getSharedPreferences("seyir_extra", Context.MODE_PRIVATE).getInt("dash_style", 0) % NAMES.length;
+			gd = new android.view.GestureDetector(ctx, new android.view.GestureDetector.SimpleOnGestureListener() {
+				@Override
+				public boolean onDown(@NonNull android.view.MotionEvent e) {
+					return true;
+				}
+
+				@Override
+				public boolean onFling(android.view.MotionEvent e1, @NonNull android.view.MotionEvent e2, float vx, float vy) {
+					if (e1 == null) return false;
+					float dx = e2.getX() - e1.getX();
+					if ((Math.abs(dx) < 70 * d) || (Math.abs(dx) < Math.abs(e2.getY() - e1.getY()))) return false;
+					setStyle(style + ((dx < 0) ? 1 : -1));
+					return true;
+				}
+
+				@Override
+				public boolean onSingleTapUp(@NonNull android.view.MotionEvent e) {
+					if (style != 4) return false;
+					float cx = getWidth() / 2f, cy = getHeight() / 2f, r = Math.min(getWidth(), getHeight()) * 0.27f;
+					if (Math.hypot(e.getX() - cx, e.getY() - cy) <= r) {
+						// Ortadaki haritaya dokununca Haritalar açılsın
+						View c = a.findViewById(android.R.id.content);
+						if (c instanceof FrameLayout fl) {
+							View s = fl.findViewWithTag(TAG);
+							if (s != null) fl.removeView(s);
+						}
+						if (SeyirMap.enabled(a)) SeyirMap.show(a, null);
+						else if (!seyirCarMaps(a)) openWebStatic(a, "https://www.google.com/maps");
+						return true;
+					}
+					return false;
+				}
+			});
+			setOnTouchListener((v, e) -> gd.onTouchEvent(e));
+			setKeepScreenOn(true);
+		}
+
+		void setStyle(int s) {
+			style = ((s % NAMES.length) + NAMES.length) % NAMES.length;
+			getContext().getSharedPreferences("seyir_extra", Context.MODE_PRIVATE).edit().putInt("dash_style", style).apply();
+			if (onStyle != null) onStyle.run();
+			invalidate();
+		}
+
+		private final Runnable tick = new Runnable() {
+			@Override
+			public void run() {
+				if (!isAttachedToWindow()) return;
+				float target = Math.max(0, Extra.speedKmh);
+				shown += (target - shown) * 0.25f;
+				if (Math.abs(target - shown) < 0.2f) shown = target;
+				if (style == 4) loadMap();
+				invalidate();
+				postDelayed(this, 80);
+			}
+		};
+
+		@Override
+		protected void onAttachedToWindow() {
+			super.onAttachedToWindow();
+			post(tick);
+		}
+
+		private static int speedColor(float v) {
+			float f = Math.min(1f, v / 160f);
+			float[] h = {120 - 120 * f, 0.85f, 1f};
+			return Color.HSVToColor(h);
+		}
+
+		private void loadMap() {
+			double la = Extra.lat, lo = Extra.lon;
+			if (Double.isNaN(la) || mapBusy) return;
+			float[] r = new float[1];
+			if (!Double.isNaN(mapLat)) Location.distanceBetween(mapLat, mapLon, la, lo, r);
+			if ((map != null) && (r[0] < 120) && (System.currentTimeMillis() - mapAt < 60000)) return;
+			mapBusy = true;
+			new Thread(() -> {
+				try {
+					int z = 16;
+					double n = Math.pow(2, z);
+					double xt = (lo + 180) / 360 * n;
+					double lr = Math.toRadians(la);
+					double yt = (1 - Math.log(Math.tan(lr) + 1 / Math.cos(lr)) / Math.PI) / 2 * n;
+					int tx = (int) xt, ty = (int) yt;
+					android.graphics.Bitmap out = android.graphics.Bitmap.createBitmap(768, 768, android.graphics.Bitmap.Config.ARGB_8888);
+					Canvas c = new Canvas(out);
+					for (int ix = -1; ix <= 1; ix++)
+						for (int iy = -1; iy <= 1; iy++) {
+							java.net.HttpURLConnection con = (java.net.HttpURLConnection) new java.net.URL(
+									"https://tile.openstreetmap.org/" + z + "/" + (tx + ix) + "/" + (ty + iy) + ".png").openConnection();
+							con.setRequestProperty("User-Agent", "SeyirAuto/1.0 (personal car dashboard)");
+							con.setConnectTimeout(6000);
+							con.setReadTimeout(8000);
+							android.graphics.Bitmap t = android.graphics.BitmapFactory.decodeStream(con.getInputStream());
+							if (t != null) c.drawBitmap(t, (ix + 1) * 256, (iy + 1) * 256, null);
+						}
+					// Merkez = bulunduğumuz nokta
+					float ox = (float) ((xt - tx) * 256 + 256), oy = (float) ((yt - ty) * 256 + 256);
+					android.graphics.Bitmap crop = android.graphics.Bitmap.createBitmap(out,
+							(int) Math.max(0, Math.min(768 - 384, ox - 192)), (int) Math.max(0, Math.min(768 - 384, oy - 192)), 384, 384);
+					map = crop;
+					mapLat = la;
+					mapLon = lo;
+					mapAt = System.currentTimeMillis();
+				} catch (Throwable ignore) {
+				}
+				mapBusy = false;
+			}, "SeyirDashMap").start();
+		}
+
+		private void text(Canvas c, String s, float x, float y, float size, int color, boolean bold) {
+			p.setStyle(Paint.Style.FILL);
+			p.setShader(null);
+			p.setTextAlign(Paint.Align.CENTER);
+			p.setTextSize(size);
+			p.setColor(color);
+			p.setTypeface(bold ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+			c.drawText(s, x, y, p);
+		}
+
+		@Override
+		protected void onDraw(@NonNull Canvas c) {
+			int w = getWidth(), h = getHeight();
+			float cx = w / 2f, cy = h / 2f;
+			float R = Math.min(w, h) * 0.42f;
+			float v = shown;
+			int sp = Math.round(v);
+			int lim = RoadLimit.limit;
+			boolean over = (lim > 0) && (v > lim + 3);
+			c.drawColor(0xFF07080C);
+			switch (style) {
+				case 0 -> { // Neon halka
+					p.setStyle(Paint.Style.STROKE);
+					p.setStrokeCap(Paint.Cap.ROUND);
+					p.setStrokeWidth(R * 0.12f);
+					rf.set(cx - R, cy - R, cx + R, cy + R);
+					p.setShader(null);
+					p.setColor(0xFF1B1E27);
+					c.drawArc(rf, 135, 270, false, p);
+					p.setShader(new android.graphics.SweepGradient(cx, cy,
+							new int[]{0xFF00E5FF, 0xFF00FF88, 0xFFFFE600, 0xFFFF7A00, 0xFFFF1744, 0xFF00E5FF},
+							new float[]{0f, 0.2f, 0.45f, 0.62f, 0.75f, 1f}));
+					c.save();
+					c.rotate(135, cx, cy);
+					rf.set(cx - R, cy - R, cx + R, cy + R);
+					c.drawArc(rf, 0, Math.min(270, v / 220f * 270), false, p);
+					c.restore();
+					p.setShader(null);
+					text(c, String.valueOf(sp), cx, cy + R * 0.18f, R * 0.62f, over ? 0xFFFF5252 : Color.WHITE, true);
+					text(c, "km/s", cx, cy + R * 0.42f, R * 0.13f, 0xFF00E5FF, false);
+				}
+				case 1 -> { // Klasik ibreli
+					p.setShader(null);
+					p.setStyle(Paint.Style.FILL);
+					p.setColor(0xFF12141B);
+					c.drawCircle(cx, cy, R * 1.04f, p);
+					p.setStyle(Paint.Style.STROKE);
+					p.setStrokeCap(Paint.Cap.BUTT);
+					p.setStrokeWidth(R * 0.06f);
+					rf.set(cx - R * 0.92f, cy - R * 0.92f, cx + R * 0.92f, cy + R * 0.92f);
+					int[] zc = {0xFF2ECC71, 0xFFF1C40F, 0xFFE67E22, 0xFFE74C3C};
+					for (int i = 0; i < 4; i++) {
+						p.setColor(zc[i]);
+						c.drawArc(rf, 135 + i * 67.5f, 67.5f, false, p);
+					}
+					for (int k = 0; k <= 220; k += 10) {
+						double an = Math.toRadians(135 + k / 220.0 * 270);
+						boolean big = k % 20 == 0;
+						float r1 = R * (big ? 0.72f : 0.78f), r2 = R * 0.86f;
+						p.setColor(Color.WHITE);
+						p.setStrokeWidth(big ? 3 * d : 1.5f * d);
+						c.drawLine(cx + (float) Math.cos(an) * r1, cy + (float) Math.sin(an) * r1,
+								cx + (float) Math.cos(an) * r2, cy + (float) Math.sin(an) * r2, p);
+						if (big)
+							text(c, String.valueOf(k), cx + (float) Math.cos(an) * R * 0.6f, cy + (float) Math.sin(an) * R * 0.6f + R * 0.04f,
+									R * 0.09f, 0xFFDDDDDD, false);
+					}
+					double an = Math.toRadians(135 + Math.min(220, v) / 220.0 * 270);
+					p.setColor(0xFFFF3B30);
+					p.setStrokeWidth(5 * d);
+					p.setStrokeCap(Paint.Cap.ROUND);
+					c.drawLine(cx, cy, cx + (float) Math.cos(an) * R * 0.82f, cy + (float) Math.sin(an) * R * 0.82f, p);
+					p.setStyle(Paint.Style.FILL);
+					c.drawCircle(cx, cy, R * 0.07f, p);
+					text(c, String.valueOf(sp), cx, cy + R * 0.48f, R * 0.26f, over ? 0xFFFF5252 : Color.WHITE, true);
+					text(c, "km/s", cx, cy + R * 0.62f, R * 0.09f, 0xFFAAAAAA, false);
+				}
+				case 2 -> { // Gökkuşağı çubuk
+					int n = 24;
+					float bw = w * 0.8f / n, x0 = w * 0.1f;
+					int lit = Math.round(Math.min(1f, v / 200f) * n);
+					for (int i = 0; i < n; i++) {
+						float bh = h * 0.12f + h * 0.3f * i / n;
+						p.setShader(null);
+						p.setStyle(Paint.Style.FILL);
+						int col = Color.HSVToColor(new float[]{260 - 260f * i / n, 0.85f, 1f});
+						p.setColor((i < lit) ? col : 0xFF1A1C24);
+						rf.set(x0 + i * bw + bw * 0.15f, h * 0.62f - bh, x0 + (i + 1) * bw - bw * 0.15f, h * 0.62f);
+						c.drawRoundRect(rf, 4 * d, 4 * d, p);
+					}
+					text(c, String.valueOf(sp), cx, h * 0.86f, h * 0.22f, over ? 0xFFFF5252 : Color.WHITE, true);
+					text(c, "km/s", cx + h * 0.24f + w * 0.05f, h * 0.86f, h * 0.05f, 0xFFBB86FC, false);
+				}
+				case 3 -> { // Spor: alttan açık büyük yay, kalın renk dilimleri
+					float RR = Math.min(w * 0.45f, h * 0.62f);
+					float yc = h * 0.68f;
+					rf.set(cx - RR, yc - RR, cx + RR, yc + RR);
+					p.setShader(null);
+					p.setStyle(Paint.Style.STROKE);
+					p.setStrokeCap(Paint.Cap.BUTT);
+					p.setStrokeWidth(RR * 0.16f);
+					int segs = 30;
+					int lit = Math.round(Math.min(1f, v / 240f) * segs);
+					for (int i = 0; i < segs; i++) {
+						float f = i / (float) segs;
+						int col = (f < 0.5f) ? 0xFF00E676 : (f < 0.75f) ? 0xFFFFC400 : 0xFFFF1744;
+						p.setColor((i < lit) ? col : 0xFF1B1E27);
+						c.drawArc(rf, 180 + i * (180f / segs) + 0.8f, 180f / segs - 1.6f, false, p);
+					}
+					text(c, String.valueOf(sp), cx, yc - RR * 0.12f, RR * 0.48f, over ? 0xFFFF5252 : Color.WHITE, true);
+					text(c, "KM/S", cx, yc + RR * 0.06f, RR * 0.1f, 0xFFFFC400, true);
+				}
+				case 4 -> { // Ortasında harita
+					float mr = Math.min(w, h) * 0.27f;
+					p.setShader(null);
+					p.setStyle(Paint.Style.FILL);
+					if (map != null) {
+						c.save();
+						android.graphics.Path clip = new android.graphics.Path();
+						clip.addCircle(cx, cy, mr, android.graphics.Path.Direction.CW);
+						c.clipPath(clip);
+						rf.set(cx - mr, cy - mr, cx + mr, cy + mr);
+						c.drawBitmap(map, null, rf, p);
+						c.restore();
+					} else {
+						p.setColor(0xFF1F3A33);
+						c.drawCircle(cx, cy, mr, p);
+						text(c, "Harita yükleniyor…", cx, cy, mr * 0.12f, Color.WHITE, false);
+					}
+					// Konum oku
+					p.setColor(0xFF2979FF);
+					c.save();
+					c.rotate(Float.isNaN(Extra.bearing) ? 0 : Extra.bearing, cx, cy);
+					android.graphics.Path ar = new android.graphics.Path();
+					ar.moveTo(cx, cy - mr * 0.16f);
+					ar.lineTo(cx + mr * 0.11f, cy + mr * 0.12f);
+					ar.lineTo(cx, cy + mr * 0.05f);
+					ar.lineTo(cx - mr * 0.11f, cy + mr * 0.12f);
+					ar.close();
+					c.drawPath(ar, p);
+					c.restore();
+					p.setStyle(Paint.Style.STROKE);
+					p.setStrokeWidth(R * 0.1f);
+					p.setStrokeCap(Paint.Cap.ROUND);
+					rf.set(cx - R, cy - R, cx + R, cy + R);
+					p.setColor(0xFF1B1E27);
+					c.drawArc(rf, 135, 270, false, p);
+					p.setShader(new android.graphics.SweepGradient(cx, cy, new int[]{0xFF7C4DFF, 0xFFFF4081, 0xFFFFAB40, 0xFF7C4DFF},
+							new float[]{0f, 0.4f, 0.75f, 1f}));
+					c.save();
+					c.rotate(135, cx, cy);
+					c.drawArc(rf, 0, Math.min(270, v / 220f * 270), false, p);
+					c.restore();
+					p.setShader(null);
+					p.setStyle(Paint.Style.STROKE);
+					p.setStrokeWidth(3 * d);
+					p.setColor(Color.WHITE);
+					c.drawCircle(cx, cy, mr, p);
+					// Hız: halkanın altında
+					text(c, String.valueOf(sp), cx, cy + R * 0.98f, R * 0.26f, over ? 0xFFFF5252 : Color.WHITE, true);
+					text(c, "Haritayı açmak için ortaya dokunun", cx, h - 14 * d, 13 * d, 0xFF9AA0A6, false);
+				}
+				default -> { // Dijital
+					p.setShader(new android.graphics.LinearGradient(0, h * 0.25f, 0, h * 0.75f, speedColor(v), 0xFF00B0FF,
+							android.graphics.Shader.TileMode.CLAMP));
+					p.setStyle(Paint.Style.FILL);
+					p.setTextAlign(Paint.Align.CENTER);
+					p.setTextSize(h * 0.5f);
+					p.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
+					c.drawText(String.valueOf(sp), cx, cy + h * 0.17f, p);
+					p.setShader(null);
+					text(c, "km/s", cx, cy + h * 0.3f, h * 0.06f, 0xFF00B0FF, false);
+				}
+			}
+			// Köşeler: saat, yön, bugünkü yol, hız sınırı
+			String hm = new java.text.SimpleDateFormat("HH:mm", TR).format(new java.util.Date());
+			text(c, hm, w - 60 * d, 40 * d, 26 * d, Color.WHITE, true);
+			String[] dirs = {"K", "KD", "D", "GD", "G", "GB", "B", "KB"};
+			if (!Float.isNaN(Extra.bearing)) text(c, dirs[Math.round(Extra.bearing / 45f) % 8], w - 60 * d, h - 24 * d, 22 * d, 0xFFFFC400, true);
+			text(c, String.format(TR, "Bugün %.0f km", Extra.tripKm), 90 * d, h - 24 * d, 16 * d, 0xFFBBBBBB, false);
+			if (lim > 0) {
+				float lx = 64 * d, ly = h * 0.5f, lr = 34 * d;
+				p.setShader(null);
+				p.setStyle(Paint.Style.FILL);
+				p.setColor(Color.WHITE);
+				c.drawCircle(lx, ly, lr, p);
+				p.setStyle(Paint.Style.STROKE);
+				p.setStrokeWidth(7 * d);
+				p.setColor(0xFFE53935);
+				c.drawCircle(lx, ly, lr - 3.5f * d, p);
+				text(c, String.valueOf(lim), lx, ly + 9 * d, 26 * d, 0xFF111111, true);
+			}
+		}
+
+		static void show(MainActivityDelegate a) {
+			View cv = a.findViewById(android.R.id.content);
+			if (!(cv instanceof FrameLayout fl)) return;
+			View old = fl.findViewWithTag(TAG);
+			if (old != null) fl.removeView(old);
+			Context ctx = fl.getContext();
+			float d = ctx.getResources().getDisplayMetrics().density;
+			FrameLayout box = new FrameLayout(ctx);
+			box.setTag(TAG);
+			box.setClickable(true);
+			box.setElevation(60 * d);
+			SpeedDash sd = new SpeedDash(ctx, a);
+			box.addView(sd, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+			View back = Dock.circle(ctx, d, IC_BACK, 52, 0xFFFF6B6B, 0xCC1A1B1F, 0xFFE24B4A, 1, v -> fl.removeView(box));
+			var bl = new FrameLayout.LayoutParams((int) (52 * d), (int) (52 * d), Gravity.TOP | Gravity.START);
+			bl.setMargins((int) (16 * d), (int) (16 * d), 0, 0);
+			box.addView(back, bl);
+			TextView name = new TextView(ctx);
+			name.setTextColor(0xFFCCCCCC);
+			name.setTextSize(14);
+			name.setGravity(Gravity.CENTER);
+			var nl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+			nl.topMargin = (int) (18 * d);
+			box.addView(name, nl);
+			Runnable upd = () -> {
+				StringBuilder dots = new StringBuilder();
+				for (int i = 0; i < NAMES.length; i++) dots.append(i == sd.style ? "●" : "○").append(' ');
+				name.setText(NAMES[sd.style] + "   " + dots.toString().trim() + "\n‹ kaydırarak değiştirin ›");
+			};
+			sd.onStyle = upd;
+			upd.run();
+			fl.addView(box, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+		}
+	}
+
 	// ---- YouTube tam ekranda: alttaki tutamağı yukarı itince / dokununca sonraki videolar ----
 	public static void seyirFsShown(View cv, android.webkit.WebView wv) {
 		MAPS_H.postDelayed(() -> FsNext.show(cv, wv), 900);
@@ -3330,6 +3691,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 		}
 
+		if (has(s, "hiz gostergesi", "gosterge paneli", "hiz ekrani", "kadran")) {
+			SpeedDash.show(a);
+			return true;
+		}
 		if (has(s, "siradaki sarki ne", "siradaki ne", "sonraki sarki ne", "sirada ne var")) {
 			SeyirMap.speak(YtmDrive.sNext.isEmpty() ? "Sıradaki şarkıyı bilmiyorum" : "Sıradaki şarkı: " + YtmDrive.sNext);
 			return true;
@@ -4502,6 +4867,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		lb.setStroke(dp(1), CARD_STROKE);
 		dialWrap.setBackground(lb);
 		dialWrap.setPadding(dp(10), dp(10), dp(10), dp(10));
+		dialWrap.setOnClickListener(v -> SpeedDash.show(MainActivityDelegate.get(v.getContext())));
 		// Kokpit: solda büyük hız kadranı, sağında bilgi satırı ve küçük ekran
 		LinearLayout cock = row(ctx);
 		cock.addView(dialWrap, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.44f));
@@ -5032,6 +5398,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		dial.addView(ring, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 		FrameLayout dialWrap = new FrameLayout(ctx);
 		dialWrap.addView(dial, new FrameLayout.LayoutParams(dp(200), dp(200), Gravity.CENTER));
+		dialWrap.setOnClickListener(v -> SpeedDash.show(MainActivityDelegate.get(v.getContext())));
 		compass = null;
 		mid.addView(dialWrap, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.27f));
 
@@ -5915,6 +6282,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		dial.addView(ring, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 		FrameLayout dialWrap = new FrameLayout(ctx);
 		dialWrap.addView(dial, new FrameLayout.LayoutParams(dp(230), dp(230), Gravity.CENTER));
+		dialWrap.setOnClickListener(v -> SpeedDash.show(MainActivityDelegate.get(v.getContext())));
 		compass = null;
 		if (gs == 3) {
 			// Spor: sağ altta küçük pusula
