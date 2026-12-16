@@ -6262,6 +6262,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private static void arrived(M m) {
 			MainActivityDelegate a = car();
 			if (a == null) return;
+			// Mesajlar ekranı açıksa kart açılmaz (yazma kutusunun ve sohbetin üstüne binmesin); mesaj listede görünür
+			if (MsgScreen.visible()) {
+				MsgScreen.refresh();
+				if (autoRead(a)) read(m);
+				return;
+			}
 			show(a, m);
 			if (autoRead(a)) read(m);
 		}
@@ -12294,8 +12300,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					SMS_COLS, null, null, "date DESC")) {
 				int rows = 0;
 				while ((c != null) && c.moveToNext() && (l.size() < max) && (rows++ < 4000)) {
-					if (!seenT.add(c.getLong(0)) || (c.getString(1) == null)) continue;
-					l.add(smsRow(ctx, c));
+					if (seenT.contains(c.getLong(0)) || (c.getString(1) == null)) continue;
+					Msgs.M row = smsRow(ctx, c);
+					if (hidden(ctx, row)) continue; // Seyir'den silindi
+					seenT.add(row.tid);
+					l.add(row);
 				}
 			} catch (Throwable ex) {
 				Guard.log("sms-oku", ex);
@@ -12701,6 +12710,113 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			return true;
 		}
 
+		/** Mesajlar ekranı ya da penceresi açık mı (bildirim kartı onun üstüne binmesin). */
+		static boolean visible() {
+			MainActivityDelegate a = (actRef == null) ? null : actRef.get();
+			if (a == null) return false;
+			FrameLayout fl = content(a);
+			View v = (fl == null) ? null : fl.findViewWithTag(TAG);
+			return (v != null) && v.isShown();
+		}
+
+		// ---- Silme: yalnız Seyir'den (WhatsApp'taki ve telefondaki mesajlar yerinde kalır) ----
+		private static final String HIDE = "seyir_msgs_hide";
+
+		private static long clearedAt(Context ctx, String k) {
+			return ctx.getSharedPreferences(HIDE, Context.MODE_PRIVATE).getLong("c|" + k, 0);
+		}
+
+		private static boolean hiddenOne(Context ctx, String k, long at) {
+			return ctx.getSharedPreferences(HIDE, Context.MODE_PRIVATE).contains("o|" + k + "|" + at);
+		}
+
+		static boolean hidden(Context ctx, Msgs.M m) {
+			String k = key(m);
+			return (m.at <= clearedAt(ctx, k)) || hiddenOne(ctx, k, m.at);
+		}
+
+		private static void delConv(Context ctx, String k) {
+			long max = 0;
+			for (Msgs.M x : thread(ctx, k)) max = Math.max(max, x.at);
+			ctx.getSharedPreferences(HIDE, Context.MODE_PRIVATE).edit()
+					.putLong("c|" + k, Math.max(max, System.currentTimeMillis() - 1000)).apply();
+			synchronized (Msgs.list) {
+				Msgs.list.removeIf(x -> key(x).equals(k));
+			}
+			Msgs.persist();
+		}
+
+		private static void delOne(Context ctx, String k, Msgs.M m) {
+			ctx.getSharedPreferences(HIDE, Context.MODE_PRIVATE).edit().putBoolean("o|" + k + "|" + m.at, true).apply();
+			synchronized (Msgs.list) {
+				Msgs.list.removeIf(x -> (x == m) || (key(x).equals(k) && (x.at == m.at) && java.util.Objects.equals(x.text, m.text)));
+			}
+			Msgs.persist();
+		}
+
+		/** "Silinsin mi?" kutusu: ekranın ortasında büyük Sil / Vazgeç. */
+		private static void askDelete(View anchor, String title, String sub, Runnable yes) {
+			View r = anchor.getRootView();
+			FrameLayout fl = (r.findViewById(android.R.id.content) instanceof FrameLayout f) ? f : null;
+			if (fl == null) return;
+			Context ctx = fl.getContext();
+			float d = ctx.getResources().getDisplayMetrics().density;
+			FrameLayout dim = new FrameLayout(ctx);
+			dim.setBackgroundColor(0x99000000);
+			dim.setClickable(true);
+			dim.setElevation(120 * d);
+			dim.setOnClickListener(v -> fl.removeView(dim));
+			LinearLayout box = new LinearLayout(ctx);
+			box.setOrientation(LinearLayout.VERTICAL);
+			box.setClickable(true);
+			int p = (int) (22 * d);
+			box.setPadding(p, p, p, p);
+			GradientDrawable g = new GradientDrawable();
+			g.setCornerRadius(24 * d);
+			g.setColor(THEME_COLORS[themeId][1] | 0xFF000000);
+			g.setStroke((int) (2 * d), 0xFFE24B4A);
+			box.setBackground(g);
+			TextView t = new TextView(ctx);
+			t.setText(title);
+			t.setTextSize(22);
+			t.setTypeface(Typeface.DEFAULT_BOLD);
+			t.setTextColor(TEXT);
+			box.addView(t);
+			TextView st = new TextView(ctx);
+			st.setText(sub);
+			st.setTextSize(15);
+			st.setTextColor(TEXT_DIM);
+			st.setMaxLines(3);
+			st.setEllipsize(android.text.TextUtils.TruncateAt.END);
+			st.setPadding(0, (int) (6 * d), 0, (int) (18 * d));
+			box.addView(st);
+			LinearLayout br = new LinearLayout(ctx);
+			for (int i = 0; i < 2; i++) {
+				boolean del = (i == 0);
+				TextView b = new TextView(ctx);
+				b.setText(del ? "Sil" : "Vazgeç");
+				b.setTextSize(18);
+				b.setTypeface(Typeface.DEFAULT_BOLD);
+				b.setTextColor(Color.WHITE);
+				b.setGravity(Gravity.CENTER);
+				GradientDrawable bg = new GradientDrawable();
+				bg.setCornerRadius(28 * d);
+				bg.setColor(del ? 0xFFD93B3B : 0xFF3A3D44);
+				b.setBackground(bg);
+				b.setOnClickListener(v -> {
+					fl.removeView(dim);
+					if (del) yes.run();
+				});
+				var lp = new LinearLayout.LayoutParams(0, (int) (58 * d), 1f);
+				if (i > 0) lp.leftMargin = (int) (10 * d);
+				br.addView(b, lp);
+			}
+			box.addView(br);
+			dim.addView(box, new FrameLayout.LayoutParams((int) Math.min(fl.getWidth() * 0.85f, 520 * d),
+					ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+			fl.addView(dim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+		}
+
 		/** Yeni mesaj gelince açık ekranı yenile. */
 		static void refresh() {
 			MainActivityDelegate a = (actRef == null) ? null : actRef.get();
@@ -12772,6 +12888,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					if ((filter != 0) && (group(x) != filter)) continue;
 					if (sms && (group(x) == 2)) continue; // SMS'ler telefonun kaydından geliyor
 					if (Msgs.isSelf(x.who, null)) continue; // eski sürümde "Siz" diye kaydedilenler
+					if (hidden(ctx, x)) continue; // Seyir'den silindi
 					m.putIfAbsent(key(x), x);
 				}
 			}
@@ -12791,14 +12908,16 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				try {
 					long tid = Long.parseLong(k.substring(4));
 					smsSeen.add(tid);
-					return smsThread(ctx, tid);
+					java.util.List<Msgs.M> sl = smsThread(ctx, tid);
+					sl.removeIf(x -> hidden(ctx, x));
+					return sl;
 				} catch (Exception ex) {
 					return new java.util.ArrayList<>();
 				}
 			}
 			java.util.List<Msgs.M> l = new java.util.ArrayList<>();
 			synchronized (Msgs.list) {
-				for (Msgs.M x : Msgs.list) if (key(x).equals(k)) l.add(0, x); // eskiden yeniye
+				for (Msgs.M x : Msgs.list) if (key(x).equals(k) && !hidden(ctx, x)) l.add(0, x); // eskiden yeniye
 			}
 			return l;
 		}
@@ -12808,6 +12927,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			FrameLayout fl = (host != null) ? host : content(a);
 			if (fl == null) return;
 			actRef = new java.lang.ref.WeakReference<>(a);
+			Msgs.hide();
 			View old = fl.findViewWithTag(TAG);
 			if ((old != null) && (old.getParent() instanceof ViewGroup og)) og.removeView(old);
 			Context ctx = fl.getContext();
@@ -13100,6 +13220,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					chan = 0;
 					build(a);
 				});
+				r.setOnLongClickListener(v -> {
+					askDelete(v, "Sohbet silinsin mi?", name(m) + "\nYalnız Seyir'den silinir; WhatsApp'ta ve telefonda kalır.", () -> {
+						delConv(ctx, k);
+						if (k.equals(openKey)) openKey = null;
+						SeyirMap.speak("Sohbet silindi");
+						build(a);
+					});
+					return true;
+				});
 				var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 				lp.topMargin = (int) (8 * d);
 				lst.addView(r, lp);
@@ -13193,6 +13322,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				tm.setPadding(0, (int) (4 * d), 0, 0);
 				b.addView(tm);
 				b.setOnClickListener(v -> Msgs.read(x));
+				b.setOnLongClickListener(v -> {
+					askDelete(v, "Mesaj silinsin mi?", x.text, () -> {
+						delOne(ctx, k, x);
+						build(a);
+					});
+					return true;
+				});
 				var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 				lp.topMargin = (int) (8 * d);
 				lp.gravity = x.mine ? Gravity.END : Gravity.START;
