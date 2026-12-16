@@ -3554,6 +3554,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		return false;
 	}
 
+	/** Gemini varsayılan modeli (Google'ın güncel örneklerindeki). */
+	static final String GEMINI_DEF = "gemini-3.8-flash";
+
 	private View buildTaskbar(Context ctx) {
 		taskHome = new java.lang.ref.WeakReference<>(this);
 		openWins.clear();
@@ -7004,43 +7007,68 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				}
 				long since = pollAt;
 				long now = System.currentTimeMillis();
-				int wa = 0;
-				try {
-					android.service.notification.StatusBarNotification[] arr = l.getActiveNotifications();
-					if (arr != null) for (var sbn : arr) {
-						if (sbn.getPackageName().startsWith("com.whatsapp")) wa++;
-						try {
-							// İlk turda eskiler sessiz; sonra yeni gelenler kartla / sesli okunarak
-							onPosted(sbn, (since == 0) || (sbn.getPostTime() <= since));
-						} catch (Throwable ignore) {
+				// Sistemden bildirim listesini almak ana iş parçacığında ekranı dondurabiliyordu (Seyir yanıt vermiyor):
+				// listeyi arka planda al, işlemeyi ana iş parçacığında yap
+				BG.post(() -> {
+					android.service.notification.StatusBarNotification[] arr = activeSafe(l);
+					MAPS_H.post(() -> {
+						int wa = 0;
+						if (arr != null) for (var sbn : arr) {
+							if (sbn.getPackageName().startsWith("com.whatsapp")) wa++;
+							try {
+								// İlk turda eskiler sessiz; sonra yeni gelenler kartla / sesli okunarak
+								onPosted(sbn, (since == 0) || (sbn.getPostTime() <= since));
+							} catch (Throwable ignore) {
+							}
 						}
-					}
-				} catch (Throwable ex) {
-					Guard.log("mesaj-yoklama", ex);
-				}
-				waActive = wa;
-				pollAt = now;
-				MAPS_H.postDelayed(this, 4000);
+						waActive = wa;
+						pollAt = now;
+						if (polling) MAPS_H.postDelayed(POLL, 4000);
+					});
+				});
 			}
 		};
+
+		private static final android.os.Handler BG;
+
+		static {
+			android.os.HandlerThread ht = new android.os.HandlerThread("SeyirNotifPoll");
+			ht.start();
+			BG = new android.os.Handler(ht.getLooper());
+		}
+
+		/** Bildirim listesi; dinleyici sistemden düşmüşse (SecurityException) sessizce bırakır. */
+		private static android.service.notification.StatusBarNotification[] activeSafe(
+				android.service.notification.NotificationListenerService l) {
+			try {
+				return l.getActiveNotifications();
+			} catch (SecurityException ex) {
+				// Dinleyici bağlantısı koptu: yeniden bağlanınca (onListenerConnected) yoklama yeniden başlar
+				if ((notifL != null) && (notifL.get() == l)) notifL = null;
+				polling = false;
+				return null;
+			} catch (Throwable ex) {
+				return null;
+			}
+		}
 
 		/** Bildirim çubuğunda bekleyen mesajları (Seyir kapalıyken gelenler dahil) sessizce ekle. */
 		static void catchUp() {
 			android.service.notification.NotificationListenerService l = (notifL == null) ? null : notifL.get();
 			if (l == null) return;
-			try {
-				android.service.notification.StatusBarNotification[] a = l.getActiveNotifications();
+			BG.post(() -> {
+				android.service.notification.StatusBarNotification[] a = activeSafe(l);
 				if (a == null) return;
-				for (var sbn : a) {
-					try {
-						onPosted(sbn, true);
-					} catch (Throwable ignore) {
+				MAPS_H.post(() -> {
+					for (var sbn : a) {
+						try {
+							onPosted(sbn, true);
+						} catch (Throwable ignore) {
+						}
 					}
-				}
-				MsgScreen.refresh();
-			} catch (Throwable ex) {
-				Guard.log("mesaj-bekleyen", ex);
-			}
+					MsgScreen.refresh();
+				});
+			});
 		}
 
 		static boolean listening() {
@@ -16517,7 +16545,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			o.store = store;
 			o.pref = SeyirAi.GEMINI_MODEL;
 			o.ctitle = "Gemini modeli";
-			o.csubtitle = "Varsayılan: gemini-2.5-flash";
+			o.csubtitle = "Varsayılan: " + GEMINI_DEF;
 			o.trim = true;
 		});
 		ai.addBooleanPref(o -> {
@@ -16718,7 +16746,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.Supplier<String>> GEMINI_KEY =
 				me.aap.utils.pref.PreferenceStore.Pref.s("SEYIR_GEMINI_KEY", "");
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.Supplier<String>> GEMINI_MODEL =
-				me.aap.utils.pref.PreferenceStore.Pref.s("SEYIR_GEMINI_MODEL", "gemini-2.5-flash");
+				me.aap.utils.pref.PreferenceStore.Pref.s("SEYIR_GEMINI_MODEL", "gemini-3.8-flash");
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> SPEAK =
 				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_SPEAK", true);
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> GREET_ON =
@@ -16841,15 +16869,32 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			String key = a.getPrefs().getStringPref(GEMINI_KEY);
 			if ((key == null) || key.trim().isEmpty() || (q == null) || q.trim().isEmpty()) return false;
 			String model = a.getPrefs().getStringPref(GEMINI_MODEL);
-			if ((model == null) || model.trim().isEmpty()) model = "gemini-2.5-flash";
+			// Eski varsayılan (2.5) yeni projelere açık değil: güncel modele geç
+			if ((model == null) || model.trim().isEmpty() || model.trim().equals("gemini-2.5-flash")) model = GEMINI_DEF;
 			String m = model.trim();
 			HomeFragment.say(a, "Düşünüyorum…");
 			new Thread(() -> {
 				String ans;
 				try {
 					ans = gemini(key.trim(), m, q);
+					// Model bu anahtara açık değilse güncel modellerle bir kez daha dene
+					if (ans.startsWith("Gemini hatası") && ans.contains("[model]")) {
+						for (String fb : new String[]{GEMINI_DEF, "gemini-flash-latest"}) {
+							if (fb.equals(m)) continue;
+							ans = gemini(key.trim(), fb, q);
+							if (!ans.startsWith("Gemini hatası")) break;
+						}
+					}
 				} catch (Exception ex) {
-					ans = "Gemini'ye ulaşılamadı: " + ex.getMessage();
+					ans = "Gemini hatası: İnternete ya da Gemini'ye ulaşılamadı.";
+				}
+				if (ans.startsWith("Gemini hatası")) {
+					String detail = ans;
+					MAPS_H.post(() -> Toast.makeText(a.getContext().getApplicationContext(), detail.replace("[model]", ""),
+							Toast.LENGTH_LONG).show());
+					ans = detail.contains("[anahtar]") ? "Gemini anahtarı kabul edilmedi. Ayarlardaki anahtarı kontrol edin."
+							: detail.contains("[kota]") ? "Gemini kullanım sınırı doldu, biraz sonra tekrar deneyin."
+							: "Gemini şu an cevap veremedi.";
 				}
 				String fa = ans;
 				VOICE_H.post(() -> answer(a, fa));
@@ -16873,10 +16918,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		private static String gemini(String key, String model, String q) throws Exception {
+			// Anahtar başlıkta gönderilir (yeni "AQ." anahtarlar da böyle çalışır)
 			java.net.URL u = new java.net.URL("https://generativelanguage.googleapis.com/v1beta/models/" +
-					model + ":generateContent?key=" + java.net.URLEncoder.encode(key, "UTF-8"));
+					model + ":generateContent");
 			java.net.HttpURLConnection c = (java.net.HttpURLConnection) u.openConnection();
 			c.setRequestMethod("POST");
+			c.setRequestProperty("x-goog-api-key", key);
 			c.setConnectTimeout(15000);
 			c.setReadTimeout(30000);
 			c.setDoOutput(true);
@@ -16900,7 +16947,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			org.json.JSONObject res = new org.json.JSONObject(sb.toString());
 			if (code < 200 || code >= 300) {
 				String msg = res.optJSONObject("error") != null ? res.getJSONObject("error").optString("message") : ("" + code);
-				return "Gemini hatası: " + msg;
+				String tag = ((code == 401) || (code == 403) && msg.toLowerCase(java.util.Locale.ROOT).contains("key")) ? "[anahtar]"
+						: (code == 429) ? "[kota]" : ((code == 404) || (code == 400) || (code == 403)) ? "[model]" : "";
+				if (msg.contains("limit: 0")) tag = "[model]";
+				return "Gemini hatası" + tag + ": " + msg;
 			}
 			var cands = res.optJSONArray("candidates");
 			if ((cands == null) || (cands.length() == 0)) return "Cevap gelmedi.";
