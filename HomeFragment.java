@@ -3744,11 +3744,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		crl.leftMargin = dp(12);
 		top.addView(scrollRows(ctx, rows2, 3, 8, 84), crl);
 		root.addView(top, h(1));
-		// Oynatıcı: tam genişlikte, kokpitin altında
+		// Oynatıcı: araç ekranında tam genişlikte; telefonda kısa (yalnız kokpitin altında)
 		if (prefNowPlaying(ctx)) {
 			var nl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 			nl.topMargin = dp(10);
-			root.addView(nowPlayingCard(ctx, true, true), nl);
+			boolean car = false;
+			try {
+				car = MainActivityDelegate.get(ctx).isCarActivity();
+			} catch (Throwable ignore) {
+			}
+			if (car) root.addView(nowPlayingCard(ctx, true, true), nl);
+			else left.addView(nowPlayingCard(ctx, true, true), nl);
 		}
 
 		// ---- Alt: görev çubuğu ----
@@ -7247,7 +7253,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if ((ac.getRemoteInputs() != null) && (ac.getRemoteInputs().length > 0)
 						&& ((m.reply == null) || (ac.getSemanticAction() == android.app.Notification.Action.SEMANTIC_ACTION_REPLY)))
 					m.reply = ac;
-				else if (ac.getSemanticAction() == android.app.Notification.Action.SEMANTIC_ACTION_MARK_AS_READ) m.read = ac;
+				else if ((ac.getSemanticAction() == android.app.Notification.Action.SEMANTIC_ACTION_MARK_AS_READ)
+						|| ((ac.title != null) && ac.title.toString().toLowerCase(TR).matches(".*(okundu|mark as read|okunmuş).*")))
+					m.read = ac;
 			}
 			synchronized (list) {
 				list.add(0, m);
@@ -14006,7 +14014,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			float d = ctx.getResources().getDisplayMetrics().density;
 			boolean win = (fl == host);
 			// Pencerede tek bölme: önce liste, sohbete girince sohbet (geri düğmesiyle listeye)
-			boolean portrait = win || (fl.getHeight() > fl.getWidth());
+			// Ekran yönü: görünüm henüz yeni boyutunu almamış olabilir (döndürmeden hemen sonra); sistem yönüne bak
+			boolean portrait = win || ((fl.getWidth() > 0) && (fl.getHeight() > 0)
+					? (fl.getHeight() > fl.getWidth())
+					: (ctx.getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT));
+			if (!win && (ctx.getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT)
+					&& !a.isCarActivity()) portrait = true;
 			int[] tc = THEME_COLORS[themeId];
 			Msgs.ensureLoaded(ctx);
 			observe(ctx);
@@ -14102,6 +14115,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				}
 			}
 			MsgScreen.imeAware(root, win ? null : rail);
+			if (!win) {
+				final boolean pf = portrait;
+				root.addOnLayoutChangeListener((v, l1, t1, r1, b1, ol, ot, or, ob) -> {
+					int w = r1 - l1, hh = b1 - t1;
+					if ((w > 0) && (hh > 0) && ((hh > w) != pf) && v.isAttachedToWindow()) v.post(() -> build(a)); // yön değişti: yeniden diz
+				});
+			}
 		}
 
 		private static GradientDrawable card(float d, boolean sel) {
@@ -14350,7 +14370,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				last = th.get(i);
 				break;
 			}
-			for (Msgs.M x : th) x.seen = true;
+			// Seyir'de okununca WhatsApp'ta da "okundu" say: karşı taraf mavi tiki görür, telefondaki bildirim kalkar
+			for (Msgs.M x : th) {
+				if (!x.seen && !x.mine && (x.read != null)) {
+					try {
+						x.read.actionIntent.send();
+					} catch (Throwable ignore) {
+					}
+					for (Msgs.M y : th) if (y.read == x.read) y.read = null;
+				}
+				x.seen = true;
+			}
 			Msgs.persist();
 			final Msgs.M lastF = last;
 
