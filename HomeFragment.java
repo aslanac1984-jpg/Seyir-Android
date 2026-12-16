@@ -13800,8 +13800,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			return t;
 		}
 
-		private static EditText field(Context ctx, float d, String hint) {
-			EditText e = new EditText(ctx);
+		private static android.widget.EditText field(Context ctx, float d, String hint) {
+			android.widget.EditText e = new android.widget.EditText(ctx);
 			e.setHint(hint);
 			e.setHintTextColor(TEXT_DIM);
 			e.setTextColor(TEXT);
@@ -13813,7 +13813,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			return e;
 		}
 
-		private static double num(EditText e) {
+		private static double num(android.widget.EditText e) {
 			try {
 				return Double.parseDouble(e.getText().toString().trim().replace(" ", "").replace(",", "."));
 			} catch (Throwable ex) {
@@ -13890,8 +13890,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			LinearLayout fr = new LinearLayout(ctx);
 			fr.setGravity(Gravity.CENTER_VERTICAL);
 			fr.setPadding(0, (int) (10 * d), 0, 0);
-			EditText eL = field(ctx, d, "Litre");
-			EditText eT = field(ctx, d, "Tutar ₺");
+			android.widget.EditText eL = field(ctx, d, "Litre");
+			android.widget.EditText eT = field(ctx, d, "Tutar ₺");
 			int fh = (int) (56 * d);
 			fr.addView(eL, new LinearLayout.LayoutParams(0, fh, 1f));
 			var tlp = new LinearLayout.LayoutParams(0, fh, 1f);
