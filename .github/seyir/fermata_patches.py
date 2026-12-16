@@ -745,3 +745,10 @@ patch("fermata/src/main/AndroidManifest.xml",
       "    <uses-permission android:name=\"android.permission.ANSWER_PHONE_CALLS\" />\n"
       "    <!-- seyirPhonePerms --><!-- seyirSmsPerm --><!-- seyirReadSms --><!-- seyirAnswerCalls -->\n",
       "seyirAnswerCalls")
+
+# Seyir: WhatsApp videolarini oynatmak icin dosya erisimi (seyirAllFiles)
+patch("fermata/src/main/AndroidManifest.xml",
+      "    <!-- seyirPhonePerms --><!-- seyirSmsPerm --><!-- seyirReadSms --><!-- seyirAnswerCalls -->\n",
+      "    <uses-permission android:name=\"android.permission.MANAGE_EXTERNAL_STORAGE\" />\n"
+      "    <!-- seyirPhonePerms --><!-- seyirSmsPerm --><!-- seyirReadSms --><!-- seyirAnswerCalls --><!-- seyirAllFiles -->\n",
+      "seyirAllFiles")

@@ -750,6 +750,308 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	}
 
 	/** Şimdi çalıyor kartı: üstte simge + ad + durum, altta önceki / oynat-duraklat / sonraki. */
+	// ---- WhatsApp videoları: WhatsApp'ın indirdiği klasörden; Seyir'de tam ekran (araç dururken görüntü) ----
+	static final class WaVideo {
+		private static final String TAG = "seyir_wavideo";
+		private static java.util.List<java.io.File> cache;
+		private static long cacheAt;
+		private static final java.util.Map<String, android.graphics.Bitmap> THUMB = new java.util.HashMap<>();
+		private static final java.util.concurrent.ExecutorService EX = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+		static boolean ok(Context ctx) {
+			if (android.os.Build.VERSION.SDK_INT >= 30) return android.os.Environment.isExternalStorageManager();
+			return ctx.checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+					== android.content.pm.PackageManager.PERMISSION_GRANTED;
+		}
+
+		static void grant(Context ctx, Runnable done) {
+			if (!seyirShizukuReady()) {
+				try {
+					Intent i = new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+							android.net.Uri.parse("package:" + ctx.getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+					ctx.startActivity(i);
+				} catch (Throwable ex) {
+					Toast.makeText(ctx, "Telefonda Ayarlar > Seyir > Tüm dosyalara erişim'i açın", Toast.LENGTH_LONG).show();
+				}
+				return;
+			}
+			String p = ctx.getPackageName();
+			new Thread(() -> {
+				seyirShell("appops set " + p + " MANAGE_EXTERNAL_STORAGE allow");
+				seyirShell("pm grant " + p + " android.permission.READ_EXTERNAL_STORAGE");
+				MAPS_H.postDelayed(done, 800);
+			}, "SeyirFilesPerm").start();
+		}
+
+		static java.util.List<java.io.File> list() {
+			long now = SystemClock.uptimeMillis();
+			if ((cache != null) && (now - cacheAt < 10000)) return cache;
+			java.util.List<java.io.File> l = new java.util.ArrayList<>();
+			String root = android.os.Environment.getExternalStorageDirectory().getPath();
+			String[] dirs = {root + "/Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Video",
+					root + "/WhatsApp/Media/WhatsApp Video",
+					root + "/Android/media/com.whatsapp.w4b/WhatsApp Business/Media/WhatsApp Business Video"};
+			for (String d : dirs) {
+				java.io.File[] fs = new java.io.File(d).listFiles();
+				if (fs == null) continue;
+				for (java.io.File f : fs) {
+					String n = f.getName().toLowerCase(java.util.Locale.ROOT);
+					if (f.isFile() && (f.length() > 0) && (n.endsWith(".mp4") || n.endsWith(".3gp") || n.endsWith(".mkv")
+							|| n.endsWith(".webm") || n.endsWith(".mov"))) l.add(f);
+				}
+			}
+			l.sort((x, y) -> Long.compare(y.lastModified(), x.lastModified()));
+			cache = l;
+			cacheAt = now;
+			return l;
+		}
+
+		/** Mesajla aynı anlarda (3 dk içinde) inen video. */
+		static java.io.File near(long at) {
+			java.io.File best = null;
+			long bd = 180000;
+			for (java.io.File f : list()) {
+				long dd = Math.abs(f.lastModified() - at);
+				if (dd < bd) {
+					bd = dd;
+					best = f;
+				}
+			}
+			return best;
+		}
+
+		static void thumb(ImageView iv, java.io.File f) {
+			String k = f.getPath();
+			iv.setTag(k);
+			android.graphics.Bitmap b = THUMB.get(k);
+			if (b != null) {
+				iv.setImageBitmap(b);
+				return;
+			}
+			EX.execute(() -> {
+				android.graphics.Bitmap bm = null;
+				try {
+					if (android.os.Build.VERSION.SDK_INT >= 29)
+						bm = android.media.ThumbnailUtils.createVideoThumbnail(f, new android.util.Size(320, 180), null);
+				} catch (Throwable ignore) {
+				}
+				android.graphics.Bitmap fb = bm;
+				if (fb != null) iv.post(() -> {
+					THUMB.put(k, fb);
+					if (k.equals(iv.getTag())) iv.setImageBitmap(fb);
+				});
+			});
+		}
+
+		static String when(long t) {
+			java.util.Calendar c = java.util.Calendar.getInstance(), n = java.util.Calendar.getInstance();
+			c.setTimeInMillis(t);
+			String hm = new java.text.SimpleDateFormat("HH:mm", TR).format(new java.util.Date(t));
+			if (c.get(java.util.Calendar.DAY_OF_YEAR) == n.get(java.util.Calendar.DAY_OF_YEAR)
+					&& c.get(java.util.Calendar.YEAR) == n.get(java.util.Calendar.YEAR)) return "Bugün " + hm;
+			n.add(java.util.Calendar.DAY_OF_YEAR, -1);
+			if (c.get(java.util.Calendar.DAY_OF_YEAR) == n.get(java.util.Calendar.DAY_OF_YEAR)
+					&& c.get(java.util.Calendar.YEAR) == n.get(java.util.Calendar.YEAR)) return "Dün " + hm;
+			return new java.text.SimpleDateFormat("d MMM HH:mm", TR).format(new java.util.Date(t));
+		}
+
+		/** Mesajlar'daki "Videolar" bölümü. */
+		static void into(MainActivityDelegate a, Context ctx, float d, LinearLayout lst, Runnable rebuild) {
+			TextView info = new TextView(ctx);
+			info.setTextSize(14);
+			info.setTextColor(TEXT_DIM);
+			info.setPadding((int) (4 * d), (int) (12 * d), 0, (int) (6 * d));
+			if (!ok(ctx)) {
+				info.setText("WhatsApp'ın indirdiği videoları görmek için Seyir'e dosya erişimi gerekiyor.");
+				lst.addView(info);
+				TextView b = new TextView(ctx);
+				b.setText("Erişim ver");
+				b.setTextSize(16);
+				b.setTypeface(Typeface.DEFAULT_BOLD);
+				b.setTextColor(0xFF111214);
+				b.setGravity(Gravity.CENTER);
+				GradientDrawable g = new GradientDrawable();
+				g.setCornerRadius(24 * d);
+				g.setColor(AMBER);
+				b.setBackground(g);
+				b.setOnClickListener(v -> grant(ctx, () -> {
+					cache = null;
+					rebuild.run();
+				}));
+				lst.addView(b, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (52 * d)));
+				return;
+			}
+			java.util.List<java.io.File> fs = list();
+			if (fs.isEmpty()) {
+				info.setText("Henüz video yok. WhatsApp'ta Ayarlar > Depolama ve veriler > Otomatik medya indirme > "
+						+ "Videolar açık olmalı; gelen videolar burada çıkar.");
+				lst.addView(info);
+				return;
+			}
+			info.setText("Gelen videolar (en yeni üstte) · araç dururken görüntülü oynar");
+			lst.addView(info);
+			for (int i = 0; (i < fs.size()) && (i < 40); i++) {
+				java.io.File f = fs.get(i);
+				LinearLayout r = new LinearLayout(ctx);
+				r.setGravity(Gravity.CENTER_VERTICAL);
+				r.setPadding((int) (8 * d), (int) (8 * d), (int) (12 * d), (int) (8 * d));
+				r.setBackground(MsgScreen.card(d, false));
+				FrameLayout tb = new FrameLayout(ctx);
+				ImageView iv = new ImageView(ctx);
+				iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+				iv.setBackgroundColor(0xFF000000);
+				iv.setClipToOutline(true);
+				iv.setOutlineProvider(new android.view.ViewOutlineProvider() {
+					@Override
+					public void getOutline(View v, android.graphics.Outline o) {
+						o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), 10 * d);
+					}
+				});
+				tb.addView(iv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+				ImageView pl = new ImageView(ctx);
+				pl.setImageDrawable(new LineIcon(IC_PLAY2, 0xFFFFFFFF, (int) (2 * d)));
+				tb.addView(pl, new FrameLayout.LayoutParams((int) (28 * d), (int) (28 * d), Gravity.CENTER));
+				thumb(iv, f);
+				r.addView(tb, new LinearLayout.LayoutParams((int) (128 * d), (int) (72 * d)));
+				LinearLayout tx = new LinearLayout(ctx);
+				tx.setOrientation(LinearLayout.VERTICAL);
+				tx.setPadding((int) (12 * d), 0, 0, 0);
+				TextView t1 = new TextView(ctx);
+				t1.setText(when(f.lastModified()));
+				t1.setTextSize(17);
+				t1.setTypeface(Typeface.DEFAULT_BOLD);
+				t1.setTextColor(TEXT);
+				TextView t2 = new TextView(ctx);
+				t2.setText(String.format(TR, "%.1f MB", f.length() / 1048576.0));
+				t2.setTextSize(14);
+				t2.setTextColor(TEXT_DIM);
+				tx.addView(t1);
+				tx.addView(t2);
+				r.addView(tx, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+				r.setOnClickListener(v -> play(a, f));
+				var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+				lp.topMargin = (int) (8 * d);
+				lst.addView(r, lp);
+			}
+		}
+
+		/** Tam ekran oynatıcı. Araç hareket ederken görüntü kapanır, ses devam eder. */
+		static void play(MainActivityDelegate a, java.io.File f) {
+			View cv = a.findViewById(android.R.id.content);
+			if (!(cv instanceof FrameLayout fl)) return;
+			Context ctx = fl.getContext();
+			float d = ctx.getResources().getDisplayMetrics().density;
+			View old = fl.findViewWithTag(TAG);
+			if (old != null) fl.removeView(old);
+			// Çalan radyo / müzik dursun
+			try {
+				var cb = a.getMediaSessionCallback();
+				if ((cb != null) && cb.isPlaying()) cb.onPause();
+				seyirYtmMedia(2, false);
+			} catch (Throwable ignore) {
+			}
+			FrameLayout root = new FrameLayout(ctx);
+			root.setTag(TAG);
+			root.setBackgroundColor(Color.BLACK);
+			root.setClickable(true);
+			root.setElevation(130 * d);
+			android.widget.VideoView vv = new android.widget.VideoView(ctx);
+			root.addView(vv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+			TextView block = new TextView(ctx);
+			block.setText("Araç hareket halinde\nGörüntü kapalı, ses devam ediyor");
+			block.setTextSize(20);
+			block.setTypeface(Typeface.DEFAULT_BOLD);
+			block.setTextColor(Color.WHITE);
+			block.setGravity(Gravity.CENTER);
+			block.setBackgroundColor(Color.BLACK);
+			block.setVisibility(View.GONE);
+			root.addView(block, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+			// Alt çubuk: kapat · oynat/duraklat · ilerleme · süre
+			LinearLayout bar = new LinearLayout(ctx);
+			bar.setGravity(Gravity.CENTER_VERTICAL);
+			int bp = (int) (14 * d);
+			bar.setPadding(bp, bp, bp, bp);
+			bar.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{0xE6000000, 0x00000000}));
+			View close = Dock.circle(ctx, d, IC_CLOSE, 54, 0xFFFF6B6B, 0xCC1A1B1F, 0xFFE24B4A, 1, null);
+			LineIcon pi = new LineIcon(IC_PAUSE, 0xFF111214, (int) (2 * d));
+			ImageView pp = new ImageView(ctx);
+			pp.setImageDrawable(pi);
+			int ppp = (int) (14 * d);
+			pp.setPadding(ppp, ppp, ppp, ppp);
+			GradientDrawable pg = new GradientDrawable();
+			pg.setShape(GradientDrawable.OVAL);
+			pg.setColor(AMBER);
+			pp.setBackground(pg);
+			android.widget.SeekBar sk = new android.widget.SeekBar(ctx);
+			sk.setMax(1000);
+			TextView tm = new TextView(ctx);
+			tm.setTextColor(Color.WHITE);
+			tm.setTextSize(15);
+			tm.setTypeface(Typeface.DEFAULT_BOLD);
+			bar.addView(close, new LinearLayout.LayoutParams((int) (54 * d), (int) (54 * d)));
+			var pl = new LinearLayout.LayoutParams((int) (60 * d), (int) (60 * d));
+			pl.leftMargin = (int) (14 * d);
+			bar.addView(pp, pl);
+			bar.addView(sk, new LinearLayout.LayoutParams(0, (int) (44 * d), 1f));
+			bar.addView(tm);
+			root.addView(bar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+			fl.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+			Runnable[] tick = new Runnable[1];
+			Runnable shut = () -> {
+				MAPS_H.removeCallbacks(tick[0]);
+				try {
+					vv.stopPlayback();
+				} catch (Throwable ignore) {
+				}
+				fl.removeView(root);
+			};
+			close.setOnClickListener(v -> shut.run());
+			pp.setOnClickListener(v -> {
+				if (vv.isPlaying()) vv.pause();
+				else vv.start();
+				pi.setType(vv.isPlaying() ? IC_PAUSE : IC_PLAY2);
+				pp.invalidate();
+			});
+			sk.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+				public void onProgressChanged(android.widget.SeekBar s, int p, boolean user) {
+					if (user && (vv.getDuration() > 0)) vv.seekTo((int) ((long) vv.getDuration() * p / 1000));
+				}
+
+				public void onStartTrackingTouch(android.widget.SeekBar s) {
+				}
+
+				public void onStopTrackingTouch(android.widget.SeekBar s) {
+				}
+			});
+			vv.setOnCompletionListener(mp -> {
+				pi.setType(IC_PLAY2);
+				pp.invalidate();
+			});
+			vv.setOnErrorListener((mp, w, e) -> {
+				Toast.makeText(ctx, "Video oynatılamadı", Toast.LENGTH_SHORT).show();
+				shut.run();
+				return true;
+			});
+			tick[0] = () -> {
+				if (!root.isAttachedToWindow()) return;
+				int dur = vv.getDuration(), pos = vv.getCurrentPosition();
+				if (dur > 0) {
+					sk.setProgress((int) ((long) pos * 1000 / dur));
+					tm.setText(String.format(java.util.Locale.ROOT, "  %d:%02d / %d:%02d", pos / 60000, (pos / 1000) % 60, dur / 60000, (dur / 1000) % 60));
+				}
+				boolean moving = Extra.speedKmh > 8;
+				block.setVisibility(moving ? View.VISIBLE : View.GONE);
+				MAPS_H.postDelayed(tick[0], 500);
+			};
+			vv.setVideoURI(android.net.Uri.fromFile(f));
+			vv.setOnPreparedListener(mp -> {
+				vv.start();
+				tick[0].run();
+			});
+		}
+	}
+
 	// ---- Ev / iş: tek dokunuşla navigasyon; istenirse seçilen kişiye otomatik "Yoldayım" ----
 	static final class Places {
 		private static final String P = "seyir_places";
@@ -12823,7 +13125,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 		// Gruplar: 0 tümü, 1 WhatsApp, 2 Mesajlar (SMS), 3 diğer uygulamalar
 		private static int filter;
-		private static final String[] GROUPS = {"Tümü", "WhatsApp", "Mesajlar", "Diğer"};
+		private static final String[] GROUPS = {"Tümü", "WhatsApp", "Mesajlar", "Diğer", "🎥 Videolar"};
 
 		static int group(Msgs.M m) {
 			String p = (m.pkg == null) ? "" : m.pkg;
@@ -13721,7 +14023,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				nl.leftMargin = (int) (8 * d);
 				head.addView(nw, nl);
 			}
-			int[] gcol = {AMBER, 0xFF25D366, 0xFF5AA9F0, 0xFFAFA9EC};
+			int[] gcol = {AMBER, 0xFF25D366, 0xFF5AA9F0, 0xFFAFA9EC, 0xFFED93B1};
 			for (int i = 0; i < GROUPS.length; i++) {
 				final int gi = i;
 				boolean on = (filter == i);
@@ -13763,6 +14065,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					waIn = true;
 					break;
 				}
+			}
+			if (filter == 4) {
+				WaVideo.into(a, ctx, d, lst, () -> build(a));
+				return col;
 			}
 			if ((filter == 1) && (cv.isEmpty() || !waIn)) waHelp(a, ctx, d, lst);
 			if (cv.isEmpty() && (filter != 1)) {
@@ -13938,6 +14244,27 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				tm.setTextColor(TEXT_DIM);
 				tm.setPadding(0, (int) (4 * d), 0, 0);
 				b.addView(tm);
+				if (!x.mine && (group(x) == 1) && (x.text != null)
+						&& x.text.matches("(?is).*(\uD83C\uDFA5|\uD83D\uDCF9|video).*") && WaVideo.ok(ctx)) {
+					java.io.File vf = WaVideo.near(x.at);
+					if (vf != null) {
+						TextView vb = new TextView(ctx);
+						vb.setText("▶  Videoyu oynat");
+						vb.setTextSize(15);
+						vb.setTypeface(Typeface.DEFAULT_BOLD);
+						vb.setTextColor(0xFF111214);
+						vb.setGravity(Gravity.CENTER);
+						vb.setPadding((int) (16 * d), 0, (int) (16 * d), 0);
+						GradientDrawable vg = new GradientDrawable();
+						vg.setCornerRadius(20 * d);
+						vg.setColor(AMBER);
+						vb.setBackground(vg);
+						vb.setOnClickListener(v -> WaVideo.play(a, vf));
+						var vl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (42 * d));
+						vl.topMargin = (int) (6 * d);
+						b.addView(vb, vl);
+					}
+				}
 				b.setOnClickListener(v -> Msgs.read(x));
 				b.setOnLongClickListener(v -> {
 					askDelete(v, "Mesaj silinsin mi?", x.text, () -> {
