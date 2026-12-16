@@ -327,6 +327,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		headerView = null;
 		winLayer = null;
 		taskBadge = null;
+		taskMini = null;
+		liveViews.clear();
 		Phone.host = null;
 		MsgScreen.host = null;
 		releaseMap();
@@ -748,6 +750,317 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	}
 
 	/** Şimdi çalıyor kartı: üstte simge + ad + durum, altta önceki / oynat-duraklat / sonraki. */
+	// ---- Mini oynatıcı: her ekranın alt çubuğunda kapak · ad · önceki / oynat / sonraki (kaydırınca geçer) ----
+	static final class Mini {
+		static final String TAG = "seyir_mini";
+		private static final java.util.Map<String, android.graphics.Bitmap> ART = new java.util.HashMap<>();
+		private static final java.util.Set<String> loading = new java.util.HashSet<>();
+
+		/** 0: yok, 1: YouTube Müzik, 2: Seyir oynatıcısı (radyo, TV, müzik). */
+		static int src(MainActivityDelegate a) {
+			var cb = a.getMediaSessionCallback();
+			boolean fp = (cb != null) && cb.isPlaying() && (cb.getCurrentItem() != null);
+			if (YtmDrive.sHasSong && YtmDrive.sPlaying) return 1;
+			if (fp) return 2;
+			if ((cb != null) && (cb.getCurrentItem() != null) && hasPlayback(cb)) return 2;
+			if (YtmDrive.sHasSong && (SystemClock.uptimeMillis() - YtmDrive.lastPlayingAt < 30 * 60000L)) return 1;
+			return 0;
+		}
+
+		static void cmd(MainActivityDelegate a, int k) { // 0 oynat/duraklat, 1 sonraki, -1 önceki
+			int s = src(a);
+			if (s == 1) {
+				seyirYtmMedia((k == 0) ? 1 : (k > 0) ? 3 : 4, false);
+				return;
+			}
+			var cb = a.getMediaSessionCallback();
+			if (cb == null) return;
+			if (k > 0) cb.onSkipToNext();
+			else if (k < 0) cb.onSkipToPrevious();
+			else if (cb.isPlaying()) cb.onPause();
+			else if (cb.getCurrentItem() != null) cb.onPlay();
+		}
+
+		/** Kaydırma: sola → sonraki, sağa → önceki (dokunma / tıklama bozulmaz). */
+		@SuppressWarnings("ClickableViewAccessibility")
+		static void swipe(View v, Runnable next, Runnable prev) {
+			float d = v.getResources().getDisplayMetrics().density;
+			android.view.GestureDetector g = new android.view.GestureDetector(v.getContext(),
+					new android.view.GestureDetector.SimpleOnGestureListener() {
+						@Override
+						public boolean onDown(@NonNull android.view.MotionEvent e) {
+							return true;
+						}
+
+						@Override
+						public boolean onFling(android.view.MotionEvent e1, @NonNull android.view.MotionEvent e2, float vx, float vy) {
+							if (e1 == null) return false;
+							float dx = e2.getX() - e1.getX(), dy = e2.getY() - e1.getY();
+							if ((Math.abs(dx) < 60 * d) || (Math.abs(dx) < Math.abs(dy) * 1.5f)) return false;
+							v.animate().translationX(Math.signum(dx) * 30 * d).alpha(0.4f).setDuration(110)
+									.withEndAction(() -> {
+										v.setTranslationX(-Math.signum(dx) * 30 * d);
+										v.animate().translationX(0).alpha(1f).setDuration(160).start();
+									}).start();
+							if (dx < 0) next.run();
+							else prev.run();
+							return true;
+						}
+					});
+			if (!v.isClickable()) v.setClickable(true); // yoksa dokunmanın devamı gelmez
+			v.setOnTouchListener((vv, e) -> g.onTouchEvent(e) && (e.getActionMasked() != android.view.MotionEvent.ACTION_DOWN));
+		}
+
+		static LinearLayout make(MainActivityDelegate a, Context ctx, float d) {
+			LinearLayout m = new LinearLayout(ctx);
+			m.setTag(TAG);
+			m.setGravity(Gravity.CENTER_VERTICAL);
+			m.setPadding((int) (5 * d), (int) (4 * d), (int) (6 * d), (int) (4 * d));
+			GradientDrawable bg = new GradientDrawable();
+			bg.setCornerRadius(26 * d);
+			bg.setColor(0xFF22242A);
+			bg.setStroke((int) d, AMBER & 0x66FFFFFF);
+			m.setBackground(bg);
+			m.setVisibility(View.GONE);
+			ImageView art = new ImageView(ctx);
+			art.setTag("art");
+			art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+			art.setClipToOutline(true);
+			art.setOutlineProvider(new android.view.ViewOutlineProvider() {
+				@Override
+				public void getOutline(View v, android.graphics.Outline o) {
+					o.setOval(0, 0, v.getWidth(), v.getHeight());
+				}
+			});
+			m.addView(art, new LinearLayout.LayoutParams((int) (40 * d), (int) (40 * d)));
+			LinearLayout tx = new LinearLayout(ctx);
+			tx.setOrientation(LinearLayout.VERTICAL);
+			tx.setPadding((int) (9 * d), 0, (int) (6 * d), 0);
+			TextView t = new TextView(ctx);
+			t.setTag("t");
+			t.setTextSize(15);
+			t.setTypeface(Typeface.DEFAULT_BOLD);
+			t.setTextColor(Color.WHITE);
+			t.setSingleLine(true);
+			t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+			TextView s = new TextView(ctx);
+			s.setTag("s");
+			s.setTextSize(12);
+			s.setTextColor(TEXT_DIM);
+			s.setSingleLine(true);
+			s.setEllipsize(android.text.TextUtils.TruncateAt.END);
+			tx.addView(t);
+			tx.addView(s);
+			m.addView(tx, new LinearLayout.LayoutParams((int) (170 * d), ViewGroup.LayoutParams.WRAP_CONTENT));
+			ImageView play = new ImageView(ctx);
+			play.setTag("p");
+			play.setImageDrawable(new LineIcon(IC_PLAY2, 0xFF111214, (int) (2 * d)));
+			int pp = (int) (11 * d);
+			play.setPadding(pp, pp, pp, pp);
+			GradientDrawable pg = new GradientDrawable();
+			pg.setShape(GradientDrawable.OVAL);
+			pg.setColor(AMBER);
+			play.setBackground(pg);
+			play.setOnClickListener(v -> {
+				cmd(a, 0);
+				v.postDelayed(() -> update(m, a), 500);
+			});
+			m.addView(play, new LinearLayout.LayoutParams((int) (42 * d), (int) (42 * d)));
+			ImageView nx = new ImageView(ctx);
+			nx.setImageDrawable(new LineIcon(IC_NEXT, 0xFFFFFFFF, (int) (2 * d)));
+			int np = (int) (10 * d);
+			nx.setPadding(np, np, np, np);
+			nx.setOnClickListener(v -> {
+				cmd(a, 1);
+				v.postDelayed(() -> update(m, a), 700);
+			});
+			var nl = new LinearLayout.LayoutParams((int) (42 * d), (int) (42 * d));
+			nl.leftMargin = (int) (4 * d);
+			m.addView(nx, nl);
+			m.setClickable(true);
+			m.setOnClickListener(v -> openPlayer(a));
+			swipe(m, () -> {
+				cmd(a, 1);
+				m.postDelayed(() -> update(m, a), 700);
+			}, () -> {
+				cmd(a, -1);
+				m.postDelayed(() -> update(m, a), 700);
+			});
+			return m;
+		}
+
+		static void openPlayer(MainActivityDelegate a) {
+			int s = src(a);
+			if (s == 1) openWebStatic(a, "https://music.youtube.com");
+			else if (s == 2) {
+				try {
+					a.goToCurrent();
+				} catch (Throwable ignore) {
+				}
+			}
+		}
+
+		/** Mini oynatıcıyı günceller; göster: false ise (o ekranda zaten büyük oynatıcı var) gizler. */
+		static void update(View m, MainActivityDelegate a) {
+			update(m, a, true);
+		}
+
+		static void update(View m, MainActivityDelegate a, boolean show) {
+			if (m == null) return;
+			int s = show ? src(a) : 0;
+			if ((s == 1) && (YtmDrive.lastWeb != null) && (YtmDrive.lastWeb.get() != null)
+					&& YtmDrive.lastWeb.get().isShown()) s = 0; // YouTube Müzik ekranındayız
+			if (s == 0) {
+				if (m.getVisibility() != View.GONE) m.setVisibility(View.GONE);
+				return;
+			}
+			if (m.getVisibility() != View.VISIBLE) m.setVisibility(View.VISIBLE);
+			TextView t = m.findViewWithTag("t"), sb = m.findViewWithTag("s");
+			ImageView art = m.findViewWithTag("art"), p = m.findViewWithTag("p");
+			String tt, ss, key;
+			boolean playing;
+			PlayableItem item = null;
+			if (s == 1) {
+				tt = YtmDrive.sTitle.isEmpty() ? "YouTube Müzik" : YtmDrive.sTitle;
+				ss = YtmDrive.sArtist.isEmpty() ? "YouTube Müzik" : YtmDrive.sArtist;
+				playing = YtmDrive.sPlaying;
+				key = YtmDrive.sArt;
+			} else {
+				var cb = a.getMediaSessionCallback();
+				item = cb.getCurrentItem();
+				playing = cb.isPlaying();
+				tt = (item == null) ? "" : String.valueOf(item.getName());
+				ss = playing ? (((item != null) && item.isStream()) ? "Canlı yayın" : "Çalıyor") : "Duraklatıldı";
+				key = (item == null) ? "" : "f:" + item.getId();
+			}
+			if (!tt.contentEquals(t.getText())) t.setText(tt);
+			if (!ss.contentEquals(sb.getText())) sb.setText(ss);
+			Object pt = p.getTag(R.id.home_fragment);
+			if (!Boolean.valueOf(playing).equals(pt)) {
+				p.setTag(R.id.home_fragment, playing);
+				((LineIcon) p.getDrawable()).setType(playing ? IC_PAUSE : IC_PLAY2);
+				p.invalidate();
+			}
+			if (!key.equals(art.getTag(R.id.home_fragment))) {
+				art.setTag(R.id.home_fragment, key);
+				float d = m.getResources().getDisplayMetrics().density;
+				android.graphics.Bitmap b = ART.get(key);
+				if (b != null) {
+					art.setPadding(0, 0, 0, 0);
+					art.setImageBitmap(b);
+				} else {
+					int ip = (int) (9 * d);
+					art.setPadding(ip, ip, ip, ip);
+					art.setImageDrawable(new LineIcon(IC_RADIO, AMBER, (int) (2 * d)));
+					GradientDrawable ag = new GradientDrawable();
+					ag.setShape(GradientDrawable.OVAL);
+					ag.setColor(0xFF34363D);
+					art.setBackground(ag);
+					load(art, key, item);
+				}
+			}
+		}
+
+		private static void load(ImageView art, String key, PlayableItem item) {
+			if (key.isEmpty() || !loading.add(key)) return;
+			java.util.function.Consumer<android.graphics.Bitmap> done = b -> art.post(() -> {
+				loading.remove(key);
+				if (b == null) return;
+				ART.put(key, b);
+				if (key.equals(art.getTag(R.id.home_fragment))) {
+					art.setPadding(0, 0, 0, 0);
+					art.setImageBitmap(b);
+				}
+			});
+			if (item == null) {
+				new Thread(() -> done.accept(YtmDrive.fetchBitmap(key)), "SeyirMiniArt").start();
+				return;
+			}
+			try {
+				item.getIconUri().main().onSuccess(uri -> {
+					if ((uri == null) || "android.resource".equals(uri.getScheme())) {
+						loading.remove(key);
+						return;
+					}
+					item.getLib().getBitmap(uri.toString(), true, false).main().onSuccess(done::accept);
+				});
+			} catch (Throwable ex) {
+				loading.remove(key);
+			}
+		}
+	}
+
+	/** Canlı kart bilgisi: kartın altında o anki durum (boşsa normal alt yazı). */
+	static String live(Context ctx, int i) {
+		try {
+			switch (i) {
+				case 10 -> {
+					if (YtmDrive.sHasSong && !YtmDrive.sTitle.isEmpty()) return (YtmDrive.sPlaying ? "♪ " : "❚❚ ") + YtmDrive.sTitle;
+				}
+				case 12 -> {
+					java.util.List<Fuel.E> es = Fuel.load(ctx);
+					if (es.isEmpty()) return "";
+					double[] per = new double[es.size()];
+					double[] cs = Fuel.cons(es, per);
+					if (!Double.isNaN(cs[0])) return String.format(TR, "%.1f L/100 km", cs[0]);
+					return "Son dolum " + String.format(TR, "%.0f L", es.get(es.size() - 1).l);
+				}
+				case 13 -> {
+					double[] p = Park.saved(ctx);
+					if ((p == null) || Double.isNaN(Extra.lat)) return "";
+					float[] r = new float[1];
+					Location.distanceBetween(Extra.lat, Extra.lon, p[0], p[1], r);
+					if (r[0] < 40) return "Arabanın yanındasınız";
+					return (r[0] < 1000) ? String.format(TR, "%.0f m uzakta", r[0]) : String.format(TR, "%.1f km uzakta", r[0] / 1000);
+				}
+				case 15 -> {
+					int n = unreadMsgs();
+					if (n > 0) return n + " okunmamış";
+				}
+				default -> {
+				}
+			}
+		} catch (Throwable ignore) {
+		}
+		return "";
+	}
+
+	static int unreadMsgs() {
+		int n = 0;
+		java.util.Set<String> seen = new java.util.HashSet<>();
+		synchronized (Msgs.list) {
+			for (Msgs.M x : Msgs.list)
+				if (!x.mine && !x.seen && seen.add(MsgScreen.key(x))) n++;
+		}
+		return n;
+	}
+
+	private final java.util.List<Object[]> liveViews = new java.util.ArrayList<>();
+	private LinearLayout taskMini;
+	private long liveAt;
+
+	private void refreshLive() {
+		long now = SystemClock.uptimeMillis();
+		if (now - liveAt < 4000) return;
+		liveAt = now;
+		Context ctx = getContext();
+		if (ctx == null) return;
+		for (Object[] o : liveViews) {
+			TextView tv = (TextView) o[0];
+			int i = (Integer) o[1];
+			String l = live(ctx, i);
+			String def = (String) o[2];
+			String show = l.isEmpty() ? def : l;
+			if ((show == null) || show.isEmpty()) {
+				if (tv.getVisibility() != View.GONE) tv.setVisibility(View.GONE);
+				continue;
+			}
+			if (tv.getVisibility() != View.VISIBLE) tv.setVisibility(View.VISIBLE);
+			if (!show.contentEquals(tv.getText())) tv.setText(show);
+			tv.setTextColor(l.isEmpty() ? TEXT_DIM : AMBER);
+		}
+	}
+
 	private View nowPlayingCard(Context ctx, boolean land) {
 		return nowPlayingCard(ctx, land, false);
 	}
@@ -895,6 +1208,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						Toast.LENGTH_SHORT).show();
 			v.postDelayed(this::updateNowPlaying, 400);
 		});
+		Mini.swipe(card, next::performClick, prev::performClick);
 		card.setOnClickListener(v -> {
 			var a = MainActivityDelegate.get(v.getContext());
 			var cb = a.getMediaSessionCallback();
@@ -942,6 +1256,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 	private void updateNowPlaying() {
 		updateTaskBadge();
+		refreshLive();
+		if ((taskMini != null) && (getContext() != null)) {
+			try {
+				Mini.update(taskMini, MainActivityDelegate.get(getContext()), !openWins.isEmpty());
+			} catch (Throwable ignore) {
+			}
+		}
 		if ((npTitle == null) || (getContext() == null)) return;
 		MainActivityDelegate a;
 		try {
@@ -2620,7 +2941,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			st.setTextColor(TEXT_DIM);
 			st.setTextSize(12);
 			st.setSingleLine(true);
+			st.setEllipsize(android.text.TextUtils.TruncateAt.END);
 			tx.addView(st);
+			liveViews.add(new Object[]{st, i, SUBS[i]});
+			liveAt = 0;
 		}
 		t.addView(tx, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 		bindTile(t, i);
@@ -2822,6 +3146,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			bar.addView(holder, hl);
 		}
 		bar.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
+		taskMini = Mini.make(MainActivityDelegate.get(ctx), ctx, getResources().getDisplayMetrics().density);
+		var tml = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(52));
+		tml.rightMargin = dp(10);
+		bar.addView(taskMini, tml);
 		TextClock clk = new TextClock(ctx);
 		clk.setFormat24Hour("HH:mm");
 		clk.setFormat12Hour("HH:mm");
@@ -2866,6 +3194,16 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		n.setGravity(Gravity.CENTER);
 		n.setPadding(0, dp(6), 0, 0);
 		t.addView(n, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+		TextView lv = new TextView(ctx);
+		lv.setTextSize(12);
+		lv.setTypeface(Typeface.DEFAULT_BOLD);
+		lv.setSingleLine(true);
+		lv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+		lv.setGravity(Gravity.CENTER);
+		lv.setVisibility(View.GONE);
+		t.addView(lv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+		liveViews.add(new Object[]{lv, i, ""});
+		liveAt = 0;
 		bindTile(t, i);
 		return t;
 	}
@@ -7844,6 +8182,22 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			title.setEllipsize(android.text.TextUtils.TruncateAt.END);
 			title.setPadding((int) (14 * d), 0, (int) (6 * d), 0);
 			pill.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+			LinearLayout dmini = Mini.make(a, ctx, d);
+			var dml = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (50 * d));
+			dml.setMargins((int) (6 * d), 0, (int) (6 * d), 0);
+			pill.addView(dmini, dml);
+			Runnable[] dtick = new Runnable[1];
+			dtick[0] = () -> {
+				if (!bar.isAttachedToWindow()) return;
+				try {
+					// Dar ekranda (telefon dik) yer yok: mini oynatıcı gizli
+					boolean wide = bar.getWidth() > 720 * d;
+					if (bar.getVisibility() == View.VISIBLE) Mini.update(dmini, a, wide);
+				} catch (Throwable ignore) {
+				}
+				bar.postDelayed(dtick[0], 1000);
+			};
+			bar.post(dtick[0]);
 
 			View add = circle(ctx, d, IC_ADD, 44, GOLD, 0xFF1F2025, 0xFF34353B, 1, v -> add(a));
 			View mic = circle(ctx, d, IC_MIC, 44, 0xFFFFFFFF, 0xFF1F2025, 0xFF34353B, 1,
@@ -9881,6 +10235,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		static java.lang.ref.WeakReference<android.webkit.WebView> lastWeb;
 		static volatile String pendingQuery, pendingV, pendingL;
 		static volatile boolean sPlaying, sHasSong;
+		static volatile String sTitle = "", sArtist = "", sArt = "";
 		static volatile long extPauseAt, lastPlayingAt;
 		private boolean autoPlayFirst;
 		private String savedVid = "";
@@ -10088,6 +10443,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			};
 			artBox.addView(art, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 					ViewGroup.LayoutParams.MATCH_PARENT));
+			Mini.swipe(art, () -> seyirYtmMedia(3, false), () -> seyirYtmMedia(4, false));
 			panel.addView(artBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
 			right = new LinearLayout(ctx);
@@ -11352,6 +11708,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				au = au.replaceAll("=w\\d+-h\\d+", "=w544-h544");
 				if (au.isEmpty() && !vid.isEmpty()) au = "https://i.ytimg.com/vi/" + vid + "/hqdefault.jpg";
 				loadArt(au);
+				if (!"Açılıyor…".equals(t) && !"YouTube Müzik".equals(t)) sTitle = t;
+				sArtist = ar;
+				sArt = au;
 			} catch (Throwable ignore) {
 			}
 		}
@@ -11507,7 +11866,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			IMG.execute(() -> {
 				android.graphics.Bitmap bm = fetchBitmap(url);
 				if (bm != null) art.post(() -> {
-					if (url.equals(artUrl)) art.setImageBitmap(bm);
+					if (!url.equals(artUrl)) return;
+					art.setImageBitmap(bm);
+					// Oynatıcının arka planı kapağın rengini alsın
+					try {
+						int c = android.graphics.Bitmap.createScaledBitmap(bm, 1, 1, true).getPixel(0, 0);
+						int r = (Color.red(c) * 45 + 14 * 55) / 100, g = (Color.green(c) * 45 + 15 * 55) / 100,
+								b = (Color.blue(c) * 45 + 18 * 55) / 100;
+						panel.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+								new int[]{Color.rgb(r, g, b), 0x000E0F12}));
+					} catch (Throwable ignore) {
+					}
 				});
 			});
 		}
