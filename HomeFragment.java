@@ -17903,6 +17903,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 							Toast.LENGTH_LONG).show());
 					ans = detail.contains("[anahtar]") ? "Gemini anahtarı kabul edilmedi. Ayarlardaki anahtarı kontrol edin."
 							: detail.contains("[kota]") ? "Gemini kullanım sınırı doldu, biraz sonra tekrar deneyin."
+							: detail.contains("[kredi]") ? "Gemini hesabınızda ön ödemeli kredi kalmamış. Ücretsiz kullanmak için faturalandırması olmayan bir projeden yeni anahtar alın."
 							: "Gemini şu an cevap veremedi.";
 				}
 				String fa = ans;
@@ -17959,6 +17960,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				String tag = ((code == 401) || (code == 403) && msg.toLowerCase(java.util.Locale.ROOT).contains("key")) ? "[anahtar]"
 						: (code == 429) ? "[kota]" : ((code == 404) || (code == 400) || (code == 403)) ? "[model]" : "";
 				if (msg.contains("limit: 0")) tag = "[model]";
+				if ((code == 402) || msg.toLowerCase(java.util.Locale.ROOT).contains("prepayment")) tag = "[kredi]";
 				return "Gemini hatası" + tag + ": " + msg;
 			}
 			var cands = res.optJSONArray("candidates");
