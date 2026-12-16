@@ -11259,6 +11259,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 							+ ";var p=v.play();if(p&&p.catch)p.catch(function(){});}}catch(e){}})()");
 					seekTo = 0;
 				}
+				nowC = c;
 				watchdog(playing, c, o.optBoolean("e", false), o.optInt("rs", 0));
 				if (!dragging) {
 					seek.setProgress((dur > 0) ? (int) (c * 1000 / dur) : 0);
@@ -11283,6 +11284,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private double lastC = -1, seekTo;
 		private String seekVid = "";
 		private long stuckSince, lastNudge, songAt, lastStart;
+		private double nowC;
 		private int nudges, startTries, reopens;
 		private boolean userPaused, lastPlaying;
 
@@ -11372,6 +11374,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				}
 				resumes++;
 				final double at = reset ? prevC : c;
+				final String rv = vid;
+				// Kaldığı yere almak işe yaramazsa (oynatıcı bozuldu, 0:00'da duruyor) şarkıyı o saniyeden yeniden aç
+				root.postDelayed(() -> {
+					if (rv.equals(curVid) && !userPaused && (!sPlaying || (nowC < 1))) reopen(at);
+				}, 4500);
 				root.postDelayed(() -> js("(function(){try{var v=document.querySelector('video');if(v){if(v.currentTime<1)v.currentTime="
 						+ String.format(java.util.Locale.US, "%.1f", at) + ";var p=v.play();if(p&&p.catch)p.catch(function(){"
 						+ "var b=document.querySelector('ytmusic-player-bar #play-pause-button');if(b)b.click();});}}catch(e){}})()"), 700);
@@ -11405,7 +11412,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		/** Çalan şarkıyı sayfayı yenileyerek yeniden açar; at > 0 ise o saniyeden devam eder. */
 		private void reopen(double at) {
 			android.webkit.WebView wv = web();
-			if ((wv == null) || curVid.isEmpty() || (reopens >= 2)) return;
+			if ((wv == null) || curVid.isEmpty() || (reopens >= 4)) return;
 			reopens++;
 			seekVid = curVid;
 			seekTo = (at > 3) ? at : 0;

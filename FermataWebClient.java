@@ -47,6 +47,8 @@ public class FermataWebClient extends WebViewClientCompat {
 			return;
 		}
 		if (seyirMusicUa(view, url)) return;
+		if (isMusic(url)) musicViews.add(view);
+		else if ((url != null) && url.startsWith("http")) musicViews.remove(view);
 		installAdBlock(view);
 		if (loading != null) {
 			loading.accept(true);
@@ -225,6 +227,10 @@ public class FermataWebClient extends WebViewClientCompat {
 	private static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
 			+ "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 	private static final java.util.Map<WebView, String> origUa = new WeakHashMap<>();
+	// Seyir: YouTube Muzik acik olan sayfalar. Bunlarda hicbir istek engellenmez: engellenen bir
+	// istek yuzunden YouTube sarkiyi ~40. saniyede kesip basa sariyordu. Reklamlar yine sessiz ve hizli gecer.
+	private static final java.util.Set<WebView> musicViews =
+			java.util.Collections.synchronizedSet(java.util.Collections.newSetFromMap(new WeakHashMap<>()));
 
 	static boolean isMusic(String url) {
 		if (url == null) return false;
@@ -427,7 +433,8 @@ public class FermataWebClient extends WebViewClientCompat {
 	public WebResourceResponse shouldInterceptRequest(@NonNull WebView view,
 																										@NonNull WebResourceRequest request) {
 		try {
-			if (!request.isForMainFrame() && isAdRequest(request.getUrl()) && !musicTracking(request)) {
+			if (!request.isForMainFrame() && !musicViews.contains(view) && isAdRequest(request.getUrl())
+					&& !musicTracking(request)) {
 				return new WebResourceResponse("text/plain", "utf-8",
 						new ByteArrayInputStream(new byte[0]));
 			}
