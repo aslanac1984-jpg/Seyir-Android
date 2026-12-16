@@ -13138,6 +13138,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			host = h;
 			openKey = null;
 			newMode = false;
+			filter = 0; // her açılışta "Tümü" (telefonda seçilen grup araçta boş liste gösteriyordu)
 			build(a);
 		}
 		// Gruplar: 0 tümü, 1 WhatsApp, 2 Mesajlar (SMS), 3 diğer uygulamalar
@@ -13420,6 +13421,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (taskWinOpen(a, 15)) return;
 			openKey = null;
 			newMode = false;
+			filter = 0;
 			build(a);
 		}
 
@@ -14078,6 +14080,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				gr.addView(c, lp);
 			}
 			if (!win) col.addView(gs);
+			final int selG = filter;
+			gs.post(() -> {
+				View sc = gr.getChildAt(selG);
+				if (sc != null) gs.smoothScrollTo(Math.max(0, sc.getLeft() - (int) (12 * d)), 0);
+			});
 			android.widget.ScrollView sv = new android.widget.ScrollView(ctx);
 			sv.setVerticalScrollBarEnabled(false);
 			LinearLayout lst = new LinearLayout(ctx);
@@ -14101,7 +14108,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if ((filter == 1) && (cv.isEmpty() || !waIn)) waHelp(a, ctx, d, lst);
 			if (cv.isEmpty() && (filter != 1)) {
 				TextView e = new TextView(ctx);
-				e.setText("Henüz mesaj yok. Seyir açıkken WhatsApp, SMS, Telegram gibi uygulamalardan gelen mesajlar burada toplanır.");
+				e.setText((filter == 0) ? "Henüz mesaj yok. Seyir açıkken WhatsApp, SMS, Telegram gibi uygulamalardan gelen mesajlar burada toplanır."
+						: ("\"" + GROUPS[filter] + "\" grubunda mesaj yok. Bütün mesajlar için \"Tümü\"ne dokunun."));
 				e.setTextColor(TEXT_DIM);
 				e.setTextSize(14);
 				e.setPadding(0, (int) (16 * d), 0, 0);
