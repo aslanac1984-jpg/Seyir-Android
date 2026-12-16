@@ -1215,7 +1215,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			int cols = 3, rows = (top.size() + 2) / 3;
 			int gap = dp(6);
 			int tw = (gr.getWidth() - gap * (cols - 1)) / cols;
-			int th = Math.max(dp(44), (gr.getHeight() - gap * (rows - 1)) / Math.max(1, rows));
+			int th = Math.max(dp(44), Math.min(dp(64), (gr.getHeight() - gap * (rows - 1)) / Math.max(1, rows)));
 			for (int i = 0; i < top.size(); i++) {
 				String name = top.get(i);
 				LinearLayout t = row(ctx);
@@ -3578,9 +3578,19 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		dial.addView(ring, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 		FrameLayout dialWrap = new FrameLayout(ctx) {
 			@Override
+			protected void onMeasure(int wm, int hm) {
+				int w = MeasureSpec.getSize(wm), h = MeasureSpec.getSize(hm);
+				setMeasuredDimension(w, h);
+				// Kadran kare ölçülsün (yoksa içi uzun ölçülüp aşağı kayıyor, alttan kesiliyordu)
+				int sz = Math.max(0, Math.min(w - getPaddingLeft() - getPaddingRight(), h - getPaddingTop() - getPaddingBottom()));
+				int spec = MeasureSpec.makeMeasureSpec(sz, MeasureSpec.EXACTLY);
+				dial.measure(spec, spec);
+			}
+
+			@Override
 			protected void onLayout(boolean ch, int l, int t, int r, int b) {
 				// Kadran her zaman kare ve ortada (alan ne olursa olsun baloncuk gibi yuvarlak)
-				int sz = Math.min(r - l, b - t);
+				int sz = dial.getMeasuredWidth();
 				int x = ((r - l) - sz) / 2, y = ((b - t) - sz) / 2;
 				dial.layout(x, y, x + sz, y + sz);
 			}
@@ -13871,7 +13881,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			Context ctx = fl.getContext();
 			float d = ctx.getResources().getDisplayMetrics().density;
 			boolean win = (fl == host);
-			boolean portrait = win ? (fl.getWidth() < 560 * d) : (fl.getHeight() > fl.getWidth());
+			// Pencerede tek bölme: önce liste, sohbete girince sohbet (geri düğmesiyle listeye)
+			boolean portrait = win || (fl.getHeight() > fl.getWidth());
 			int[] tc = THEME_COLORS[themeId];
 			Msgs.ensureLoaded(ctx);
 			observe(ctx);
@@ -14223,6 +14234,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			LinearLayout head = new LinearLayout(ctx);
 			head.setOrientation(LinearLayout.HORIZONTAL);
 			head.setGravity(Gravity.CENTER_VERTICAL);
+			if (portrait) {
+				int[] tcb = THEME_COLORS[themeId];
+				View bk = Dock.circle(ctx, d, IC_BACK, 46, 0xFFFF6B6B, tcb[1], 0xFFE24B4A, 1, v -> {
+					openKey = null;
+					build(a);
+				});
+				bk.setContentDescription("Mesajlara dön");
+				var bkl = new LinearLayout.LayoutParams((int) (46 * d), (int) (46 * d));
+				bkl.rightMargin = (int) (10 * d);
+				head.addView(bk, bkl);
+			}
 			head.addView(Phone.avatarView(ctx, d, lastF.who, null, 40));
 			LinearLayout ht = new LinearLayout(ctx);
 			ht.setOrientation(LinearLayout.VERTICAL);
