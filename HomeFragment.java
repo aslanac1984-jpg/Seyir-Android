@@ -328,6 +328,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		winLayer = null;
 		taskBadge = null;
 		taskMini = null;
+		cockInfo = null;
 		liveViews.clear();
 		Phone.host = null;
 		MsgScreen.host = null;
@@ -1207,12 +1208,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			return c;
 		}
 		android.widget.GridLayout gr = new android.widget.GridLayout(ctx);
-		gr.setColumnCount(3);
+		gr.setColumnCount(2);
 		var glp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
 		glp.topMargin = dp(8);
 		c.addView(gr, glp);
 		gr.post(() -> {
-			int cols = 3, rows = (top.size() + 2) / 3;
+			int cols = 2, rows = (top.size() + 1) / 2;
 			int gap = dp(6);
 			int tw = (gr.getWidth() - gap * (cols - 1)) / cols;
 			int th = Math.max(dp(44), Math.min(dp(64), (gr.getHeight() - gap * (rows - 1)) / Math.max(1, rows)));
@@ -1563,6 +1564,19 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 	private final java.util.List<Object[]> liveViews = new java.util.ArrayList<>();
 	private LinearLayout taskMini;
+	private TextView cockInfo;
+
+	/** Kokpit bilgi satırı: varışa kalan süre · hava · bugünkü yol. */
+	private static String cockText() {
+		java.util.List<String> p = new java.util.ArrayList<>();
+		if ((Msgs.navMin >= 0) && (System.currentTimeMillis() - Msgs.navAt < 120000)) {
+			int m = Math.max(1, Msgs.navMin);
+			p.add("Varışa " + ((m < 60) ? (m + " dk") : String.format(TR, "%d sa %d dk", m / 60, m % 60)));
+		}
+		if ((Extra.weather != null) && !Extra.weather.isEmpty()) p.add(Extra.weather);
+		if (Extra.tripKm >= 0.5f) p.add(String.format(TR, "Bugün %.0f km", Extra.tripKm));
+		return String.join("  ·  ", p);
+	}
 	private long liveAt;
 
 	private void refreshLive() {
@@ -1571,6 +1585,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		liveAt = now;
 		Context ctx = getContext();
 		if (ctx == null) return;
+		if (cockInfo != null) {
+			String ct = cockText();
+			cockInfo.setVisibility(ct.isEmpty() ? View.GONE : View.VISIBLE);
+			if (!ct.contentEquals(cockInfo.getText())) cockInfo.setText(ct);
+		}
 		for (Object[] o : liveViews) {
 			TextView tv = (TextView) o[0];
 			int i = (Integer) o[1];
@@ -3602,14 +3621,28 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		lb.setStroke(dp(1), CARD_STROKE);
 		dialWrap.setBackground(lb);
 		dialWrap.setPadding(dp(10), dp(10), dp(10), dp(10));
-		var dwl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-		dwl.topMargin = dp(10);
-		left.addView(dialWrap, dwl);
-		top.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.27f));
-
-		// Orta: küçük ekran (çalan TV / radyo / YT Müzik) + altında oynatıcı
+		// Kokpit: solda büyük hız kadranı, sağında bilgi satırı ve küçük ekran
+		LinearLayout cock = row(ctx);
+		cock.addView(dialWrap, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.44f));
 		LinearLayout mid = col(ctx);
-		mid.setPadding(dp(12), 0, dp(12), 0);
+		mid.setPadding(dp(10), 0, 0, 0);
+		cockInfo = new TextView(ctx);
+		cockInfo.setTextSize(15);
+		cockInfo.setTypeface(Typeface.DEFAULT_BOLD);
+		cockInfo.setTextColor(TEXT);
+		cockInfo.setMaxLines(2);
+		cockInfo.setEllipsize(android.text.TextUtils.TruncateAt.END);
+		cockInfo.setPadding(dp(12), dp(8), dp(12), dp(8));
+		GradientDrawable cib = new GradientDrawable();
+		cib.setCornerRadius(dp(16));
+		cib.setColor(THEME_COLORS[themeId][1]);
+		cib.setStroke(dp(1), CARD_STROKE);
+		cockInfo.setBackground(cib);
+		cockInfo.setVisibility(View.GONE);
+		var cil = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+		cil.bottomMargin = dp(8);
+		mid.addView(cockInfo, cil);
+		liveAt = 0;
 		FrameLayout stage = new FrameLayout(ctx);
 		GradientDrawable sb = new GradientDrawable();
 		sb.setCornerRadius(dp(22));
@@ -3631,12 +3664,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		});
 		stage.addView(videoSlot, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 		mid.addView(stage, h(1));
-		if (prefNowPlaying(ctx)) {
-			var nl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-			nl.topMargin = dp(10);
-			mid.addView(nowPlayingCard(ctx, true, true), nl);
-		}
-		top.addView(mid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.41f));
+		cock.addView(mid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.56f));
+		var dwl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+		dwl.topMargin = dp(10);
+		left.addView(cock, dwl);
+		top.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.6f));
 
 		// Sağ: kartlar (görev çubuğundakiler hariç), iki sütun
 		java.util.List<Integer> items = new java.util.ArrayList<>();
@@ -3652,8 +3684,16 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			else r2.addView(new View(ctx), tl);
 			rows2.add(r2);
 		}
-		top.addView(scrollRows(ctx, rows2, 3, 8, 84), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.32f));
+		var crl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.4f);
+		crl.leftMargin = dp(12);
+		top.addView(scrollRows(ctx, rows2, 3, 8, 84), crl);
 		root.addView(top, h(1));
+		// Oynatıcı: tam genişlikte, kokpitin altında
+		if (prefNowPlaying(ctx)) {
+			var nl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+			nl.topMargin = dp(10);
+			root.addView(nowPlayingCard(ctx, true, true), nl);
+		}
 
 		// ---- Alt: görev çubuğu ----
 		LinearLayout bar = row(ctx);
