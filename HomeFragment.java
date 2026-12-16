@@ -1054,6 +1054,211 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 	}
 
+	// ---- YouTube tam ekranda: alttaki tutamağı yukarı itince / dokununca sonraki videolar ----
+	public static void seyirFsShown(View cv, android.webkit.WebView wv) {
+		MAPS_H.postDelayed(() -> FsNext.show(cv, wv), 900);
+	}
+
+	public static void seyirFsHidden() {
+		MAPS_H.post(FsNext::hide);
+	}
+
+	static final class FsNext {
+		private static final String TAG = "seyir_fsnext";
+		private static java.lang.ref.WeakReference<FrameLayout> host;
+		private static java.lang.ref.WeakReference<android.webkit.WebView> web;
+
+		static void hide() {
+			FrameLayout fl = (host == null) ? null : host.get();
+			if (fl == null) return;
+			View v = fl.findViewWithTag(TAG);
+			if (v != null) fl.removeView(v);
+		}
+
+		static void show(View cv, android.webkit.WebView wv) {
+			try {
+				if ((wv == null) || (wv.getUrl() == null) || !wv.getUrl().contains("youtube.com/watch")
+						|| wv.getUrl().contains("music.youtube.com")) return;
+				MainActivityDelegate a = MainActivityDelegate.get(cv.getContext());
+				View c = a.findViewById(android.R.id.content);
+				if (!(c instanceof FrameLayout fl)) return;
+				host = new java.lang.ref.WeakReference<>(fl);
+				web = new java.lang.ref.WeakReference<>(wv);
+				hide();
+				Context ctx = fl.getContext();
+				float d = ctx.getResources().getDisplayMetrics().density;
+				FrameLayout box = new FrameLayout(ctx);
+				box.setTag(TAG);
+				box.setElevation(140 * d);
+				// Tutamak: altta ortada küçük hap
+				TextView h = new TextView(ctx);
+				h.setText("︿  Sonraki videolar");
+				h.setTextSize(14);
+				h.setTypeface(Typeface.DEFAULT_BOLD);
+				h.setTextColor(Color.WHITE);
+				h.setGravity(Gravity.CENTER);
+				h.setPadding((int) (18 * d), 0, (int) (18 * d), 0);
+				GradientDrawable hg = new GradientDrawable();
+				hg.setCornerRadius(20 * d);
+				hg.setColor(0x99000000);
+				h.setBackground(hg);
+				var hl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (40 * d), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+				hl.bottomMargin = (int) (10 * d);
+				box.addView(h, hl);
+				fl.addView(box, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+				// Kutu dokunmaları geçirsin (yalnız tutamak ve panel tutar)
+				box.setClickable(false);
+				h.postDelayed(() -> h.animate().alpha(0.35f).setDuration(400).start(), 4000);
+				float[] y0 = new float[1];
+				h.setOnTouchListener((v, e) -> {
+					switch (e.getActionMasked()) {
+						case android.view.MotionEvent.ACTION_DOWN -> {
+							y0[0] = e.getRawY();
+							h.setAlpha(1f);
+							return true;
+						}
+						case android.view.MotionEvent.ACTION_UP -> {
+							open(box, h);
+							return true;
+						}
+						default -> {
+							if (y0[0] - e.getRawY() > 40 * d) {
+								y0[0] = 1e9f;
+								open(box, h);
+							}
+							return true;
+						}
+					}
+				});
+			} catch (Throwable ignore) {
+			}
+		}
+
+		private static void open(FrameLayout box, TextView handle) {
+			android.webkit.WebView wv = (web == null) ? null : web.get();
+			if (wv == null) return;
+			if (box.findViewWithTag("panel") != null) return;
+			handle.setVisibility(View.GONE);
+			Context ctx = box.getContext();
+			float d = ctx.getResources().getDisplayMetrics().density;
+			LinearLayout panel = new LinearLayout(ctx);
+			panel.setTag("panel");
+			panel.setOrientation(LinearLayout.VERTICAL);
+			panel.setClickable(true);
+			panel.setPadding((int) (14 * d), (int) (10 * d), (int) (14 * d), (int) (14 * d));
+			panel.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{0xF0000000, 0xC0000000, 0x00000000}));
+			LinearLayout top = new LinearLayout(ctx);
+			top.setGravity(Gravity.CENTER_VERTICAL);
+			TextView t = new TextView(ctx);
+			t.setText("Sonraki videolar");
+			t.setTextSize(17);
+			t.setTypeface(Typeface.DEFAULT_BOLD);
+			t.setTextColor(Color.WHITE);
+			top.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+			TextView x = new TextView(ctx);
+			x.setText("﹀  Kapat");
+			x.setTextSize(15);
+			x.setTypeface(Typeface.DEFAULT_BOLD);
+			x.setTextColor(Color.WHITE);
+			x.setPadding((int) (14 * d), (int) (8 * d), (int) (14 * d), (int) (8 * d));
+			top.addView(x);
+			panel.addView(top);
+			android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(ctx);
+			hs.setHorizontalScrollBarEnabled(false);
+			LinearLayout row = new LinearLayout(ctx);
+			hs.addView(row);
+			var hsl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+			hsl.topMargin = (int) (8 * d);
+			panel.addView(hs, hsl);
+			TextView wait = new TextView(ctx);
+			wait.setText("Yükleniyor…");
+			wait.setTextColor(0xFFBBBBBB);
+			row.addView(wait);
+			Runnable close = () -> {
+				box.removeView(panel);
+				handle.setVisibility(View.VISIBLE);
+				handle.setAlpha(0.35f);
+			};
+			x.setOnClickListener(v -> close.run());
+			float[] y0 = new float[1];
+			panel.setOnTouchListener((v, e) -> {
+				if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) y0[0] = e.getRawY();
+				else if ((e.getActionMasked() == android.view.MotionEvent.ACTION_MOVE) && (e.getRawY() - y0[0] > 60 * d)) {
+					y0[0] = 1e9f;
+					close.run();
+				}
+				return true;
+			});
+			box.addView(panel, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+			panel.setTranslationY(200 * d);
+			panel.animate().translationY(0).setDuration(200).start();
+			wv.evaluateJavascript(YtHub.STATE_JS, res -> {
+				try {
+					String s = res;
+					if ((s != null) && s.startsWith("\"")) s = new org.json.JSONArray("[" + s + "]").getString(0);
+					org.json.JSONArray items = new org.json.JSONObject(s).optJSONArray("items");
+					row.removeAllViews();
+					if ((items == null) || (items.length() == 0)) {
+						wait.setText("Önerilen video bulunamadı");
+						row.addView(wait);
+						return;
+					}
+					int cw = (int) (230 * d), ch = (int) (130 * d);
+					for (int i = 0; i < items.length(); i++) {
+						org.json.JSONObject it = items.getJSONObject(i);
+						String id = it.optString("v");
+						LinearLayout card = new LinearLayout(ctx);
+						card.setOrientation(LinearLayout.VERTICAL);
+						ImageView iv = new ImageView(ctx);
+						iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+						iv.setBackgroundColor(0xFF222222);
+						iv.setClipToOutline(true);
+						iv.setOutlineProvider(new android.view.ViewOutlineProvider() {
+							@Override
+							public void getOutline(View v, android.graphics.Outline o) {
+								o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), 12 * d);
+							}
+						});
+						card.addView(iv, new LinearLayout.LayoutParams(cw, ch));
+						TextView tt = new TextView(ctx);
+						tt.setText(it.optString("t"));
+						tt.setTextSize(14);
+						tt.setTypeface(Typeface.DEFAULT_BOLD);
+						tt.setTextColor(Color.WHITE);
+						tt.setMaxLines(2);
+						tt.setEllipsize(android.text.TextUtils.TruncateAt.END);
+						tt.setPadding(0, (int) (6 * d), 0, 0);
+						card.addView(tt, new LinearLayout.LayoutParams(cw, ViewGroup.LayoutParams.WRAP_CONTENT));
+						TextView cc = new TextView(ctx);
+						cc.setText(it.optString("ch"));
+						cc.setTextSize(12);
+						cc.setTextColor(0xFFBBBBBB);
+						cc.setSingleLine(true);
+						card.addView(cc, new LinearLayout.LayoutParams(cw, ViewGroup.LayoutParams.WRAP_CONTENT));
+						card.setOnClickListener(v -> {
+							close.run();
+							// YouTube'un kendi bağlantısına tıkla: sayfa yenilenmeden video değişir, tam ekran kalır
+							wv.evaluateJavascript("(function(){var a=document.querySelector('a[href*=\"/watch?v=" + id + "\"]');"
+									+ "if(a){a.click();}else{location.href='/watch?v=" + id + "';}})()", null);
+						});
+						var cl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+						if (i > 0) cl.leftMargin = (int) (12 * d);
+						row.addView(card, cl);
+						String turl = "https://i.ytimg.com/vi/" + id + "/mqdefault.jpg";
+						new Thread(() -> {
+							android.graphics.Bitmap b = YtmDrive.fetchBitmap(turl);
+							if (b != null) iv.post(() -> iv.setImageBitmap(b));
+						}, "SeyirFsThumb").start();
+					}
+				} catch (Throwable ex) {
+					row.removeAllViews();
+					wait.setText("Önerilen videolar okunamadı");
+					row.addView(wait);
+				}
+			});
+		}
+	}
+
 	// ---- Bilgi kartı: üstte kısa süreli büyük kart (yolculuk özeti, hatırlatma) ----
 	static void infoCard(MainActivityDelegate a, String title, String body) {
 		if (a == null) return;

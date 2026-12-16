@@ -764,3 +764,15 @@ patch("proguard-rules.pro",
       "-keep class me.aap.fermata.ui.fragment.HomeFragment$SeyirNotifService { *; } # seyirMsgKeep\n"
       "-keep class me.aap.fermata.ui.fragment.HomeFragment$ParkAlarm { *; } # seyirParkKeep\n",
       "seyirParkKeep")
+
+# Seyir: YouTube tam ekranda sonraki videolar paneli (seyirFsHook)
+patch("modules/web/src/main/java/me/aap/fermata/addon/web/FermataChromeClient.java",
+      "\t\tsetFullScreen(a, true);\n",
+      "\t\tsetFullScreen(a, true);\n"
+      "\t\ttry { me.aap.fermata.ui.fragment.HomeFragment.seyirFsShown(view, getWebView()); } catch (Throwable ignore) {} // seyirFsHook\n",
+      "seyirFsHook")
+patch("modules/web/src/main/java/me/aap/fermata/addon/web/FermataChromeClient.java",
+      "\t\tsetFullScreen(a, false);\n",
+      "\t\tsetFullScreen(a, false);\n"
+      "\t\ttry { me.aap.fermata.ui.fragment.HomeFragment.seyirFsHidden(); } catch (Throwable ignore) {} // seyirFsHook2\n",
+      "seyirFsHook2")
