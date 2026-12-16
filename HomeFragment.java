@@ -1054,6 +1054,208 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 	}
 
+	// ---- Yan panel: ekranın sağında ikinci bir Seyir ekranı (harita ya da telefon uygulaması solda) ----
+	static final class SidePanel {
+		static boolean on;
+		static final String TAG = "seyir_side";
+
+		static int width(FrameLayout fl) {
+			float d = fl.getResources().getDisplayMetrics().density;
+			return (int) Math.max(300 * d, fl.getWidth() * 0.34f);
+		}
+
+		static void toggle(MainActivityDelegate a) {
+			if (on) hide(a);
+			else show(a);
+		}
+
+		static void hide(MainActivityDelegate a) {
+			on = false;
+			View c = a.findViewById(android.R.id.content);
+			if (c instanceof FrameLayout fl) {
+				View v = fl.findViewWithTag(TAG);
+				if (v != null) fl.removeView(v);
+			}
+			fit(a, true);
+			SeyirMap.speak("Yan panel kapandı");
+		}
+
+		/** Harita ve telefon uygulaması ekranı yan panele yer açsın. */
+		static void fit(MainActivityDelegate a, boolean reopenVd) {
+			View c = a.findViewById(android.R.id.content);
+			if (!(c instanceof FrameLayout fl)) return;
+			int w = on ? width(fl) : 0;
+			for (String t : new String[]{"seyir_map", "seyir_vd"}) {
+				View v = fl.findViewWithTag(t);
+				if ((v == null) || !(v.getLayoutParams() instanceof FrameLayout.LayoutParams lp)) continue;
+				if (lp.rightMargin == w) continue;
+				lp.rightMargin = w;
+				v.setLayoutParams(lp);
+				// Telefon uygulaması ekranı yeni boyutta yeniden açılır (görüntü sıkışmasın)
+				if (reopenVd && "seyir_vd".equals(t)) VdScreen.reopen(a);
+			}
+			View p = fl.findViewWithTag(TAG);
+			if (p != null) p.bringToFront();
+		}
+
+		static void show(MainActivityDelegate a) {
+			View cv = a.findViewById(android.R.id.content);
+			if (!(cv instanceof FrameLayout fl)) return;
+			on = true;
+			View old = fl.findViewWithTag(TAG);
+			if (old != null) fl.removeView(old);
+			Context ctx = fl.getContext();
+			float d = ctx.getResources().getDisplayMetrics().density;
+			LinearLayout p = new LinearLayout(ctx);
+			p.setTag(TAG);
+			p.setOrientation(LinearLayout.VERTICAL);
+			p.setClickable(true);
+			p.setElevation(75 * d);
+			int pd = (int) (14 * d);
+			p.setPadding(pd, pd, pd, pd);
+			GradientDrawable bg = new GradientDrawable();
+			bg.setColor(0xF2121419);
+			bg.setStroke((int) (2 * d), 0xFF2A2D36);
+			p.setBackground(bg);
+
+			// Saat ve hız
+			LinearLayout top = new LinearLayout(ctx);
+			top.setGravity(Gravity.CENTER_VERTICAL);
+			android.widget.TextClock clk = new android.widget.TextClock(ctx);
+			clk.setFormat24Hour("HH:mm");
+			clk.setTextSize(30);
+			clk.setTypeface(Typeface.DEFAULT_BOLD);
+			clk.setTextColor(Color.WHITE);
+			top.addView(clk, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+			TextView spd = new TextView(ctx);
+			spd.setTextSize(30);
+			spd.setTypeface(Typeface.DEFAULT_BOLD);
+			spd.setTextColor(AMBER);
+			top.addView(spd);
+			TextView un = new TextView(ctx);
+			un.setText(" km/s");
+			un.setTextSize(14);
+			un.setTextColor(TEXT_DIM);
+			top.addView(un);
+			p.addView(top);
+
+			// Oynatıcı
+			LinearLayout mini = Mini.make(a, ctx, d);
+			var ml = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (56 * d));
+			ml.topMargin = (int) (12 * d);
+			p.addView(mini, ml);
+			TextView none = new TextView(ctx);
+			none.setText("Çalan bir şey yok · aşağıdan radyo seçin");
+			none.setTextColor(TEXT_DIM);
+			none.setTextSize(14);
+			none.setPadding((int) (4 * d), (int) (12 * d), 0, 0);
+			p.addView(none);
+
+			// Sık dinlenen radyolar
+			TextView rh = new TextView(ctx);
+			rh.setText("Sık dinlenen radyolar");
+			rh.setTextColor(TEXT_DIM);
+			rh.setTextSize(14);
+			rh.setPadding((int) (4 * d), (int) (14 * d), 0, (int) (4 * d));
+			p.addView(rh);
+			android.widget.ScrollView sv = new android.widget.ScrollView(ctx);
+			LinearLayout list = new LinearLayout(ctx);
+			list.setOrientation(LinearLayout.VERTICAL);
+			sv.addView(list);
+			p.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+			java.util.List<String> top6 = RadioFav.top(ctx, 6);
+			if (top6.isEmpty()) {
+				TextView e = new TextView(ctx);
+				e.setText("Radyo dinledikçe burada listelenir.");
+				e.setTextColor(TEXT_DIM);
+				e.setTextSize(14);
+				list.addView(e);
+			}
+			for (String name : top6) {
+				LinearLayout r = new LinearLayout(ctx);
+				r.setGravity(Gravity.CENTER_VERTICAL);
+				r.setPadding((int) (8 * d), (int) (6 * d), (int) (8 * d), (int) (6 * d));
+				r.setBackground(MsgScreen.card(d, false));
+				ImageView lg = new ImageView(ctx);
+				java.io.File f = RadioFav.logo(ctx, name);
+				android.graphics.Bitmap bm = f.exists() ? android.graphics.BitmapFactory.decodeFile(f.getPath()) : null;
+				if (bm != null) {
+					lg.setImageBitmap(bm);
+					GradientDrawable lb = new GradientDrawable();
+					lb.setCornerRadius(8 * d);
+					lb.setColor(0xFFF4F4F6);
+					lg.setBackground(lb);
+					lg.setPadding((int) (2 * d), (int) (2 * d), (int) (2 * d), (int) (2 * d));
+				} else {
+					lg.setImageDrawable(new LineIcon(IC_RADIO, AMBER, (int) (2 * d)));
+					lg.setPadding((int) (6 * d), (int) (6 * d), (int) (6 * d), (int) (6 * d));
+				}
+				r.addView(lg, new LinearLayout.LayoutParams((int) (40 * d), (int) (40 * d)));
+				TextView n = new TextView(ctx);
+				n.setText(name);
+				n.setTextSize(16);
+				n.setTypeface(Typeface.DEFAULT_BOLD);
+				n.setTextColor(TEXT);
+				n.setSingleLine(true);
+				n.setEllipsize(android.text.TextUtils.TruncateAt.END);
+				n.setPadding((int) (10 * d), 0, 0, 0);
+				r.addView(n, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+				r.setOnClickListener(v -> {
+					Extra.playRecent(a, new String[]{"radio", name});
+					SeyirMap.speak(name);
+				});
+				var rl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+				rl.topMargin = (int) (6 * d);
+				list.addView(r, rl);
+			}
+
+			// Alt düğmeler: sol tarafa ne gelsin
+			LinearLayout br = new LinearLayout(ctx);
+			br.setPadding(0, (int) (10 * d), 0, 0);
+			String[] lbl = {"Harita", "Uygulama", "Kapat"};
+			for (int i = 0; i < 3; i++) {
+				final int k = i;
+				TextView b = new TextView(ctx);
+				b.setText(lbl[i]);
+				b.setTextSize(15);
+				b.setTypeface(Typeface.DEFAULT_BOLD);
+				b.setGravity(Gravity.CENTER);
+				GradientDrawable g = new GradientDrawable();
+				g.setCornerRadius(24 * d);
+				g.setColor((i == 2) ? 0xFF3A3D44 : AMBER);
+				b.setBackground(g);
+				b.setTextColor((i == 2) ? Color.WHITE : 0xFF111214);
+				b.setOnClickListener(v -> {
+					if (k == 0) {
+						if (SeyirMap.enabled(a)) SeyirMap.show(a, null);
+						else if (!seyirCarMaps(a)) openWebStatic(a, "https://www.google.com/maps");
+					} else if (k == 1) openPhoneApps(a);
+					else hide(a);
+				});
+				var bl = new LinearLayout.LayoutParams(0, (int) (50 * d), (i == 2) ? 0.7f : 1f);
+				if (i > 0) bl.leftMargin = (int) (8 * d);
+				br.addView(b, bl);
+			}
+			p.addView(br);
+
+			fl.addView(p, new FrameLayout.LayoutParams(width(fl), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
+			fit(a, true);
+			Runnable[] t = new Runnable[1];
+			t[0] = () -> {
+				if (!p.isAttachedToWindow()) return;
+				spd.setText(String.valueOf(Math.round(Math.max(0, Extra.speedKmh))));
+				try {
+					Mini.update(mini, a);
+				} catch (Throwable ignore) {
+				}
+				none.setVisibility((mini.getVisibility() == View.VISIBLE) ? View.GONE : View.VISIBLE);
+				p.postDelayed(t[0], 1000);
+			};
+			p.post(t[0]);
+			SeyirMap.speak("Yan panel açıldı. Soldaki tarafa harita ya da uygulama açabilirsiniz");
+		}
+	}
+
 	// ---- Tam ekran hız göstergeleri: kaydırarak 6 farklı renkli tasarım; biri ortasında harita ----
 	static final class SpeedDash extends View {
 		static final String[] NAMES = {"Neon halka", "Klasik", "Gökkuşağı çubuk", "Spor", "Harita", "Dijital"};
@@ -3691,6 +3893,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 		}
 
+		if (has(s, "yan paneli ac", "yan panel ac", "ekrani ikiye bol", "ikiye bol")) {
+			if (!SidePanel.on) SidePanel.show(a);
+			return true;
+		}
+		if (has(s, "yan paneli kapat", "yan panel kapat", "tek ekran")) {
+			if (SidePanel.on) SidePanel.hide(a);
+			return true;
+		}
 		if (has(s, "hiz gostergesi", "gosterge paneli", "hiz ekrani", "kadran")) {
 			SpeedDash.show(a);
 			return true;
@@ -4990,6 +5200,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			var hl = new LinearLayout.LayoutParams(dp(54), dp(54));
 			hl.leftMargin = dp(8);
 			bar.addView(holder, hl);
+		}
+		{
+			View sb = taskBubble(ctx, IC_SPLIT, 0, 0xFFFFFFFF, v -> SidePanel.toggle(MainActivityDelegate.get(v.getContext())));
+			sb.setBackground(bubble(0xFF9575CD, 0xFF5E35B1));
+			sb.setContentDescription("Yan panel");
+			var sbl = new LinearLayout.LayoutParams(dp(46), dp(46));
+			sbl.leftMargin = dp(16);
+			bar.addView(sb, sbl);
 		}
 		bar.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
 		taskMini = Mini.make(MainActivityDelegate.get(ctx), ctx, getResources().getDisplayMetrics().density);
@@ -7395,6 +7613,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if (root.getParent() == null) fl.addView(root, new FrameLayout.LayoutParams(
 						ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 				root.bringToFront();
+				SidePanel.fit(a, false);
 				web.onResume();
 				startLoc(ctx.getApplicationContext());
 				if ((dest != null) && !dest.trim().isEmpty()) {
@@ -9743,6 +9962,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			MAPS_H.post(() -> Toast.makeText(ctx.getApplicationContext(), t, Toast.LENGTH_LONG).show());
 		}
 
+		/** Aynı uygulamayı yeni ekran boyutunda yeniden aç (yan panel açılınca / kapanınca). */
+		static void reopen(MainActivityDelegate a) {
+			if ((curComp == null) || !curComp.contains("/")) return;
+			String[] pc = curComp.split("/", 2);
+			String lb = curLabel;
+			MAPS_H.postDelayed(() -> open(a, pc[0], pc[1], lb), 300);
+		}
+
 		static void open(MainActivityDelegate a, String pkg, String cls, String label) {
 			curComp = pkg + "/" + cls;
 			curLabel = label;
@@ -9808,7 +10035,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			rail.addView(bPanel, plp);
 			rail.addView(bClose, new LinearLayout.LayoutParams((int) (48 * d), (int) (48 * d)));
 			root.addView(rail, new FrameLayout.LayoutParams((int) (64 * d), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
-			fl.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+			var rlp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+			if (SidePanel.on) rlp.rightMargin = SidePanel.width(fl); // yan panel açıksa uygulama solda kalır
+			fl.addView(root, rlp);
+			View sp0 = fl.findViewWithTag(SidePanel.TAG);
+			if (sp0 != null) sp0.bringToFront();
 
 			sv.getHolder().addCallback(new android.view.SurfaceHolder.Callback() {
 				@Override
