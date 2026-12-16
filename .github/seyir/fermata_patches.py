@@ -738,3 +738,10 @@ patch("proguard-rules.pro",
       "-keep class me.aap.fermata.ui.fragment.HomeFragment$VdService { *; } # seyirVdKeep\n"
       "-keep class me.aap.fermata.ui.fragment.HomeFragment$SeyirNotifService { *; } # seyirMsgKeep\n",
       "seyirMsgKeep")
+
+# Seyir: gelen aramayi Seyir'den acma / reddetme (seyirAnswerCalls)
+patch("fermata/src/main/AndroidManifest.xml",
+      "    <!-- seyirPhonePerms --><!-- seyirSmsPerm --><!-- seyirReadSms -->\n",
+      "    <uses-permission android:name=\"android.permission.ANSWER_PHONE_CALLS\" />\n"
+      "    <!-- seyirPhonePerms --><!-- seyirSmsPerm --><!-- seyirReadSms --><!-- seyirAnswerCalls -->\n",
+      "seyirAnswerCalls")

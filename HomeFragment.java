@@ -1712,6 +1712,24 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 		}
 
+		// --- Yakıt defteri ---
+		if (has(s, "yakit defteri", "yakit ekle", "yakit kaydet", "benzin aldim", "depo doldurdum", "depoyu doldurdum",
+				"yakit aldim", "mazot aldim", "dizel aldim", "lpg aldim", "yakit tuketimi", "kac litre yakiyor")) {
+			Fuel.show(a);
+			return true;
+		}
+		// --- "Ahmet'e yoldayım de" ---
+		{
+			java.util.regex.Matcher my = java.util.regex.Pattern.compile(
+					"(?iu)^(.+?)\\s+yolday[ıi]m\\b.*$").matcher(raw.trim());
+			if (my.find()) {
+				String who = my.group(1).replaceAll("['’`´]\\p{L}*$", "").trim();
+				if (!who.isEmpty() && !norm(who).equals("ben")) {
+					MsgScreen.smsTo(a, who, Msgs.yoldayim());
+					return true;
+				}
+			}
+		}
 		// --- Benzinlik / park yeri ---
 		if (has(s, "benzinlik", "benzin istasyonu", "akaryakit", "benzin al", "yakit al", "petrol ofisi")) {
 			openFuelStatic(a);
@@ -2910,7 +2928,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 	private void toggleWin(int idx) {
 		MainActivityDelegate a = MainActivityDelegate.get(requireContext());
-		if ((idx != 14) && (idx != 15)) {
+		if ((idx != 14) && (idx != 15) && (idx != 12)) {
 			// Arabam nerede, Benzinlik, Uygulamalar: kendi ekranlarında
 			open(idx, a);
 			return;
@@ -3006,6 +3024,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		// İçerik pencere yerleşince (genişliğine göre düzen seçilir)
 		body.post(() -> {
 			if (idx == 14) Phone.showIn(a, body);
+			else if (idx == 12) Fuel.showIn(a, body);
 			else MsgScreen.showIn(a, body);
 		});
 	}
@@ -3041,6 +3060,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		winLayer.postDelayed(() -> {
 			if (openWins.contains(14)) Phone.rebuildIn();
 			if (openWins.contains(15)) MsgScreen.refresh();
+			if (openWins.contains(12)) Fuel.rebuildIn();
 		}, 120);
 	}
 
@@ -3051,6 +3071,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		openWins.remove(Integer.valueOf(idx));
 		if (idx == 14) Phone.host = null;
 		if (idx == 15) MsgScreen.host = null;
+		if (idx == 12) Fuel.host = null;
 		if (openWins.isEmpty()) winSplit = false;
 		layoutWins();
 		markTask();
@@ -4601,7 +4622,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if (SeyirMap.enabled(a)) SeyirMap.show(a, null);
 				else if (!seyirCarMaps(a)) openWeb("https://www.google.com/maps", a);
 			}
-			case 12 -> openFuel(a);
+			case 12 -> Fuel.show(a);
 			case 13 -> Park.show(a);
 			case 14 -> Phone.show(a);
 			case 15 -> MsgScreen.show(a);
@@ -5798,6 +5819,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		try {
 			Msgs.anyAt = System.currentTimeMillis();
 			if (sbn.getPackageName().startsWith("com.whatsapp")) Msgs.waAt = Msgs.anyAt;
+			Msgs.navEta(sbn);
 			Msgs.onPosted(sbn, false);
 		} catch (Throwable ex) {
 			Guard.log("mesaj", ex);
@@ -6246,6 +6268,48 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		static void read(M m) {
 			SeyirMap.speak(m.app + " mesajı, " + m.who + ": " + m.text);
+		}
+
+		/** Navigasyondaki kalan süre (dakika; Google Haritalar / Waze bildiriminden), 2 dk'dan eskiyse yok. */
+		private static int navMin = -1;
+		private static long navAt;
+
+		static void navEta(android.service.notification.StatusBarNotification sbn) {
+			String p = sbn.getPackageName();
+			if (!"com.google.android.apps.maps".equals(p) && !"com.waze".equals(p)) return;
+			android.app.Notification n = sbn.getNotification();
+			if ((n == null) || (n.extras == null)) return;
+			Bundle e = n.extras;
+			String all = cs(e.getCharSequence(android.app.Notification.EXTRA_TITLE)) + " · "
+					+ cs(e.getCharSequence(android.app.Notification.EXTRA_TEXT)) + " · "
+					+ cs(e.getCharSequence(android.app.Notification.EXTRA_SUB_TEXT)) + " · "
+					+ cs(e.getCharSequence(android.app.Notification.EXTRA_BIG_TEXT));
+			int m = etaMin(all);
+			if (m >= 0) {
+				navMin = m;
+				navAt = System.currentTimeMillis();
+			}
+		}
+
+		static int etaMin(String s) {
+			java.util.regex.Matcher h = java.util.regex.Pattern.compile("(?iu)(\\d+)\\s*(?:sa|saat|h|hr)\\b\\.?\\s*(\\d+)\\s*(?:dk|dakika|min)")
+					.matcher(s);
+			if (h.find()) return Integer.parseInt(h.group(1)) * 60 + Integer.parseInt(h.group(2));
+			java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?iu)(\\d+)\\s*(?:dk|dakika|min)\\b").matcher(s);
+			if (m.find()) return Integer.parseInt(m.group(1));
+			java.util.regex.Matcher o = java.util.regex.Pattern.compile("(?iu)(\\d+)\\s*(?:sa|saat|h|hr)\\b").matcher(s);
+			if (o.find()) return Integer.parseInt(o.group(1)) * 60;
+			return -1;
+		}
+
+		/** "Yoldayım" mesajı: navigasyon açıksa kalan süreyle. */
+		static String yoldayim() {
+			if ((navMin >= 0) && (System.currentTimeMillis() - navAt < 120000)) {
+				int m = Math.max(1, navMin);
+				String t = (m < 60) ? (m + " dakikaya") : String.format(TR, "%d saat %d dakikaya", m / 60, m % 60);
+				return "Yoldayım, yaklaşık " + t + " oradayım.";
+			}
+			return "Yoldayım, birazdan oradayım.";
 		}
 
 		/** Sesli komut: son mesajı oku. */
@@ -7713,6 +7777,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			} catch (Throwable ignore) {
 			}
 			Msgs.attach(a);
+			try {
+				Call.attach(a);
+			} catch (Throwable ex) {
+				Guard.log("arama", ex);
+			}
 			Recolor.attach(a);
 			Splash.show(a);
 			ViewGroup content = a.findViewById(android.R.id.content);
@@ -13265,7 +13334,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					c.setPadding((int) (14 * d), 0, (int) (14 * d), 0);
 					c.setBackground(card(d, false));
 					c.setOnClickListener(v -> {
-						if (sendAny(tgt, q)) {
+						String qq = "Yoldayım".equals(q) ? Msgs.yoldayim() : q;
+						if (sendAny(tgt, qq)) {
 							SeyirMap.speak("Gönderildi");
 							afterSend(a, tgt);
 						} else {
@@ -13365,6 +13435,623 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				Guard.log("sms-gonder", ex);
 				return false;
 			}
+		}
+	}
+
+	// ---- Gelen arama: Seyir'de büyük kart (Aç / Reddet / "Yoldayım" mesajıyla reddet), görüşmede süre ve Kapat ----
+	static final class Call {
+		private static java.lang.ref.WeakReference<MainActivityDelegate> carAct, phoneAct;
+		private static boolean listening, granting;
+		private static int state; // 0 boşta, 1 çalıyor, 2 görüşmede
+		private static String num = "";
+		private static long since;
+		private static FrameLayout card;
+		private static TextView tState, tWho, tTime;
+		private static LinearLayout bts;
+		static final String[] PERMS = {android.Manifest.permission.READ_PHONE_STATE,
+				android.Manifest.permission.READ_CALL_LOG, android.Manifest.permission.ANSWER_PHONE_CALLS};
+
+		static void attach(MainActivityDelegate a) {
+			if (a.isCarActivity()) carAct = new java.lang.ref.WeakReference<>(a);
+			else phoneAct = new java.lang.ref.WeakReference<>(a);
+			start(a.getContext().getApplicationContext());
+		}
+
+		private static boolean has(Context ctx, String p) {
+			return ctx.checkSelfPermission(p) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+		}
+
+		private static void start(Context app) {
+			if (listening) return;
+			boolean all = true;
+			for (String p : PERMS) if (!has(app, p)) all = false;
+			if (all) {
+				listen(app);
+				return;
+			}
+			if (granting || !seyirShizukuReady()) {
+				if (has(app, android.Manifest.permission.READ_PHONE_STATE)) listen(app);
+				return;
+			}
+			granting = true;
+			new Thread(() -> {
+				for (String p : PERMS) seyirShell("pm grant " + app.getPackageName() + " " + p);
+				MAPS_H.post(() -> listen(app));
+			}, "SeyirCallPerm").start();
+		}
+
+		@SuppressWarnings("deprecation")
+		private static void listen(Context app) {
+			if (listening || !has(app, android.Manifest.permission.READ_PHONE_STATE)) return;
+			try {
+				var tm = (android.telephony.TelephonyManager) app.getSystemService(Context.TELEPHONY_SERVICE);
+				tm.listen(new android.telephony.PhoneStateListener() {
+					@Override
+					public void onCallStateChanged(int st, String n) {
+						try {
+							changed(app, st, n);
+						} catch (Throwable ex) {
+							Guard.log("arama", ex);
+						}
+					}
+				}, android.telephony.PhoneStateListener.LISTEN_CALL_STATE);
+				listening = true;
+			} catch (Throwable ex) {
+				Guard.log("arama", ex);
+			}
+		}
+
+		private static void changed(Context app, int st, String n) {
+			if ((n != null) && !n.isEmpty()) num = n;
+			if (st == android.telephony.TelephonyManager.CALL_STATE_RINGING) {
+				state = 1;
+				since = System.currentTimeMillis();
+				show(app);
+			} else if (st == android.telephony.TelephonyManager.CALL_STATE_OFFHOOK) {
+				if (state != 2) since = System.currentTimeMillis();
+				state = 2;
+				show(app);
+			} else {
+				state = 0;
+				num = "";
+				hide();
+			}
+		}
+
+		private static MainActivityDelegate act() {
+			for (var r : new java.lang.ref.WeakReference[]{carAct, phoneAct}) {
+				MainActivityDelegate a = (r == null) ? null : (MainActivityDelegate) r.get();
+				try {
+					if ((a != null) && (a.getAppActivity() != null)) return a;
+				} catch (Throwable ignore) {
+				}
+			}
+			return null;
+		}
+
+		static String name(Context ctx, String number) {
+			if ((number == null) || number.isEmpty()) return "Bilinmeyen numara";
+			try (android.database.Cursor c = ctx.getContentResolver().query(
+					android.net.Uri.withAppendedPath(android.provider.ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
+							android.net.Uri.encode(number)),
+					new String[]{android.provider.ContactsContract.PhoneLookup.DISPLAY_NAME}, null, null, null)) {
+				if ((c != null) && c.moveToFirst() && (c.getString(0) != null)) return c.getString(0);
+			} catch (Throwable ignore) {
+			}
+			return number;
+		}
+
+		private static TextView btn(Context ctx, float d, String t, int bg, View.OnClickListener l) {
+			TextView b = new TextView(ctx);
+			b.setText(t);
+			b.setTextSize(17);
+			b.setTypeface(Typeface.DEFAULT_BOLD);
+			b.setTextColor(Color.WHITE);
+			b.setGravity(Gravity.CENTER);
+			b.setPadding((int) (14 * d), 0, (int) (14 * d), 0);
+			var g = new GradientDrawable();
+			g.setCornerRadius(28 * d);
+			g.setColor(bg);
+			b.setBackground(g);
+			b.setOnClickListener(l);
+			return b;
+		}
+
+		private static final Runnable TICK = new Runnable() {
+			@Override
+			public void run() {
+				if ((state != 2) || (tTime == null)) return;
+				long s = (System.currentTimeMillis() - since) / 1000;
+				tTime.setText(String.format(java.util.Locale.ROOT, "%d:%02d", s / 60, s % 60));
+				MAPS_H.postDelayed(this, 1000);
+			}
+		};
+
+		private static void show(Context app) {
+			MainActivityDelegate a = act();
+			if (a == null) return;
+			ViewGroup c = a.findViewById(android.R.id.content);
+			if (!(c instanceof FrameLayout fl)) return;
+			Context ctx = a.getContext();
+			float d = ctx.getResources().getDisplayMetrics().density;
+			if ((card == null) || (card.getContext() != ctx)) {
+				card = new FrameLayout(ctx);
+				card.setClickable(true);
+				var bg = new GradientDrawable();
+				bg.setCornerRadius(26 * d);
+				bg.setColor(0xF51B1D21);
+				bg.setStroke((int) (2 * d), 0xFF3DDC84);
+				card.setBackground(bg);
+				card.setElevation(90 * d);
+				LinearLayout col = new LinearLayout(ctx);
+				col.setOrientation(LinearLayout.VERTICAL);
+				col.setPadding((int) (22 * d), (int) (16 * d), (int) (22 * d), (int) (18 * d));
+				LinearLayout top = new LinearLayout(ctx);
+				top.setGravity(Gravity.CENTER_VERTICAL);
+				tState = new TextView(ctx);
+				tState.setTextSize(14);
+				tState.setTypeface(Typeface.DEFAULT_BOLD);
+				tState.setTextColor(0xFF3DDC84);
+				top.addView(tState, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+				tTime = new TextView(ctx);
+				tTime.setTextSize(16);
+				tTime.setTypeface(Typeface.DEFAULT_BOLD);
+				tTime.setTextColor(Color.WHITE);
+				top.addView(tTime);
+				tWho = new TextView(ctx);
+				tWho.setTextSize(28);
+				tWho.setTypeface(Typeface.DEFAULT_BOLD);
+				tWho.setTextColor(Color.WHITE);
+				tWho.setSingleLine(true);
+				tWho.setEllipsize(android.text.TextUtils.TruncateAt.END);
+				tWho.setPadding(0, (int) (4 * d), 0, (int) (14 * d));
+				bts = new LinearLayout(ctx);
+				col.addView(top);
+				col.addView(tWho);
+				col.addView(bts);
+				card.addView(col);
+			}
+			tWho.setText(name(ctx, num));
+			bts.removeAllViews();
+			int h = (int) (60 * d);
+			if (state == 1) {
+				tState.setText("GELEN ARAMA");
+				tTime.setText("");
+				var l1 = new LinearLayout.LayoutParams(0, h, 1f);
+				bts.addView(btn(ctx, d, "Aç", 0xFF1E9E55, v -> answer(ctx)), l1);
+				var l2 = new LinearLayout.LayoutParams(0, h, 1f);
+				l2.leftMargin = (int) (10 * d);
+				bts.addView(btn(ctx, d, "Reddet", 0xFFD93B3B, v -> end(ctx)), l2);
+				if (!num.isEmpty()) {
+					var l3 = new LinearLayout.LayoutParams(0, h, 1.3f);
+					l3.leftMargin = (int) (10 * d);
+					final String n = num;
+					bts.addView(btn(ctx, d, "Reddet · Yoldayım", 0xFF3A3D44, v -> {
+						end(ctx);
+						boolean ok = MsgScreen.sendSms(n, Msgs.yoldayim());
+						SeyirMap.speak(ok ? "Yoldayım mesajı gönderildi" : "Mesaj gönderilemedi");
+					}), l3);
+				}
+			} else {
+				tState.setText("GÖRÜŞMEDE");
+				MAPS_H.removeCallbacks(TICK);
+				TICK.run();
+				var l1 = new LinearLayout.LayoutParams(0, h, 1f);
+				bts.addView(btn(ctx, d, "Kapat", 0xFFD93B3B, v -> end(ctx)), l1);
+				var l2 = new LinearLayout.LayoutParams((int) (120 * d), h);
+				l2.leftMargin = (int) (10 * d);
+				bts.addView(btn(ctx, d, "Gizle", 0xFF3A3D44, v -> hide()), l2);
+			}
+			if ((card.getParent() instanceof ViewGroup g) && (g != fl)) g.removeView(card);
+			if (card.getParent() == null) {
+				var lp = new FrameLayout.LayoutParams((int) Math.min(Math.max(fl.getWidth() * 0.6f, 340 * d), 660 * d),
+						ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+				lp.topMargin = (int) (14 * d);
+				fl.addView(card, lp);
+				card.setAlpha(0f);
+				card.setTranslationY(-30 * d);
+				card.animate().alpha(1f).translationY(0).setDuration(180).start();
+			}
+			card.bringToFront();
+		}
+
+		static void hide() {
+			MAPS_H.removeCallbacks(TICK);
+			if ((card != null) && (card.getParent() instanceof ViewGroup g)) g.removeView(card);
+		}
+
+		@SuppressWarnings("deprecation")
+		private static void answer(Context ctx) {
+			try {
+				var tm = (android.telecom.TelecomManager) ctx.getSystemService(Context.TELECOM_SERVICE);
+				tm.acceptRingingCall();
+				return;
+			} catch (Throwable ignore) {
+			}
+			if (seyirShizukuReady()) new Thread(() -> seyirShell("input keyevent 5"), "SeyirAnswer").start();
+		}
+
+		@SuppressWarnings("deprecation")
+		private static void end(Context ctx) {
+			try {
+				var tm = (android.telecom.TelecomManager) ctx.getSystemService(Context.TELECOM_SERVICE);
+				if ((android.os.Build.VERSION.SDK_INT >= 28) && tm.endCall()) return;
+			} catch (Throwable ignore) {
+			}
+			if (seyirShizukuReady()) new Thread(() -> seyirShell("input keyevent 6"), "SeyirEndCall").start();
+		}
+	}
+
+	// ---- Yakıt defteri: litre ve tutar girilir; tüketim (L/100 km) GPS ile ölçülen yoldan hesaplanır ----
+	static final class Fuel {
+		private static final String TAG = "seyir_fuel";
+		static FrameLayout host;
+		private static java.lang.ref.WeakReference<MainActivityDelegate> hostAct;
+		private static boolean full = true;
+		private static long delAsk;
+
+		static final class E {
+			long at;
+			double l, tl, odo;
+			boolean full;
+		}
+
+		static java.util.List<E> load(Context ctx) {
+			java.util.List<E> r = new java.util.ArrayList<>();
+			try {
+				org.json.JSONArray ja = new org.json.JSONArray(ctx.getSharedPreferences(TAG, Context.MODE_PRIVATE)
+						.getString("log", "[]"));
+				for (int i = 0; i < ja.length(); i++) {
+					org.json.JSONObject o = ja.getJSONObject(i);
+					E e = new E();
+					e.at = o.optLong("at");
+					e.l = o.optDouble("l", 0);
+					e.tl = o.optDouble("tl", 0);
+					e.odo = o.optDouble("odo", 0);
+					e.full = o.optBoolean("f", true);
+					r.add(e);
+				}
+			} catch (Throwable ignore) {
+			}
+			r.sort((x, y) -> Long.compare(x.at, y.at));
+			return r;
+		}
+
+		static void save(Context ctx, java.util.List<E> es) {
+			try {
+				org.json.JSONArray ja = new org.json.JSONArray();
+				for (E e : es) {
+					org.json.JSONObject o = new org.json.JSONObject();
+					o.put("at", e.at).put("l", e.l).put("tl", e.tl).put("odo", e.odo).put("f", e.full);
+					ja.put(o);
+				}
+				ctx.getSharedPreferences(TAG, Context.MODE_PRIVATE).edit().putString("log", ja.toString()).apply();
+			} catch (Throwable ignore) {
+			}
+		}
+
+		/** Her dolum için tüketim (L/100 km); hesaplanamıyorsa NaN. [son, ortalama] da döner. */
+		static double[] cons(java.util.List<E> es, double[] per) {
+			double sumL = 0, sumKm = 0, last = Double.NaN;
+			int prev = -1;
+			for (int i = 0; i < es.size(); i++) {
+				per[i] = Double.NaN;
+				E e = es.get(i);
+				if (!e.full) continue;
+				if ((prev >= 0) && (e.odo > 0) && (es.get(prev).odo > 0)) {
+					double km = e.odo - es.get(prev).odo;
+					double l = 0;
+					for (int k = prev + 1; k <= i; k++) l += es.get(k).l;
+					if ((km > 20) && (l > 0)) {
+						per[i] = l / km * 100;
+						last = per[i];
+						sumL += l;
+						sumKm += km;
+					}
+				}
+				prev = i;
+			}
+			return new double[]{last, (sumKm > 0) ? sumL / sumKm * 100 : Double.NaN};
+		}
+
+		static void show(MainActivityDelegate a) {
+			if (taskWinOpen(a, 12)) return;
+			host = null;
+			build(a);
+		}
+
+		static void showIn(MainActivityDelegate a, FrameLayout h) {
+			host = h;
+			hostAct = new java.lang.ref.WeakReference<>(a);
+			build(a);
+		}
+
+		static void rebuildIn() {
+			MainActivityDelegate a = (hostAct == null) ? null : hostAct.get();
+			if ((a != null) && (host != null) && host.isAttachedToWindow()) build(a);
+		}
+
+		static boolean hide(MainActivityDelegate a) {
+			View c = a.findViewById(android.R.id.content);
+			if (!(c instanceof FrameLayout fl)) return false;
+			View v = fl.findViewWithTag(TAG);
+			if (v == null) return false;
+			if ((host != null) && (v.getParent() == host)) taskWinClose(12);
+			else if (v.getParent() instanceof ViewGroup g) g.removeView(v);
+			return true;
+		}
+
+		private static String tl(double v) {
+			return "₺" + String.format(TR, (v >= 1000) ? "%,.0f" : "%.2f", v);
+		}
+
+		private static TextView stat(Context ctx, float d, String big, String small) {
+			TextView t = new TextView(ctx);
+			var sb = new android.text.SpannableStringBuilder(big + "\n" + small);
+			sb.setSpan(new android.text.style.RelativeSizeSpan(0.6f), big.length(), sb.length(), 0);
+			sb.setSpan(new android.text.style.ForegroundColorSpan(TEXT_DIM), big.length(), sb.length(), 0);
+			t.setText(sb);
+			t.setTextSize(22);
+			t.setTypeface(Typeface.DEFAULT_BOLD);
+			t.setTextColor(TEXT);
+			t.setGravity(Gravity.CENTER);
+			t.setPadding((int) (6 * d), (int) (10 * d), (int) (6 * d), (int) (10 * d));
+			t.setBackground(MsgScreen.card(d, false));
+			return t;
+		}
+
+		private static EditText field(Context ctx, float d, String hint) {
+			EditText e = new EditText(ctx);
+			e.setHint(hint);
+			e.setHintTextColor(TEXT_DIM);
+			e.setTextColor(TEXT);
+			e.setTextSize(20);
+			e.setSingleLine(true);
+			e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+			e.setPadding((int) (14 * d), 0, (int) (14 * d), 0);
+			e.setBackground(MsgScreen.card(d, false));
+			return e;
+		}
+
+		private static double num(EditText e) {
+			try {
+				return Double.parseDouble(e.getText().toString().trim().replace(" ", "").replace(",", "."));
+			} catch (Throwable ex) {
+				return 0;
+			}
+		}
+
+		static void build(MainActivityDelegate a) {
+			if ((host != null) && !host.isAttachedToWindow()) host = null;
+			View cv = a.findViewById(android.R.id.content);
+			FrameLayout fl = (host != null) ? host : ((cv instanceof FrameLayout f) ? f : null);
+			if (fl == null) return;
+			View old = fl.findViewWithTag(TAG);
+			if ((old != null) && (old.getParent() instanceof ViewGroup og)) og.removeView(old);
+			Context ctx = fl.getContext();
+			float d = ctx.getResources().getDisplayMetrics().density;
+			boolean win = (fl == host);
+			int[] tc = THEME_COLORS[themeId];
+			java.util.List<E> es = load(ctx);
+			double[] per = new double[es.size()];
+			double[] cs = cons(es, per);
+			double month = 0;
+			java.util.Calendar now = java.util.Calendar.getInstance();
+			java.util.Calendar k = java.util.Calendar.getInstance();
+			for (E e : es) {
+				k.setTimeInMillis(e.at);
+				if ((k.get(java.util.Calendar.YEAR) == now.get(java.util.Calendar.YEAR))
+						&& (k.get(java.util.Calendar.MONTH) == now.get(java.util.Calendar.MONTH))) month += e.tl;
+			}
+
+			LinearLayout root = new LinearLayout(ctx);
+			root.setTag(TAG);
+			root.setOrientation(LinearLayout.VERTICAL);
+			root.setClickable(true);
+			if (!win) {
+				root.setBackgroundColor(tc[0] | 0xFF000000);
+				root.setElevation(24 * d);
+				int p = (int) (14 * d);
+				root.setPadding(p, p, p, p);
+				LinearLayout head = new LinearLayout(ctx);
+				head.setGravity(Gravity.CENTER_VERTICAL);
+				head.addView(Dock.circle(ctx, d, IC_BACK, 48, 0xFFFF6B6B, tc[1], 0xFFE24B4A, 1, v -> hide(a)));
+				TextView t = new TextView(ctx);
+				t.setText("Yakıt defteri");
+				t.setTextSize(24);
+				t.setTypeface(Typeface.DEFAULT_BOLD);
+				t.setTextColor(TEXT);
+				t.setPadding((int) (14 * d), 0, 0, 0);
+				head.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+				root.addView(head);
+			}
+			android.widget.ScrollView sv = new android.widget.ScrollView(ctx);
+			sv.setVerticalScrollBarEnabled(false);
+			LinearLayout col = new LinearLayout(ctx);
+			col.setOrientation(LinearLayout.VERTICAL);
+			col.setPadding(0, win ? 0 : (int) (10 * d), 0, (int) (10 * d));
+			sv.addView(col);
+			root.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+			// Özet
+			LinearLayout sr = new LinearLayout(ctx);
+			String[][] st = {
+					{Double.isNaN(cs[0]) ? "—" : String.format(TR, "%.1f", cs[0]), "Son · L/100 km"},
+					{Double.isNaN(cs[1]) ? "—" : String.format(TR, "%.1f", cs[1]), "Ortalama · L/100 km"},
+					{tl(month), "Bu ay"}};
+			for (int i = 0; i < st.length; i++) {
+				var lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+				if (i > 0) lp.leftMargin = (int) (8 * d);
+				sr.addView(stat(ctx, d, st[i][0], st[i][1]), lp);
+			}
+			col.addView(sr);
+
+			// Yeni dolum
+			LinearLayout fr = new LinearLayout(ctx);
+			fr.setGravity(Gravity.CENTER_VERTICAL);
+			fr.setPadding(0, (int) (10 * d), 0, 0);
+			EditText eL = field(ctx, d, "Litre");
+			EditText eT = field(ctx, d, "Tutar ₺");
+			int fh = (int) (56 * d);
+			fr.addView(eL, new LinearLayout.LayoutParams(0, fh, 1f));
+			var tlp = new LinearLayout.LayoutParams(0, fh, 1f);
+			tlp.leftMargin = (int) (8 * d);
+			fr.addView(eT, tlp);
+			TextView fu = new TextView(ctx);
+			fu.setTextSize(15);
+			fu.setTypeface(Typeface.DEFAULT_BOLD);
+			fu.setGravity(Gravity.CENTER);
+			fu.setPadding((int) (12 * d), 0, (int) (12 * d), 0);
+			Runnable paintFull = () -> {
+				fu.setText(full ? "✓ Depo dolu" : "Yarım");
+				fu.setTextColor(full ? 0xFF111214 : TEXT);
+				var g = MsgScreen.card(d, full);
+				if (full) g.setColor(AMBER);
+				fu.setBackground(g);
+			};
+			paintFull.run();
+			fu.setOnClickListener(v -> {
+				full = !full;
+				paintFull.run();
+			});
+			var fup = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, fh);
+			fup.leftMargin = (int) (8 * d);
+			fr.addView(fu, fup);
+			col.addView(fr);
+
+			TextView price = new TextView(ctx);
+			price.setTextColor(TEXT_DIM);
+			price.setTextSize(14);
+			price.setPadding((int) (4 * d), (int) (6 * d), 0, 0);
+			Runnable upd = () -> {
+				double l = num(eL), t = num(eT);
+				price.setText(((l > 0) && (t > 0)) ? ("Litresi " + tl(t / l)) : "Pompa fişindeki litre ve tutarı girin");
+			};
+			upd.run();
+			android.text.TextWatcher tw = new android.text.TextWatcher() {
+				public void beforeTextChanged(CharSequence s, int a1, int b, int c) {
+				}
+
+				public void onTextChanged(CharSequence s, int a1, int b, int c) {
+				}
+
+				public void afterTextChanged(android.text.Editable s) {
+					upd.run();
+				}
+			};
+			eL.addTextChangedListener(tw);
+			eT.addTextChangedListener(tw);
+			col.addView(price);
+
+			LinearLayout br = new LinearLayout(ctx);
+			br.setPadding(0, (int) (10 * d), 0, 0);
+			TextView sb = new TextView(ctx);
+			sb.setText("Kaydet");
+			sb.setTextSize(18);
+			sb.setTypeface(Typeface.DEFAULT_BOLD);
+			sb.setTextColor(0xFF111214);
+			sb.setGravity(Gravity.CENTER);
+			var sg = new GradientDrawable();
+			sg.setCornerRadius(28 * d);
+			sg.setColor(AMBER);
+			sb.setBackground(sg);
+			sb.setOnClickListener(v -> {
+				double l = num(eL), t = num(eT);
+				if ((l <= 0) || (t <= 0) || (l > 300)) {
+					Toast.makeText(ctx, "Litre ve tutarı girin", Toast.LENGTH_SHORT).show();
+					return;
+				}
+				E e = new E();
+				e.at = System.currentTimeMillis();
+				e.l = l;
+				e.tl = t;
+				e.odo = Extra.odoKm;
+				e.full = full;
+				java.util.List<E> all = load(ctx);
+				all.add(e);
+				save(ctx, all);
+				try {
+					((android.view.inputmethod.InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE))
+							.hideSoftInputFromWindow(v.getWindowToken(), 0);
+				} catch (Throwable ignore) {
+				}
+				SeyirMap.speak("Yakıt kaydedildi");
+				build(a);
+			});
+			br.addView(sb, new LinearLayout.LayoutParams(0, (int) (56 * d), 1f));
+			TextView nb = new TextView(ctx);
+			nb.setText("Yakındaki benzinlikler");
+			nb.setTextSize(16);
+			nb.setTypeface(Typeface.DEFAULT_BOLD);
+			nb.setTextColor(TEXT);
+			nb.setGravity(Gravity.CENTER);
+			nb.setBackground(MsgScreen.card(d, false));
+			nb.setOnClickListener(v -> {
+				hide(a);
+				openFuelStatic(a);
+			});
+			var nbl = new LinearLayout.LayoutParams(0, (int) (56 * d), 1f);
+			nbl.leftMargin = (int) (8 * d);
+			br.addView(nb, nbl);
+			col.addView(br);
+
+			// Geçmiş
+			TextView hh = new TextView(ctx);
+			hh.setText(es.isEmpty() ? "Henüz kayıt yok. Tüketim, iki \"depo dolu\" kaydı arasında GPS ile ölçülen yoldan hesaplanır."
+					: String.format(TR, "Dolumlar · GPS sayaç %,.0f km", Extra.odoKm));
+			hh.setTextColor(TEXT_DIM);
+			hh.setTextSize(14);
+			hh.setPadding((int) (4 * d), (int) (16 * d), 0, (int) (6 * d));
+			col.addView(hh);
+			java.text.SimpleDateFormat df = new java.text.SimpleDateFormat("d MMM HH:mm", TR);
+			for (int i = es.size() - 1; i >= 0; i--) {
+				E e = es.get(i);
+				LinearLayout r = new LinearLayout(ctx);
+				r.setGravity(Gravity.CENTER_VERTICAL);
+				r.setPadding((int) (14 * d), (int) (10 * d), (int) (14 * d), (int) (10 * d));
+				r.setBackground(MsgScreen.card(d, false));
+				LinearLayout tx = new LinearLayout(ctx);
+				tx.setOrientation(LinearLayout.VERTICAL);
+				TextView a1 = new TextView(ctx);
+				a1.setText(String.format(TR, "%.1f L · %s", e.l, tl(e.tl)));
+				a1.setTextSize(18);
+				a1.setTypeface(Typeface.DEFAULT_BOLD);
+				a1.setTextColor(TEXT);
+				TextView a2 = new TextView(ctx);
+				a2.setText(df.format(new java.util.Date(e.at)) + " · litresi " + tl(e.tl / e.l) + (e.full ? "" : " · yarım"));
+				a2.setTextSize(14);
+				a2.setTextColor(TEXT_DIM);
+				tx.addView(a1);
+				tx.addView(a2);
+				r.addView(tx, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+				TextView c = new TextView(ctx);
+				c.setText(Double.isNaN(per[i]) ? "" : String.format(TR, "%.1f\nL/100", per[i]));
+				c.setTextSize(16);
+				c.setTypeface(Typeface.DEFAULT_BOLD);
+				c.setTextColor(AMBER);
+				c.setGravity(Gravity.CENTER);
+				r.addView(c);
+				final long at = e.at;
+				r.setOnLongClickListener(v -> {
+					long t = System.currentTimeMillis();
+					if (t - delAsk > 4000) {
+						delAsk = t;
+						Toast.makeText(ctx, "Silmek için tekrar basılı tutun", Toast.LENGTH_SHORT).show();
+						return true;
+					}
+					delAsk = 0;
+					java.util.List<E> all = load(ctx);
+					all.removeIf(x -> x.at == at);
+					save(ctx, all);
+					build(a);
+					return true;
+				});
+				var rl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+				rl.topMargin = (int) (8 * d);
+				col.addView(r, rl);
+			}
+			fl.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+			MsgScreen.imeAware(root, null);
 		}
 	}
 
@@ -16899,6 +17586,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		static double lat = Double.NaN, lon = Double.NaN;
 		private static Location last;
 		static float tripKm;
+		/** Toplam GPS sayacı (km): yakıt tüketimi için. */
+		static double odoKm;
 		static long tripMovingMs;
 		private static String tripDay;
 		private static long tripSavedAt;
@@ -17046,6 +17735,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				long dt = l.getTime() - last.getTime();
 				if ((sp > 3) && (dist < 500) && (dt > 0) && (dt < 10000)) {
 					tripKm += dist / 1000f;
+					odoKm += dist / 1000.0;
 					tripMovingMs += dt;
 				}
 			}
@@ -17066,6 +17756,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private static void loadTrip(Context ctx) {
 			if (tripDay != null) return;
 			SharedPreferences p = ctx.getSharedPreferences("seyir_extra", Context.MODE_PRIVATE);
+			odoKm = Double.longBitsToDouble(p.getLong("odo_km", Double.doubleToRawLongBits(0)));
 			tripDay = p.getString("trip_day", today());
 			if (!tripDay.equals(today())) {
 				tripDay = today();
@@ -17081,7 +17772,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			tripSavedAt = System.currentTimeMillis();
 			a.getContext().getSharedPreferences("seyir_extra", Context.MODE_PRIVATE).edit()
 					.putString("trip_day", tripDay).putFloat("trip_km", tripKm).putLong("trip_ms", tripMovingMs)
-					.apply();
+					.putLong("odo_km", Double.doubleToRawLongBits(odoKm)).apply();
 		}
 
 		static int avgSpeed() {
