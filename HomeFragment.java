@@ -3099,7 +3099,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			else r2.addView(new View(ctx), tl);
 			rows2.add(r2);
 		}
-		top.addView(scrollRows(ctx, rows2, 4, 8, 76), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.32f));
+		top.addView(scrollRows(ctx, rows2, 3, 8, 84), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.32f));
 		root.addView(top, h(1));
 
 		// ---- Alt: görev çubuğu ----
@@ -3180,10 +3180,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	private View taskTile(Context ctx, int i) {
 		LinearLayout t = col(ctx);
 		t.setGravity(Gravity.CENTER);
-		t.setPadding(dp(6), dp(8), dp(6), dp(8));
+		t.setPadding(dp(4), dp(4), dp(4), dp(4));
 		t.setBackground(new LayerDrawable(new Drawable[]{tileBg(i, 16),
 				new CardPattern(i, dp(16), 0, getResources().getDisplayMetrics().density)}));
-		t.addView(tileIcon(ctx, i, 9), new LinearLayout.LayoutParams(dp(40), dp(40)));
+		t.addView(tileIcon(ctx, i, 8), new LinearLayout.LayoutParams(dp(32), dp(32)));
 		TextView n = new TextView(ctx);
 		n.setText(cardName(i));
 		n.setTextColor(TEXT);
@@ -3192,7 +3192,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		n.setSingleLine(true);
 		n.setEllipsize(android.text.TextUtils.TruncateAt.END);
 		n.setGravity(Gravity.CENTER);
-		n.setPadding(0, dp(6), 0, 0);
+		n.setIncludeFontPadding(false);
+		n.setPadding(0, dp(4), 0, 0);
 		t.addView(n, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 		TextView lv = new TextView(ctx);
 		lv.setTextSize(12);
@@ -13716,8 +13717,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			LinearLayout acts = new LinearLayout(ctx);
 			acts.setOrientation(LinearLayout.HORIZONTAL);
 			acts.setPadding(0, (int) (8 * d), 0, 0);
-			acts.addView(bigBtn(ctx, d, IC_PLAY2, "Sesli oku", false, v -> Msgs.read(lastF)),
-					new LinearLayout.LayoutParams(0, (int) (52 * d), 1f));
+			// Alçak pencerede "Sesli oku" yok (mesaja dokununca okunur): mesajlara yer kalsın
+			if ((host == null) || (host.getHeight() > 430 * d))
+				acts.addView(bigBtn(ctx, d, IC_PLAY2, "Sesli oku", false, v -> Msgs.read(lastF)),
+						new LinearLayout.LayoutParams(0, (int) (52 * d), 1f));
 			// Kişinin numarası (WhatsApp / SMS seçimi için)
 			String num = (lastF.smsTo != null) ? lastF.smsTo : lastF.waNum;
 			if ((num == null) && Phone.granted(ctx) && !lastF.who.contains(" · ")) {
@@ -15022,8 +15025,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			body.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 					ViewGroup.LayoutParams.MATCH_PARENT));
 			android.widget.GridLayout grid = new android.widget.GridLayout(ctx);
-			int cols = portrait ? 3 : 4;
-			grid.setColumnCount(cols);
+			int cols0 = portrait ? 3 : 4;
+			grid.setColumnCount(cols0);
 			col.addView(grid, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 			TextView rt = new TextView(ctx);
 			rt.setText("Son aramalar");
@@ -15046,7 +15049,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				for (C c : loadContacts(ctx)) if (c.photo != null) photos.put(digits(c.number), c.photo);
 				MAPS_H.post(() -> {
 					if (!grid.isAttachedToWindow()) return;
-					int rows = (portrait && (host == null)) ? 3 : 2;
+					boolean shortWin = (host != null) && (host.getHeight() < 400 * d);
+					int rows = shortWin ? 1 : (portrait && (host == null)) ? 3 : 2;
+					int cols = shortWin ? Math.max(cols0, 4) : cols0;
+					grid.setColumnCount(cols);
+					favSmall = shortWin;
 					int max = cols * rows - 2; // sesle ara + ekle
 					java.util.List<View> tiles = new java.util.ArrayList<>();
 					tiles.add(micTile(a, ctx, d));
@@ -15058,7 +15065,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					grid.post(() -> {
 						int w = grid.getWidth(), h = grid.getHeight();
 						int gap = (int) (8 * d);
-						int tw = (w - gap * (cols - 1)) / cols, th = Math.max((int) (90 * d), (h - gap * (rows - 1)) / rows);
+						int tw = (w - gap * (cols - 1)) / cols, th = Math.max((int) ((shortWin ? 60 : 90) * d), (h - gap * (rows - 1)) / rows);
 						for (int i = 0; i < tiles.size(); i++) {
 							var lp = new android.widget.GridLayout.LayoutParams();
 							lp.width = tw;
@@ -15090,13 +15097,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			t.setBackground(g);
 			ImageView m = new ImageView(ctx);
 			m.setImageDrawable(new LineIcon(IC_MIC, 0xFF111214, (int) (2.4f * d)));
-			int p = (int) (12 * d);
+			int p = (int) ((favSmall ? 9 : 12) * d);
 			m.setPadding(p, p, p, p);
 			GradientDrawable mg = new GradientDrawable();
 			mg.setShape(GradientDrawable.OVAL);
 			mg.setColor(AMBER);
 			m.setBackground(mg);
-			t.addView(m, new LinearLayout.LayoutParams((int) (54 * d), (int) (54 * d)));
+			int ms = (int) ((favSmall ? 40 : 54) * d);
+			t.addView(m, new LinearLayout.LayoutParams(ms, ms));
 			TextView l = new TextView(ctx);
 			l.setText("Sesle ara");
 			l.setTextSize(14);
@@ -15109,13 +15117,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			return pressable(t);
 		}
 
+		private static boolean favSmall;
+
 		private static View favTile(Context ctx, float d, String name, String number, String photo) {
 			LinearLayout t = new LinearLayout(ctx);
 			t.setOrientation(LinearLayout.VERTICAL);
 			t.setGravity(Gravity.CENTER);
 			t.setBackground(card(d));
-			t.setPadding((int) (6 * d), (int) (6 * d), (int) (6 * d), (int) (6 * d));
-			t.addView(avatar(ctx, d, name, photo, 54));
+			t.setPadding((int) (6 * d), (int) (4 * d), (int) (6 * d), (int) (4 * d));
+			t.addView(avatar(ctx, d, name, photo, favSmall ? 40 : 54));
 			TextView l = new TextView(ctx);
 			l.setText(name);
 			l.setTextSize(15);
@@ -15332,6 +15342,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		// Tuş takımı: numara + 3x4 tuş + sil / ara
 		private static void buildKeypad(Context ctx, float d, FrameLayout body, boolean portrait) {
+			// Pencerede: numara solda, tuşlar sağda; tuşlar pencerenin yüksekliğine sığar
+			int winH = (host != null) ? host.getHeight() : 0;
+			if (winH > 0) portrait = false;
 			LinearLayout wrap = new LinearLayout(ctx);
 			wrap.setOrientation(portrait ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
 			wrap.setGravity(Gravity.CENTER);
@@ -15374,11 +15387,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			keys.setColumnCount(3);
 			String[] k = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"};
 			int ks = (int) ((portrait ? 64 : 56) * d), kg = (int) (8 * d);
+			if (winH > 0) {
+				kg = (int) (3 * d);
+				ks = Math.max((int) (34 * d), Math.min((int) (56 * d), (winH - (int) (64 * d) - 8 * kg) / 4));
+			}
 			for (int i = 0; i < k.length; i++) {
 				String key = k[i];
 				TextView b = new TextView(ctx);
 				b.setText(key);
-				b.setTextSize(24);
+				b.setTextSize((ks < 46 * d) ? 18 : 24);
 				b.setTypeface(Typeface.DEFAULT_BOLD);
 				b.setTextColor(TEXT);
 				b.setGravity(Gravity.CENTER);
