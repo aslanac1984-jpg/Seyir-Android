@@ -956,7 +956,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			root.setClickable(true);
 			root.setElevation(130 * d);
 			android.widget.VideoView vv = new android.widget.VideoView(ctx);
-			root.addView(vv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+			root.addView(vv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
 			TextView block = new TextView(ctx);
 			block.setText("Araç hareket halinde\nGörüntü kapalı, ses devam ediyor");
 			block.setTextSize(20);
@@ -6829,6 +6829,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					m.mine = o.optBoolean("m");
 					m.seen = o.optBoolean("s", true);
 					if (o.has("n")) m.smsTo = o.optString("n");
+					if (junk(m.pkg, m.who, m.text)) continue; // eski sürümde kaydedilmiş durum bildirimleri
 					l.add(m);
 				}
 				synchronized (list) {
@@ -6996,6 +6997,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			return (notifL != null) && (notifL.get() != null);
 		}
 
+		/** Uygulamanın kendi durum bildirimi (mesaj değil): "Downloading video", "WhatsApp", "Yedekleniyor"... */
+		static boolean junk(String pkg, String who, String text) {
+			String w = (who == null) ? "" : who.toLowerCase(TR), t = (text == null) ? "" : text.toLowerCase(TR);
+			if (w.isEmpty() && t.isEmpty()) return true;
+			String[] bad = {"downloading", "uploading", "indiriliyor", "yükleniyor", "gönderiliyor", "sending", "backup",
+					"yedekle", "checking for new messages", "yeni mesajlar kontrol", "whatsapp web"};
+			for (String b : bad) if (!b.isEmpty() && (w.startsWith(b) || t.startsWith(b))) return true;
+			if (w.equals("whatsapp") || w.equals("whatsapp business") || w.equals("telegram")) return true;
+			return false;
+		}
+
 		static void onPosted(android.service.notification.StatusBarNotification sbn, boolean silent) {
 			android.app.Notification n = sbn.getNotification();
 			if (n == null) return;
@@ -7007,6 +7019,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			String conv = cs(e.getCharSequence(android.app.Notification.EXTRA_CONVERSATION_TITLE));
 			String who = cs(e.getCharSequence(android.app.Notification.EXTRA_TITLE));
 			String text = cs(e.getCharSequence(android.app.Notification.EXTRA_TEXT));
+			// İndirme / yükleme / yedekleme gibi uygulama bildirimleri mesaj değil
+			if (android.app.Notification.CATEGORY_PROGRESS.equals(n.category) || android.app.Notification.CATEGORY_SERVICE.equals(n.category)
+					|| (e.getInt(android.app.Notification.EXTRA_PROGRESS_MAX, 0) > 0)
+					|| e.getBoolean(android.app.Notification.EXTRA_PROGRESS_INDETERMINATE, false)
+					|| junk(pkg, who, text)) return;
 			// Kendi adımız (WhatsApp'ta "Siz"): bizim yazdıklarımız ayrı bir kişi gibi görünmesin
 			String self = cs(e.getCharSequence("android.selfDisplayName"));
 			try {
@@ -14044,6 +14061,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					filter = gi;
 					openKey = null;
 					build(a);
+				});
+				c.setOnLongClickListener(v -> {
+					// Basılı tutunca: bu gruptakilerin hepsi okundu sayılsın
+					synchronized (Msgs.list) {
+						for (Msgs.M x : Msgs.list) if ((gi == 0) || (group(x) == gi)) x.seen = true;
+					}
+					if ((gi == 0) || (gi == 2)) for (Msgs.M x : smsThreads(ctx, 200)) smsSeen.add(x.tid);
+					Msgs.persist();
+					Toast.makeText(ctx, GROUPS[gi] + ": hepsi okundu sayıldı", Toast.LENGTH_SHORT).show();
+					build(a);
+					return true;
 				});
 				var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (40 * d));
 				lp.rightMargin = (int) (8 * d);
