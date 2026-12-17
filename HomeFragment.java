@@ -3503,6 +3503,42 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		if (videoSlot != null) videoSlot.postDelayed(this::updateNowPlaying, 300);
 	}
 
+	private static final java.util.Map<MainActivityDelegate, java.lang.ref.WeakReference<HomeFragment>> HOMES = new java.util.WeakHashMap<>();
+
+	/** Sesle: ana sayfadaki küçük ekranda ne varsa (YouTube, YT Müzik, radyo, TV) kapatır. */
+	static void closeMini(MainActivityDelegate a) {
+		SeyirAi.resumeMusic = false;
+		HomeFragment h;
+		synchronized (HOMES) {
+			var r = HOMES.get(a);
+			h = (r == null) ? null : r.get();
+		}
+		if ((h != null) && (h.getView() != null)) {
+			MAPS_H.post(() -> {
+				try {
+					h.stopMini(a);
+				} catch (Throwable ex) {
+					try {
+						a.getMediaSessionCallback().onStop();
+					} catch (Throwable ignore) {
+					}
+				}
+			});
+		} else {
+			try {
+				ytKeep(findYoutubeWeb(a), 0);
+				a.getMediaSessionCallback().onStop();
+			} catch (Throwable ignore) {
+			}
+		}
+		say(a, "Kapatıldı");
+	}
+
+	private static final java.util.regex.Pattern CLOSE_CMD = java.util.regex.Pattern.compile(
+			"^((kucuk|ana|ekran[a-z]*|ekrandaki|bunu|hepsini|onu|calan[a-z]*|ne|varsa|neyse|her|sey[a-z]*|video[a-z]*|"
+					+ "muzi[a-z]*|sarki[a-z]*|radyo[a-z]*|youtube[a-z]*|yt|tv[a-z]*|televizyon[a-z]*|oynatici[a-z]*|lutfen|hadi|bi|bir) )*"
+					+ "(kapat|kapa|kapatir misin|kapatsana|kapatin|kapatabilir misin|kapatalim)( lutfen)?$");
+
 	/** Küçük ekranın sol üst köşesine "kapat" (X) düğmesi. */
 	private void addMiniClose(FrameLayout touch, MainActivityDelegate a) {
 		Context ctx = touch.getContext();
@@ -4168,6 +4204,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				}
 			}
 		}
+		// "kapat", "küçük ekranı kapat", "ana ekrandaki küçük ekranı kapat", "videoyu kapat", "YouTube müziği kapat"
+		if (CLOSE_CMD.matcher(s).matches() && !has(s, "ses", "sesi", "gece", "panel", "paneli", "uyari", "uyarisi")) {
+			closeMini(a);
+			return true;
+		}
 		// --- Ana sayfa: ekler de tutsun ("ana sayfaya dön", "ana menüye git", "anasayfaya geç") ---
 		if (isHomeCommand(s) || has(s, "geri don", "geri git")) {
 			Dock.home(a);
@@ -4191,6 +4232,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		// --- Oynatma ---
 		var cb = a.getMediaSessionCallback();
 		if (starts(s, "durdur", "duraklat", "dur", "beklet", "sustur") || s.equals("pause")) {
+			SeyirAi.resumeMusic = false;
 			ytKeep(findYoutubeWeb(a), 0);
 			if (cb != null) cb.onPause();
 			return true;
@@ -4210,6 +4252,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				&& has(s, "muzik", "muzigi", "muzikte", "muzikten", "youtube", "youtubeu", "yt", "sarki", "sarkiyi", "radyo",
 				"radyoyu", "video", "videoyu", "calani", "oynatici", "oynaticiyi", "muziki")
 				&& !has(s, "ses", "sesi", "sesini")) {
+			SeyirAi.resumeMusic = false;
 			ytKeep(findYoutubeWeb(a), 0);
 			if (cb != null) cb.onPause();
 			say(a, "Durduruldu");
@@ -7246,6 +7289,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		view.post(() -> {
 			if (getContext() == null) return;
 			MainActivityDelegate a = MainActivityDelegate.get(getContext());
+			synchronized (HOMES) {
+				HOMES.put(a, new java.lang.ref.WeakReference<>(this));
+			}
 			Dock.install(a);
 			if (a.isCarActivity()) seyirWarmMaps(a);
 		});
@@ -18818,6 +18864,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					ttsReady = (st == android.speech.tts.TextToSpeech.SUCCESS);
 					if (!ttsReady) return;
 					tts.setLanguage(TR);
+					tts.setSpeechRate(0.92f); // biraz yavaş: araçta daha anlaşılır
 					tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener() {
 						@Override
 						public void onStart(String id) {
@@ -19103,7 +19150,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						quiet = 0;
 						String n = norm(q);
 						String[] endW = {"tesekkurler", "tesekkur ederim", "tesekkur", "sagol", "sag ol", "tamam bu kadar", "gorusuruz",
-								"kapat", "sus", "yeter", "bu kadar", "iyi gunler", "iyi aksamlar", "hosca kal"};
+								"sus", "yeter", "bu kadar", "iyi gunler", "iyi aksamlar", "hosca kal"};
 						String left = strip(strip(n, endW), "tamam", "cok", "jarvis", norm(name(a)), "efendim", "peki", "simdilik",
 								"ederim", "sana", "size", "da", "de", "hadi", "o", "zaman", "sey", "yok", "baska", "bir");
 						// "YouTube müziği kapat" gibi komutlar sohbeti bitirmesin, komut olarak yapılsın
@@ -19335,6 +19382,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		// ---- Alttaki dalgalı ışık + saydam alt yazı (büyük kart yerine) ----
 		static volatile boolean chatting;
+		static volatile boolean resumeMusic = true;
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> AI_SUBS =
 				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_AI_SUBS", true);
 
@@ -19345,9 +19393,55 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			private static GlowView gv;
 			private static MainActivityDelegate act;
 
+			private static Object focusReq;
+			private static boolean wasPlaying;
+
+			/** Asistan açıkken çalan müziğin sesini kıs (bitince geri gelir). */
+			private static void duck(MainActivityDelegate a) {
+				if (focusReq != null) return;
+				try {
+					var cb = a.getMediaSessionCallback();
+					wasPlaying = (cb != null) && cb.isPlaying();
+					resumeMusic = true;
+					android.media.AudioManager am = (android.media.AudioManager) a.getContext().getSystemService(Context.AUDIO_SERVICE);
+					android.media.AudioFocusRequest r = new android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+							.setAudioAttributes(new android.media.AudioAttributes.Builder()
+									.setUsage(android.media.AudioAttributes.USAGE_ASSISTANT)
+									.setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+							.setWillPauseWhenDucked(false)
+							.setOnAudioFocusChangeListener(f -> {})
+							.build();
+					am.requestAudioFocus(r);
+					focusReq = r;
+				} catch (Throwable ignore) {
+				}
+			}
+
+			private static void unduck() {
+				Object r = focusReq;
+				focusReq = null;
+				MainActivityDelegate a = act;
+				if ((r == null) || (a == null)) return;
+				try {
+					android.media.AudioManager am = (android.media.AudioManager) a.getContext().getSystemService(Context.AUDIO_SERVICE);
+					am.abandonAudioFocusRequest((android.media.AudioFocusRequest) r);
+				} catch (Throwable ignore) {
+				}
+				// Mikrofon açılınca durduysa kaldığı yerden devam etsin (kullanıcı "durdur/kapat" demediyse)
+				if (wasPlaying && resumeMusic) VOICE_H.postDelayed(() -> {
+					try {
+						var cb = a.getMediaSessionCallback();
+						if ((cb != null) && !cb.isPlaying() && resumeMusic) cb.onPlay();
+					} catch (Throwable ignore) {
+					}
+				}, 800);
+				wasPlaying = false;
+			}
+
 			static void show(MainActivityDelegate a, int mode) {
 				chatting = true;
 				act = a;
+				duck(a);
 				try {
 					if (Wake.running) Wake.pauseFor(1500);
 				} catch (Throwable ignore) {
@@ -19429,6 +19523,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 			static void hide() {
 				chatting = false;
+				unduck();
 				Wake.hush(20000); // komutla açılan müzik başlarken uyandırma dinlemesi sesi kesmesin
 				VOICE_H.post(() -> {
 					View b = box;
@@ -19496,6 +19591,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		static final class Ear {
 			private static android.speech.SpeechRecognizer rec;
 			private static int gen;
+			private static String partial = "";
 
 			interface Got {
 				void got(java.util.List<String> res);
@@ -19511,11 +19607,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						return;
 					}
 					rec = android.speech.SpeechRecognizer.createSpeechRecognizer(ctx);
+					partial = "";
 					final boolean[] done = {false};
 					java.util.function.Consumer<java.util.List<String>> fin = r -> {
 						if (done[0] || (my != gen)) return;
 						done[0] = true;
 						stop();
+						// Sonuç boş geldiyse ama söylerken duyduğumuz bir şey varsa onu kullan
+						if (((r == null) || r.isEmpty() || r.get(0).trim().isEmpty()) && !partial.trim().isEmpty())
+							r = java.util.Collections.singletonList(partial.trim());
 						cb.got(r);
 					};
 					rec.setRecognitionListener(new android.speech.RecognitionListener() {
@@ -19534,7 +19634,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						@Override
 						public void onPartialResults(android.os.Bundle b) {
 							var l = b.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION);
-							if ((l != null) && !l.isEmpty() && !l.get(0).isEmpty()) Glow.text(l.get(0));
+							if ((l != null) && !l.isEmpty() && !l.get(0).isEmpty()) {
+								partial = l.get(0);
+								Glow.text(l.get(0));
+							}
 						}
 
 						@Override
@@ -19584,10 +19687,16 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 			quiet = 0;
 			Glow.show(a, Glow.LISTEN);
+			listenFirst(a, 0);
+		}
+
+		private static void listenFirst(MainActivityDelegate a, int tryNo) {
+			// Müziğin sesi kısılsın, sonra dinlemeye başla (ilk söyleyişte anlamama buydu)
 			VOICE_H.postDelayed(() -> Ear.listen(a, res -> VOICE_H.post(() -> {
 				String q = ((res == null) || res.isEmpty()) ? "" : res.get(0).trim();
 				if (q.isEmpty()) {
-					Glow.hide();
+					if ((tryNo == 0) && chatting) listenFirst(a, 1); // bir kez daha dinle
+					else Glow.hide();
 					return;
 				}
 				if (seyirVoice(a, res)) {
@@ -19598,7 +19707,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					Glow.hide();
 					HomeFragment.say(a, "Anlamadım: " + q);
 				}
-			})), 150);
+			})), (tryNo == 0) ? 350 : 200);
 		}
 
 		// ---- "Hey Seyir": uygulama açıkken sürekli dinleme ----
