@@ -12825,7 +12825,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		static volatile boolean sPlaying, sHasSong;
 		static volatile String sTitle = "", sArtist = "", sArt = "";
 		static volatile long extPauseAt, lastPlayingAt, userSeekAt;
-		private double jumpPrevC;
+		private double jumpPrevC, stallC = -1;
+		private long stallSince;
+		private String stallVid = "";
 		private String jumpVid = "";
 		private long jumpFixAt;
 		private boolean autoPlayFirst;
@@ -12841,7 +12843,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			private static double lastC = -1, pauseC;
 			private static long stuckAt, pausedAt, lastFix;
 			private static String vid = "";
-			private static int fixes;
+			private static int fixes, stalls;
 			private static final String JS = "(function(){try{var v=document.querySelector('video');if(!v)return '';"
 					+ "var vid='';try{vid=new URLSearchParams(location.search).get('v')||'';}catch(e){}"
 					+ "var ad=!!document.querySelector('.ad-showing,.ad-interrupting,ytmusic-player[player-ui-state=AD]');"
@@ -12942,14 +12944,21 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					}
 					if (p || userStop) pausedAt = 0;
 					// Çalıyor görünüyor ama süre ilerlemiyor (takıldı)
-					if (p && (Math.abs(c - lastC) < 0.05) && (rs >= 2)) {
+					if (p && (Math.abs(c - lastC) < 0.05) && (c > 1)) {
 						if ((now - stuckAt > 7000) && (now - lastFix > 6000) && (fixes < 6)) {
 							lastFix = now;
 							fixes++;
 							stuckAt = now;
-							play(-1);
+							if (++stalls >= 2) { // oynat işe yaramadı: sayfayı o saniyeden yeniden aç
+								stalls = 0;
+								android.webkit.WebView w2 = (lastWeb == null) ? null : lastWeb.get();
+								if ((w2 != null) && !v.isEmpty()) w2.loadUrl("https://music.youtube.com/watch?v=" + v + "&t=" + (int) c + "s");
+							} else play(-1);
 						}
-					} else stuckAt = now;
+					} else {
+						stuckAt = now;
+						if (p && (Math.abs(c - lastC) >= 0.05)) stalls = 0;
+					}
 					lastC = c;
 					wasPlaying = p;
 					if (p) lastPlayingAt = now;
@@ -14528,6 +14537,18 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						jumpPrevC = 0;
 					}
 					if (c >= 1.5) jumpPrevC = c;
+					// Çalıyor görünüyor ama süre ilerlemiyor (YouTube akışı kesti, süre bilgisi de gitti): 7 sn sonra o saniyeden yeniden aç
+					if (playing && vid.equals(stallVid) && (Math.abs(c - stallC) < 0.05) && (c > 1) && !dragging) {
+						if ((jn - stallSince > 7000) && (jn - jumpFixAt > 10000)) {
+							jumpFixAt = jn;
+							stallSince = jn;
+							reopen(c);
+						}
+					} else {
+						stallSince = jn;
+						stallC = c;
+						stallVid = vid;
+					}
 				}
 				conflict(playing, c, vid);
 				lastPlaying = playing;
