@@ -19194,10 +19194,40 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (tts != null) return;
 			Context ctx = a.getContext().getApplicationContext();
 			{
+				// Türkçeyi en iyi Google'ın ses motoru okuyor (Samsung motorunda Türkçe yoksa "ı"ları "i" gibi, İngilizce aksanla okuyordu)
+				String eng = null;
+				try {
+					ctx.getPackageManager().getPackageInfo("com.google.android.tts", 0);
+					eng = "com.google.android.tts";
+				} catch (Throwable ignore) {
+				}
+				final String engF = eng;
 				tts = new android.speech.tts.TextToSpeech(ctx, st -> {
 					ttsReady = (st == android.speech.tts.TextToSpeech.SUCCESS);
 					if (!ttsReady) return;
-					tts.setLanguage(TR);
+					int lr = tts.setLanguage(TR);
+					if (lr < 0) {
+						// Türkçe ses verisi yok: Türkçe bir ses varsa onu seç, yoksa kullanıcıya söyle (İngilizce sesle bozuk okumasın)
+						boolean ok = false;
+						try {
+							for (android.speech.tts.Voice v : tts.getVoices())
+								if ("tr".equals(v.getLocale().getLanguage())) {
+									tts.setVoice(v);
+									ok = true;
+									break;
+								}
+						} catch (Throwable ignore) {
+						}
+						if (!ok) MAPS_H.post(() -> {
+							try {
+								Toast.makeText(ctx, "Telefonda Türkçe ses yüklü değil: Ayarlar → Genel yönetim → Metin okuma → Google ses motoru → Türkçe sesi indirin",
+										Toast.LENGTH_LONG).show();
+								Intent ii = new Intent(android.speech.tts.TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+								ctx.startActivity(ii);
+							} catch (Throwable ignore) {
+							}
+						});
+					}
 					tts.setSpeechRate(0.92f); // biraz yavaş: araçta daha anlaşılır
 					applyVoice(ctx);
 					tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener() {
@@ -19230,7 +19260,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						pendingDone = null;
 						say(p, d);
 					}
-				});
+				}, engF);
 			}
 		}
 
@@ -19913,7 +19943,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			static void hide() {
 				chatting = false;
 				unduck();
-				Wake.hush(20000); // komutla açılan müzik başlarken uyandırma dinlemesi sesi kesmesin
+				Wake.hush(10000); // komutla açılan müzik başlarken uyandırma dinlemesi sesi kesmesin
 				VOICE_H.post(() -> {
 					View b = box;
 					box = null;
@@ -21153,7 +21183,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				// Asistanın adı da uyandırır ("Jarvis", "hey Jarvis"); Türkçe duyuluşları da
 				String an = norm(name(act));
 				java.util.List<String> names = new java.util.ArrayList<>(java.util.Arrays.asList(an));
-				if (an.equals("jarvis")) names.addAll(java.util.Arrays.asList("cervis", "carvis", "jarviz", "carviz", "cervis", "servis jarvis", "javis"));
+				if (an.equals("jarvis")) names.addAll(java.util.Arrays.asList("cervis", "carvis", "jarviz", "carviz", "servis jarvis", "javis",
+						"jervis", "harvis", "jarvisi", "carvisi", "cervisi", "cerviz", "jarbis", "carbis", "garvis", "jarves", "carves", "jarvis e"));
+				// "Hey Jarvis" bazen "hey servis" diye yazılıyor: yalnız başta "hey/ey" ile birlikteyse say
+				if (an.equals("jarvis") && n.matches("^(hey|ey|hay|he|hi) ?(servis|serviz|service|cervis|jarvis|carvis)( .*)?$")) {
+					int k = n.indexOf(' ', 2);
+					int k2 = (k < 0) ? -1 : n.indexOf(' ', k + 1);
+					return (k2 < 0) ? n.length() : k2;
+				}
 				for (String v : names) {
 					int j = (" " + n + " ").indexOf(" " + v + " ");
 					if (j >= 0) return Math.min(n.length(), j + v.length());
@@ -21179,7 +21216,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					paused = true;
 					if (rest.length() > 1) {
 						java.util.List<String> l = java.util.Collections.singletonList(rest);
-						hush(20000); // açılan şarkı / video başlarken mikrofon araya girmesin
+						hush(10000); // açılan şarkı / video başlarken mikrofon araya girmesin
 						if (!seyirVoice(act, l)) seyirVoiceUnknown(act, l);
 						resumeLater(2500);
 					} else {
