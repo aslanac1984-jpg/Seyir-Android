@@ -1089,7 +1089,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			show(a);
 			String what = p.getString("side_what", "");
 			if ("map".equals(what)) {
-				if (SeyirMap.enabled(a)) SeyirMap.show(a, null);
+				SeyirMap.show(a, null);
 			} else if (what.startsWith("app:")) {
 				String[] pc = what.substring(4).split("/", 2);
 				if (pc.length == 2) VdScreen.open(a, pc[0], pc[1], p.getString("side_label", "Uygulama"));
@@ -1130,6 +1130,19 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				v.setLayoutParams(lp);
 				// Telefon uygulaması ekranı yeni boyutta yeniden açılır (görüntü sıkışmasın)
 				if (reopenVd && "seyir_vd".equals(t)) VdScreen.reopen(a);
+			}
+			// Ana sayfa da panele yer açsın (kartların üstüne binmesin)
+			HomeFragment hf = (taskHome == null) ? null : taskHome.get();
+			View hv = (hf == null) ? null : hf.getView();
+			if ((hv != null) && (hv.getLayoutParams() instanceof ViewGroup.MarginLayoutParams mp)) {
+				int w = on ? width(fl) : 0;
+				boolean l = left(fl.getContext());
+				int nl = l ? w : 0, nr = l ? 0 : w;
+				if ((mp.leftMargin != nl) || (mp.rightMargin != nr)) {
+					mp.leftMargin = nl;
+					mp.rightMargin = nr;
+					hv.setLayoutParams(mp);
+				}
 			}
 			View p = fl.findViewWithTag(TAG);
 			if (p != null) p.bringToFront();
@@ -1197,17 +1210,56 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			top.addView(sw, swl);
 			p.addView(top);
 
+			// Sekmeler: panelde ne görünsün
+			String[] tabs = {"Radyo", "Mesajlar", "Hız", "YT Müzik"};
+			int cur = prefs(ctx).getInt("side_tab", 0);
+			android.widget.HorizontalScrollView ts = new android.widget.HorizontalScrollView(ctx);
+			ts.setHorizontalScrollBarEnabled(false);
+			LinearLayout tr = new LinearLayout(ctx);
+			ts.addView(tr);
+			for (int i = 0; i < tabs.length; i++) {
+				final int ti = i;
+				TextView tb = new TextView(ctx);
+				tb.setText(tabs[i]);
+				tb.setTextSize(15);
+				tb.setTypeface(Typeface.DEFAULT_BOLD);
+				tb.setGravity(Gravity.CENTER);
+				tb.setPadding((int) (14 * d), 0, (int) (14 * d), 0);
+				GradientDrawable tg = new GradientDrawable();
+				tg.setCornerRadius(20 * d);
+				tg.setColor((i == cur) ? AMBER : 0xFF2A2D36);
+				tb.setBackground(tg);
+				tb.setTextColor((i == cur) ? 0xFF111214 : Color.WHITE);
+				tb.setOnClickListener(v -> {
+					prefs(ctx).edit().putInt("side_tab", ti).apply();
+					MsgScreen.host = null;
+					show(a);
+				});
+				var tl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (40 * d));
+				if (i > 0) tl.leftMargin = (int) (6 * d);
+				tr.addView(tb, tl);
+			}
+			var tsl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+			tsl.topMargin = (int) (10 * d);
+			p.addView(ts, tsl);
+			FrameLayout content = new FrameLayout(ctx);
+			var cl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+			cl.topMargin = (int) (8 * d);
+			p.addView(content, cl);
+			LinearLayout radio = new LinearLayout(ctx);
+			radio.setOrientation(LinearLayout.VERTICAL);
+
 			// Oynatıcı
 			LinearLayout mini = Mini.make(a, ctx, d);
 			var ml = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (56 * d));
-			ml.topMargin = (int) (12 * d);
-			p.addView(mini, ml);
+			ml.topMargin = (int) (4 * d);
+			radio.addView(mini, ml);
 			TextView none = new TextView(ctx);
 			none.setText("Çalan bir şey yok · aşağıdan radyo seçin");
 			none.setTextColor(TEXT_DIM);
 			none.setTextSize(14);
 			none.setPadding((int) (4 * d), (int) (12 * d), 0, 0);
-			p.addView(none);
+			radio.addView(none);
 
 			// Sık dinlenen radyolar
 			TextView rh = new TextView(ctx);
@@ -1215,12 +1267,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			rh.setTextColor(TEXT_DIM);
 			rh.setTextSize(14);
 			rh.setPadding((int) (4 * d), (int) (14 * d), 0, (int) (4 * d));
-			p.addView(rh);
+			radio.addView(rh);
 			android.widget.ScrollView sv = new android.widget.ScrollView(ctx);
 			LinearLayout list = new LinearLayout(ctx);
 			list.setOrientation(LinearLayout.VERTICAL);
 			sv.addView(list);
-			p.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+			radio.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 			java.util.List<String> top6 = RadioFav.top(ctx, 6);
 			if (top6.isEmpty()) {
 				TextView e = new TextView(ctx);
@@ -1267,6 +1319,100 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				list.addView(r, rl);
 			}
 
+			// Seçili sekmenin içeriği
+			TextView ytNext = new TextView(ctx);
+			if (cur == 1) {
+				// Mesajlar: pencere düzeninde (tek bölme, liste → sohbet)
+				content.post(() -> MsgScreen.showIn(a, content));
+			} else if (cur == 2) {
+				SpeedDash sd = new SpeedDash(ctx, a);
+				content.addView(sd, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+			} else if (cur == 3) {
+				LinearLayout ym = new LinearLayout(ctx);
+				ym.setOrientation(LinearLayout.VERTICAL);
+				ym.setGravity(Gravity.CENTER_HORIZONTAL);
+				ImageView art = new ImageView(ctx);
+				art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+				art.setBackgroundColor(0xFF2A2D36);
+				art.setClipToOutline(true);
+				art.setOutlineProvider(new android.view.ViewOutlineProvider() {
+					@Override
+					public void getOutline(View v, android.graphics.Outline o) {
+						o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), 16 * d);
+					}
+				});
+				ym.addView(art, new LinearLayout.LayoutParams((int) (170 * d), (int) (170 * d)));
+				TextView tt = new TextView(ctx);
+				tt.setTextSize(19);
+				tt.setTypeface(Typeface.DEFAULT_BOLD);
+				tt.setTextColor(Color.WHITE);
+				tt.setGravity(Gravity.CENTER);
+				tt.setMaxLines(2);
+				tt.setPadding(0, (int) (10 * d), 0, 0);
+				ym.addView(tt);
+				TextView ta = new TextView(ctx);
+				ta.setTextSize(15);
+				ta.setTextColor(TEXT_DIM);
+				ta.setGravity(Gravity.CENTER);
+				ym.addView(ta);
+				LinearLayout ctl = new LinearLayout(ctx);
+				ctl.setGravity(Gravity.CENTER);
+				int[][] bs = {{IC_PREV, 4}, {IC_PLAY2, 1}, {IC_NEXT, 3}};
+				for (int[] bb : bs) {
+					ImageView iv = new ImageView(ctx);
+					iv.setImageDrawable(new LineIcon(bb[0], (bb[1] == 1) ? 0xFF111214 : Color.WHITE, (int) (2 * d)));
+					int ip = (int) (14 * d);
+					iv.setPadding(ip, ip, ip, ip);
+					GradientDrawable ig = new GradientDrawable();
+					ig.setShape(GradientDrawable.OVAL);
+					ig.setColor((bb[1] == 1) ? AMBER : 0xFF2A2D36);
+					iv.setBackground(ig);
+					final int k = bb[1];
+					iv.setOnClickListener(v -> seyirYtmMedia(k, false));
+					var il = new LinearLayout.LayoutParams((int) (58 * d), (int) (58 * d));
+					il.setMargins((int) (8 * d), (int) (12 * d), (int) (8 * d), 0);
+					ctl.addView(iv, il);
+				}
+				ym.addView(ctl);
+				ytNext.setTextSize(14);
+				ytNext.setTextColor(TEXT);
+				ytNext.setGravity(Gravity.CENTER);
+				ytNext.setPadding(0, (int) (12 * d), 0, 0);
+				ym.addView(ytNext);
+				TextView op = new TextView(ctx);
+				op.setText("YouTube Müzik'i aç");
+				op.setTextColor(AMBER);
+				op.setTextSize(15);
+				op.setPadding(0, (int) (12 * d), 0, 0);
+				op.setOnClickListener(v -> openWebStatic(a, "https://music.youtube.com"));
+				ym.addView(op);
+				android.widget.ScrollView ysv = new android.widget.ScrollView(ctx);
+				ysv.addView(ym);
+				content.addView(ysv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+				String[] lastArt = {""};
+				Runnable yu = new Runnable() {
+					@Override
+					public void run() {
+						if (!ym.isAttachedToWindow()) return;
+						tt.setText(YtmDrive.sTitle.isEmpty() ? "YouTube Müzik'te çalan yok" : YtmDrive.sTitle);
+						ta.setText(YtmDrive.sArtist);
+						ytNext.setText(YtmDrive.sNext.isEmpty() ? "" : "Sıradaki: " + YtmDrive.sNext);
+						String au = YtmDrive.sArt;
+						if (!au.isEmpty() && !au.equals(lastArt[0])) {
+							lastArt[0] = au;
+							new Thread(() -> {
+								android.graphics.Bitmap bm2 = YtmDrive.fetchBitmap(au);
+								if (bm2 != null) art.post(() -> art.setImageBitmap(bm2));
+							}, "SeyirSideArt").start();
+						}
+						ym.postDelayed(this, 1500);
+					}
+				};
+				ym.post(yu);
+			} else {
+				content.addView(radio, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+			}
+
 			// Alt düğmeler: sol tarafa ne gelsin
 			LinearLayout br = new LinearLayout(ctx);
 			br.setPadding(0, (int) (10 * d), 0, 0);
@@ -1285,9 +1431,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				b.setTextColor((i == 2) ? Color.WHITE : 0xFF111214);
 				b.setOnClickListener(v -> {
 					if (k == 0) {
+						// Seyir'in kendi haritası: yan panelle birlikte çalışır (Google Haritalar web sayfası tüm ekranı kaplıyordu)
 						remember(ctx, "map", "Harita");
-						if (SeyirMap.enabled(a)) SeyirMap.show(a, null);
-						else if (!seyirCarMaps(a)) openWebStatic(a, "https://www.google.com/maps");
+						SeyirMap.show(a, null);
 					} else if (k == 1) openPhoneApps(a);
 					else hide(a);
 				});
@@ -5094,6 +5240,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 	private View buildTaskbar(Context ctx) {
 		taskHome = new java.lang.ref.WeakReference<>(this);
+		if (SidePanel.on) MAPS_H.post(() -> {
+			try {
+				SidePanel.fit(MainActivityDelegate.get(ctx), false);
+			} catch (Throwable ignore) {
+			}
+		});
 		openWins.clear();
 		taskBtns.clear();
 		winSplit = false;
