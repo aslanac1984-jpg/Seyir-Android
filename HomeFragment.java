@@ -18871,13 +18871,22 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				try {
 					String sys = system(a, q);
 					sysNow = sys;
-					searchNow = search;
-					ans = gemini(key.trim(), m, q);
-					// İnternet araması bu anahtara açık değilse aramasız dene
-					if (ans.startsWith("Gemini hatası") && search && !ans.contains("[anahtar]") && !ans.contains("[kredi]")) {
-						searchNow = false;
-						String a2 = gemini(key.trim(), m, q);
-						if (!a2.startsWith("Gemini hatası")) ans = a2;
+					// İnternet araması yalnız güncel bilgi isteyen sorularda (arama cevabı çok yavaşlatıyordu)
+					String nq = norm(q);
+					boolean need = search && has(nq, "mac", "skor", "kac kac", "gol", "lig", "puan durumu", "galatasaray", "fenerbahce",
+							"besiktas", "trabzon", "haber", "son dakika", "gundem", "fiyat", "zam", "kur", "dolar", "euro", "altin", "borsa",
+							"benzin", "mazot", "trafik", "bugun", "dun", "yarin", "kim kazandi", "secim", "deprem", "nobetci");
+					ans = null;
+					// 1) hızlı deneme (az düşünme, gerekirse arama) 2) olmazsa en sade istek
+					for (int t = 0; t < 2; t++) {
+						searchNow = need && (t == 0);
+						lowThink = (t == 0);
+						try {
+							ans = gemini(key.trim(), m, q);
+						} catch (Exception ex) {
+							ans = "Gemini hatası: İnternete ya da Gemini'ye ulaşılamadı. (" + ex.getClass().getSimpleName() + ")";
+						}
+						if (!ans.startsWith("Gemini hatası") || ans.contains("[anahtar]") || ans.contains("[kredi]")) break;
 					}
 					// Model bu anahtara açık değilse güncel modellerle bir kez daha dene
 					if (ans.startsWith("Gemini hatası") && ans.contains("[model]")) {
@@ -18921,7 +18930,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		private static volatile String sysNow;
-		private static volatile boolean searchNow;
+		private static volatile boolean searchNow, lowThink;
 
 		private static String gemini(String key, String model, String q) throws Exception {
 			// Anahtar başlıkta gönderilir (yeni "AQ." anahtarlar da böyle çalışır)
@@ -18930,14 +18939,18 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			java.net.HttpURLConnection c = (java.net.HttpURLConnection) u.openConnection();
 			c.setRequestMethod("POST");
 			c.setRequestProperty("x-goog-api-key", key);
-			c.setConnectTimeout(15000);
-			c.setReadTimeout(30000);
+			c.setConnectTimeout(10000);
+			c.setReadTimeout(searchNow ? 25000 : 18000);
 			c.setDoOutput(true);
 			c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
 			org.json.JSONObject body = new org.json.JSONObject();
 			body.put("systemInstruction", new org.json.JSONObject().put("parts",
 					new org.json.JSONArray().put(new org.json.JSONObject().put("text", (sysNow != null) ? sysNow : SYSTEM))));
 			if (searchNow) body.put("tools", new org.json.JSONArray().put(new org.json.JSONObject().put("google_search", new org.json.JSONObject())));
+			// Hızlı cevap için az düşünsün; kısa cevap
+			org.json.JSONObject gc = new org.json.JSONObject().put("maxOutputTokens", 400);
+			if (lowThink) gc.put("thinkingConfig", new org.json.JSONObject().put("thinkingLevel", "low"));
+			body.put("generationConfig", gc);
 			body.put("contents", new org.json.JSONArray().put(new org.json.JSONObject()
 					.put("role", "user")
 					.put("parts", new org.json.JSONArray().put(new org.json.JSONObject().put("text", q)))));
