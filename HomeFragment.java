@@ -18969,6 +18969,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			o.ctitle = "\"Hey Seyir\" ile uyansın";
 			o.csubtitle = "Uygulama açıkken mikrofon sürekli dinler; pil biraz daha çabuk biter.";
 		});
+		wake.addBooleanPref(o -> {
+			o.store = store;
+			o.pref = SeyirAi.AI_WAKE_OFFLINE;
+			o.ctitle = "Müzik çalarken de duysun (internetsiz)";
+			o.csubtitle = "Telefona bir kez 35 MB Türkçe model indirilir; dinleme internetsiz olur ve şarkıyı kesmez";
+		});
 		wake.addStringPref(o -> {
 			o.store = store;
 			o.pref = SeyirAi.WAKE_WORD;
@@ -20004,6 +20010,204 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 
 			private static final int THINK_M = 1;
+		}
+
+		// ---- İnternetsiz "Hey Jarvis" (Vosk): müzik çalarken de dinler, ses odağı almadığı için şarkıyı kesmez ----
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> AI_WAKE_OFFLINE =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_AI_WAKE_OFFLINE", true);
+
+		static final class VWake {
+			private static final String URL = "https://alphacephei.com/vosk/models/vosk-model-small-tr-0.3.zip";
+			private static volatile org.vosk.Model model;
+			private static org.vosk.Recognizer rec;
+			private static org.vosk.android.SpeechService svc;
+			private static volatile boolean busy, ticking;
+			private static volatile MainActivityDelegate act;
+			private static long cool, failAt;
+
+			static java.io.File dir(Context c) {
+				return new java.io.File(c.getApplicationContext().getFilesDir(), "vosk-tr");
+			}
+
+			static boolean ready(Context c) {
+				return new java.io.File(dir(c), "seyir.ok").exists();
+			}
+
+			static boolean wanted(MainActivityDelegate a) {
+				try {
+					return a.getPrefs().getBooleanPref(WAKE_ON) && a.getPrefs().getBooleanPref(AI_WAKE_OFFLINE);
+				} catch (Throwable ex) {
+					return false;
+				}
+			}
+
+			/** true: Vosk devrede (Google ile sürekli dinleme gerekmez). */
+			static boolean ensure(MainActivityDelegate a) {
+				act = a;
+				if (!wanted(a)) {
+					stop();
+					return false;
+				}
+				Context ctx = a.getContext();
+				if (!ready(ctx)) {
+					download(ctx);
+					return false;
+				}
+				if ((model == null) && !busy) load(ctx);
+				if (!ticking) {
+					ticking = true;
+					VOICE_H.postDelayed(VWake::tick, 1000);
+				}
+				return true;
+			}
+
+			private static void download(Context ctx) {
+				if (busy || (SystemClock.uptimeMillis() - failAt < 10 * 60000L && failAt > 0)) return;
+				busy = true;
+				Context app = ctx.getApplicationContext();
+				MAPS_H.post(() -> Toast.makeText(app, "Jarvis: internetsiz uyandırma modeli indiriliyor (35 MB)…", Toast.LENGTH_LONG).show());
+				new Thread(() -> {
+					java.io.File d = dir(app), tmp = new java.io.File(app.getCacheDir(), "vosk-tr.zip");
+					try {
+						java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(URL).openConnection();
+						c.setConnectTimeout(15000);
+						c.setReadTimeout(30000);
+						try (java.io.InputStream in = c.getInputStream(); java.io.OutputStream out = new java.io.FileOutputStream(tmp)) {
+							byte[] b = new byte[65536];
+							for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n);
+						}
+						deleteAll(d);
+						d.mkdirs();
+						try (java.util.zip.ZipInputStream z = new java.util.zip.ZipInputStream(new java.io.FileInputStream(tmp))) {
+							byte[] b = new byte[65536];
+							for (java.util.zip.ZipEntry e; (e = z.getNextEntry()) != null; ) {
+								String name = e.getName();
+								int sl = name.indexOf('/');
+								if (sl >= 0) name = name.substring(sl + 1); // üst klasörü at
+								if (name.isEmpty() || name.contains("..")) continue;
+								java.io.File f = new java.io.File(d, name);
+								if (e.isDirectory()) {
+									f.mkdirs();
+									continue;
+								}
+								f.getParentFile().mkdirs();
+								try (java.io.OutputStream out = new java.io.FileOutputStream(f)) {
+									for (int n; (n = z.read(b)) > 0; ) out.write(b, 0, n);
+								}
+							}
+						}
+						new java.io.File(d, "seyir.ok").createNewFile();
+						MAPS_H.post(() -> Toast.makeText(app, "Jarvis artık müzik çalarken de \"Hey Jarvis\"i duyar", Toast.LENGTH_LONG).show());
+						busy = false;
+						MainActivityDelegate a = act;
+						if (a != null) VOICE_H.post(() -> Wake.ensure(a));
+					} catch (Throwable ex) {
+						failAt = SystemClock.uptimeMillis();
+						busy = false;
+						Guard.log("vosk-indir", ex);
+					} finally {
+						tmp.delete();
+					}
+				}, "seyir-vosk-dl").start();
+			}
+
+			private static void deleteAll(java.io.File f) {
+				java.io.File[] l = f.listFiles();
+				if (l != null) for (java.io.File x : l) deleteAll(x);
+				f.delete();
+			}
+
+			private static void load(Context ctx) {
+				busy = true;
+				new Thread(() -> {
+					try {
+						org.vosk.LibVosk.setLogLevel(org.vosk.LogLevel.WARNINGS);
+						model = new org.vosk.Model(dir(ctx).getAbsolutePath());
+						rec = new org.vosk.Recognizer(model, 16000.0f);
+					} catch (Throwable ex) {
+						Guard.log("vosk-yukle", ex);
+						// Bozuk indirme olabilir: bir dahaki sefere yeniden indirilsin
+						new java.io.File(dir(ctx), "seyir.ok").delete();
+						model = null;
+					}
+					busy = false;
+				}, "seyir-vosk-load").start();
+			}
+
+			/** Saniyede bir: dinlemenin açık olması gerekiyor mu? (Jarvis konuşurken, sohbet, arama sırasında kapalı) */
+			private static void tick() {
+				MainActivityDelegate a = act;
+				if ((a == null) || !wanted(a)) {
+					stop();
+					ticking = false;
+					return;
+				}
+				VOICE_H.postDelayed(VWake::tick, 1000);
+				boolean want = (model != null) && (rec != null) && !chatting && !speaking && !callAsking && (Call.state == 0)
+						&& (Ear.rec == null) && (SystemClock.uptimeMillis() > cool);
+				try {
+					if (want && (svc == null)) start();
+					else if (!want && (svc != null)) stop();
+				} catch (Throwable ex) {
+					Guard.log("vosk", ex);
+				}
+			}
+
+			private static void start() throws java.io.IOException {
+				if (androidx.core.content.ContextCompat.checkSelfPermission(act.getContext(), android.Manifest.permission.RECORD_AUDIO)
+						!= android.content.pm.PackageManager.PERMISSION_GRANTED) return;
+				rec.reset();
+				svc = new org.vosk.android.SpeechService(rec, 16000.0f);
+				svc.startListening(new org.vosk.android.RecognitionListener() {
+					@Override public void onPartialResult(String h) { check(h, "partial"); }
+					@Override public void onResult(String h) { check(h, "text"); }
+					@Override public void onFinalResult(String h) {}
+					@Override public void onError(Exception e) { stop(); cool = SystemClock.uptimeMillis() + 5000; }
+					@Override public void onTimeout() { stop(); }
+				});
+			}
+
+			static void stop() {
+				org.vosk.android.SpeechService s = svc;
+				svc = null;
+				if (s != null) try {
+					s.stop();
+					s.shutdown();
+				} catch (Throwable ignore) {
+				}
+			}
+
+			private static void check(String json, String key) {
+				try {
+					String t = new org.json.JSONObject(json).optString(key, "");
+					if (t.isEmpty()) return;
+					String n = norm(t);
+					MainActivityDelegate a = act;
+					if ((a == null) || !hit(a, n)) {
+						if ("text".equals(key)) rec.reset();
+						return;
+					}
+					cool = SystemClock.uptimeMillis() + 4000;
+					stop();
+					VOICE_H.post(() -> voice(a)); // müziğin sesi kısılır, dinlemeye başlar
+				} catch (Throwable ignore) {
+				}
+			}
+
+			/** "jarvis" ve Türkçe modelin onu yazdığı biçimler; "servis" gibi gerçek kelimeler yalnız "hey" ile. */
+			private static boolean hit(MainActivityDelegate a, String n) {
+				String an = norm(name(a));
+				String t = " " + n + " ";
+				if (t.contains(" " + an + " ")) return true;
+				String w = norm(a.getPrefs().getStringPref(WAKE_WORD));
+				if (!w.isEmpty() && t.contains(" " + w + " ")) return true;
+				if (an.equals("jarvis")) {
+					for (String v : new String[]{"carvis", "cervis", "jervis", "jarvis", "carviz", "cerviz", "harvis", "garvis"})
+						if (t.contains(" " + v)) return true;
+					return n.matches(".*\\b(hey|ey|hay|he) (servis|cervis|carvis|jarvis|sevgi|serbest|berbat|carsi)\\b.*");
+				}
+				return false;
+			}
 		}
 
 		// ---- Mola, hatırlatıcı, hafıza, ses seçimi, kısayollar ----
@@ -21066,6 +21270,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			static void ensure(MainActivityDelegate a) {
 				boolean on = a.getPrefs().getBooleanPref(WAKE_ON);
 				if (!on) {
+					if (running) stop();
+					VWake.stop();
+					return;
+				}
+				// İnternetsiz dinleyici hazırsa Google'ın sürekli dinlemesine gerek yok (o, müziği kesiyordu)
+				if (VWake.ensure(a)) {
 					if (running) stop();
 					return;
 				}

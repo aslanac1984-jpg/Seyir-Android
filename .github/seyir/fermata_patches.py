@@ -776,3 +776,19 @@ patch("modules/web/src/main/java/me/aap/fermata/addon/web/FermataChromeClient.ja
       "\t\tsetFullScreen(a, false);\n"
       "\t\ttry { me.aap.fermata.ui.fragment.HomeFragment.seyirFsHidden(); } catch (Throwable ignore) {} // seyirFsHook2\n",
       "seyirFsHook2")
+
+# Seyir: internetsiz "Hey Jarvis" uyandirma (Vosk) - muzik calarken de dinler, sesi kesmez (seyirVoskDep)
+patch("fermata/build.gradle",
+      "    implementation 'dev.rikka.shizuku:provider:13.1.5'\n",
+      "    implementation 'dev.rikka.shizuku:provider:13.1.5'\n"
+      "    implementation 'com.alphacephei:vosk-android:0.3.47@aar' // seyirVoskDep\n"
+      "    implementation 'net.java.dev.jna:jna:5.13.0@aar'\n",
+      "seyirVoskDep")
+patch("proguard-rules.pro",
+      "-keep class me.aap.fermata.ui.fragment.HomeFragment$ParkAlarm { *; } # seyirParkKeep\n",
+      "-keep class me.aap.fermata.ui.fragment.HomeFragment$ParkAlarm { *; } # seyirParkKeep\n"
+      "-keep class com.sun.jna.** { *; } # seyirVoskKeep\n"
+      "-keepclassmembers class * extends com.sun.jna.** { public *; }\n"
+      "-keep class org.vosk.** { *; }\n"
+      "-dontwarn java.awt.**\n",
+      "seyirVoskKeep")
