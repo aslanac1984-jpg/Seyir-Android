@@ -7315,7 +7315,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	 */
 	private void openAssistant(MainActivityDelegate a) {
 		// Jarvis yerine Seyir'in kendi sesli asistanı (telefonda da araç ekranında da)
-		a.startVoiceAssistant();
+		SeyirAi.voice(a);
 	}
 
 	@SuppressWarnings("unused")
@@ -10580,7 +10580,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			var lhlp = new LinearLayout.LayoutParams((int) (48 * d), (int) (48 * d));
 			lhlp.setMargins((int) (6 * d), 0, 0, 0);
 			pill.addView(lhome, lhlp);
-			View lmic = circle(ctx, d, IC_MIC, 48, 0xFF111214, AMBER, AMBER, 1, v -> a.startVoiceAssistant());
+			View lmic = circle(ctx, d, IC_MIC, 48, 0xFF111214, AMBER, AMBER, 1, v -> SeyirAi.voice(a));
 			lmic.setContentDescription("Sesli asistan");
 			var lmlp = new LinearLayout.LayoutParams((int) (48 * d), (int) (48 * d));
 			lmlp.setMargins((int) (6 * d), 0, 0, 0);
@@ -10617,7 +10617,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 			View add = circle(ctx, d, IC_ADD, 44, GOLD, 0xFF1F2025, 0xFF34353B, 1, v -> add(a));
 			View mic = circle(ctx, d, IC_MIC, 44, 0xFFFFFFFF, 0xFF1F2025, 0xFF34353B, 1,
-					v -> a.startVoiceAssistant());
+					v -> SeyirAi.voice(a));
 			// Liste / ızgara görünümü değiştirme düğmesi
 			LineIcon gridIcon = new LineIcon(IC_GRID, 0xFFFFFFFF, (int) (2 * d));
 			View grid = circle(ctx, d, IC_GRID, 44, 0xFFFFFFFF, 0xFF1F2025, 0xFF34353B, 1, v -> {
@@ -11208,7 +11208,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			var thlp = new FrameLayout.LayoutParams((int) (56 * d), (int) (56 * d), Gravity.BOTTOM | Gravity.START);
 			thlp.setMargins((int) (16 * d), 0, 0, (int) (84 * d));
 			fl.addView(tvHome, thlp);
-			View tvMic = circle(ctx, d, IC_MIC, 56, 0xFF111214, AMBER, AMBER, 1, v -> a.startVoiceAssistant());
+			View tvMic = circle(ctx, d, IC_MIC, 56, 0xFF111214, AMBER, AMBER, 1, v -> SeyirAi.voice(a));
 			tvMic.setContentDescription("Sesli asistan");
 			tvMic.setElevation(18 * d);
 			tvMic.setVisibility(View.GONE);
@@ -12334,7 +12334,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				View bk = a.findViewById(me.aap.fermata.R.id.bookmarks);
 				if (bk != null) bk.performClick();
 			});
-			bMic = btn(ctx, IC_MIC, "Sesli asistan", v -> a.startVoiceAssistant());
+			bMic = btn(ctx, IC_MIC, "Sesli asistan", v -> SeyirAi.voice(a));
 			bHome = btn(ctx, IC_HOME, "Ana sayfa", v -> Dock.home(a));
 			bClose = btn(ctx, IC_CLOSE, "Tarayıcıyı kapat", v -> Dock.home(a));
 			rail.addView(bBack, blp(0));
@@ -12805,7 +12805,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			bPage = btn(ctx, IC_GRID, "YouTube Müzik sayfası / Seyir ekranı", 46, v -> setDrive(!drive));
 			bPage.setImageDrawable(pageIc);
 			bSearch = btn(ctx, IC_SEARCH, "Ara", 46, v -> focusSearch());
-			bMic = btn(ctx, IC_MIC, "Sesli asistan", 46, v -> a.startVoiceAssistant());
+			bMic = btn(ctx, IC_MIC, "Sesli asistan", 46, v -> SeyirAi.voice(a));
 			bMic.setVisibility(View.GONE); // istek üzerine şeritteki mikrofon kaldırıldı
 			bHome = btn(ctx, IC_HOME, "Ana sayfa", 46, v -> Dock.home(a));
 			rail.addView(bBack, lp(46, 0));
@@ -14481,7 +14481,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				focusSearch();
 			});
 			bSplit = btn(ctx, IC_SPLIT, "Ekranı böl", 46, v -> Dock.toggleYoutubeSplit(a));
-			bMic = btn(ctx, IC_MIC, "Sesli asistan", 46, v -> a.startVoiceAssistant());
+			bMic = btn(ctx, IC_MIC, "Sesli asistan", 46, v -> SeyirAi.voice(a));
 			bHome = btn(ctx, IC_HOME, "Ana sayfa", 46, v -> Dock.home(a));
 			rail.addView(bBack, lp(46, 0));
 			rail.addView(bHub, lp(46, 8));
@@ -15861,7 +15861,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}));
 			rail.addView(new View(ctx), portrait ? new LinearLayout.LayoutParams(0, 1, 1f)
 					: new LinearLayout.LayoutParams(1, 0, 1f));
-			rail.addView(Dock.circle(ctx, d, IC_MIC, 48, 0xFF111214, AMBER, AMBER, 1, v -> a.startVoiceAssistant()));
+			rail.addView(Dock.circle(ctx, d, IC_MIC, 48, 0xFF111214, AMBER, AMBER, 1, v -> SeyirAi.voice(a)));
 
 			LinearLayout main = new LinearLayout(ctx);
 			main.setOrientation(LinearLayout.HORIZONTAL);
@@ -17583,7 +17583,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				fl.removeView(root);
 				Dock.home(a);
 			});
-			View bMic = Dock.circle(ctx, d, IC_MIC, 48, 0xFF111214, AMBER, AMBER, 1, v -> a.startVoiceAssistant());
+			View bMic = Dock.circle(ctx, d, IC_MIC, 48, 0xFF111214, AMBER, AMBER, 1, v -> SeyirAi.voice(a));
 			rail.addView(bBack);
 			View sp1 = new View(ctx);
 			rail.addView(sp1, portrait ? new LinearLayout.LayoutParams((int) (10 * d), 1)
@@ -17849,7 +17849,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			l.setPadding(0, (int) (6 * d), 0, 0);
 			t.addView(l);
 			t.setContentDescription("Sesle ara: kimi arayayım?");
-			t.setOnClickListener(v -> a.startVoiceAssistant());
+			t.setOnClickListener(v -> SeyirAi.voice(a));
 			return pressable(t);
 		}
 
@@ -18446,6 +18446,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		});
 		ai.addBooleanPref(o -> {
 			o.store = store;
+			o.pref = SeyirAi.AI_SUBS;
+			o.ctitle = "Alt yazı";
+			o.csubtitle = "Söyledikleriniz ve cevap, alttaki ışığın üstünde saydam yazıyla görünür";
+		});
+		ai.addBooleanPref(o -> {
+			o.store = store;
 			o.pref = SeyirAi.AI_SEARCH;
 			o.ctitle = "Güncel bilgi için internette ara";
 			o.csubtitle = "Maç sonuçları, haberler, fiyatlar";
@@ -18702,10 +18708,25 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if (done != null) done.run();
 				return;
 			}
-			Context ctx = a.getContext().getApplicationContext();
 			if (tts == null) {
 				pending = text;
 				pendingDone = done;
+				warm(a);
+				return;
+			}
+			if (!ttsReady) {
+				pending = text;
+				pendingDone = done;
+				return;
+			}
+			say(text, done);
+		}
+
+		/** Ses motorunu önceden hazırla (ilk cevap gecikmesin). */
+		static void warm(MainActivityDelegate a) {
+			if (tts != null) return;
+			Context ctx = a.getContext().getApplicationContext();
+			{
 				tts = new android.speech.tts.TextToSpeech(ctx, st -> {
 					ttsReady = (st == android.speech.tts.TextToSpeech.SUCCESS);
 					if (!ttsReady) return;
@@ -18714,6 +18735,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						@Override
 						public void onStart(String id) {
 							speaking = true;
+							String tx = textFor(id);
+							if (tx != null) {
+								Glow.mode(Glow.TALK);
+								Glow.text(tx);
+							}
 						}
 
 						@Override
@@ -18736,14 +18762,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						say(p, d);
 					}
 				});
-				return;
 			}
-			if (!ttsReady) {
-				pending = text;
-				pendingDone = done;
-				return;
-			}
-			say(text, done);
 		}
 
 		private static Runnable pendingDone;
@@ -18754,11 +18773,31 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			return doneMap.remove(id);
 		}
 
+		private static final java.util.Map<String, String> textMap = new java.util.HashMap<>();
+
+		private static synchronized String textFor(String id) {
+			return textMap.remove(id);
+		}
+
+		/** Cümle cümle okur: alt yazıda o an okunan cümle görünür. */
 		private static synchronized void say(String text, Runnable done) {
+			String[] parts = text.trim().split("(?<=[.!?…])\\s+");
+			for (int i = 0; i < parts.length; i++) sayPart(parts[i], i == 0, (i == parts.length - 1) ? done : null);
+		}
+
+		private static synchronized void sayPart(String part, boolean flush, Runnable done) {
 			String id = "seyir" + (++uttId);
 			if (done != null) doneMap.put(id, done);
+			textMap.put(id, part);
 			speaking = true;
-			tts.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, id);
+			tts.speak(part, flush ? android.speech.tts.TextToSpeech.QUEUE_FLUSH : android.speech.tts.TextToSpeech.QUEUE_ADD, null, id);
+		}
+
+		/** Sıradaki tüm cümleler bitince çalışır. */
+		private static synchronized void sayEnd(Runnable done) {
+			String id = "seyir" + (++uttId);
+			doneMap.put(id, done);
+			tts.playSilentUtterance(1, android.speech.tts.TextToSpeech.QUEUE_ADD, id);
 		}
 
 		// ---- Karşılama ----
@@ -18875,9 +18914,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if ((model == null) || model.trim().isEmpty() || model.trim().equals("gemini-2.5-flash")) model = GEMINI_DEF;
 			String m = model.trim();
 			boolean search = a.getPrefs().getBooleanPref(AI_SEARCH);
-			HomeFragment.say(a, name(a) + " düşünüyor…");
+			Glow.show(a, Glow.THINK);
+			Glow.text("“" + q.trim() + "”");
+			warm(a);
+			Ear.stop();
+			final boolean talk = a.getPrefs().getBooleanPref(SPEAK);
 			new Thread(() -> {
 				String ans;
+				streamed = false;
 				try {
 					String sys = system(a, q);
 					sysNow = sys;
@@ -18894,7 +18938,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						searchNow = need && (t == 0);
 						lowThink = (t == 0);
 						try {
-							ans = gemini(key.trim(), models[t], q);
+							// İlk deneme akışlı: cevabın ilk cümlesi gelir gelmez okumaya başlar
+							ans = (t == 0) ? geminiStream(key.trim(), models[t], q, talk) : gemini(key.trim(), models[t], q);
 						} catch (Exception ex) {
 							ans = "Gemini hatası: İnternete ya da Gemini'ye ulaşılamadı. (" + ex.getClass().getSimpleName() + ": "
 									+ ex.getMessage() + ")";
@@ -18923,7 +18968,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				}
 				if (!ans.startsWith("Gemini") && !ans.toUpperCase(TR).contains("KOMUT:")) remember(q, ans);
 				String fa = ans;
-				VOICE_H.post(() -> answer(a, fa));
+				boolean sp = streamed && !ans.startsWith("Gemini");
+				VOICE_H.post(() -> answer(a, fa, sp));
 			}, "seyir-gemini").start();
 			return true;
 		}
@@ -18951,35 +18997,47 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private static void followUp(MainActivityDelegate a) {
 			VOICE_H.postDelayed(() -> {
 				try {
-					HomeFragment.say(a, "Dinliyorum…");
-					a.startSpeechRecognizer(null, false).onCompletion((res, err) -> VOICE_H.post(() -> {
+					if (!chatting) return; // ışığa dokunup kapattıysa
+					Glow.show(a, Glow.LISTEN);
+					Ear.listen(a, res -> VOICE_H.post(() -> {
+						if (!chatting) return;
 						String q = ((res == null) || res.isEmpty()) ? "" : res.get(0).trim();
 						if (q.isEmpty()) {
 							// Bir kez daha dinle; yine sessizse sohbet biter
 							if (++quiet < 2) followUp(a);
-							else quiet = 0;
+							else {
+								quiet = 0;
+								Glow.hide();
+							}
 							return;
 						}
 						quiet = 0;
 						String n = norm(q);
 						if (has(n, "tesekkurler", "tesekkur ederim", "sagol", "sag ol", "tamam bu kadar", "gorusuruz", "kapat", "sus",
 								"yeter", "bu kadar", "iyi gunler", "iyi aksamlar", "hosca kal")) {
-							speak(a, "Rica ederim, ihtiyacınız olursa buradayım.");
+							Glow.mode(Glow.TALK);
+							speak(a, "Rica ederim, ihtiyacınız olursa buradayım.", Glow::hide);
 							synchronized (history) {
 								history.clear();
 							}
 							return;
 						}
-						if (seyirVoice(a, res)) return; // komutsa (radyo aç, eve gidelim…) yap
-						if (!ask(a, q)) HomeFragment.say(a, "Anlamadım: " + q);
+						if (seyirVoice(a, res)) { // komutsa (radyo aç, eve gidelim…) yap
+							Glow.hide();
+							return;
+						}
+						if (!ask(a, q)) {
+							Glow.hide();
+							HomeFragment.say(a, "Anlamadım: " + q);
+						}
 					}));
 				} catch (Throwable ex) {
 					Guard.log("sohbet", ex);
 				}
-			}, 350);
+			}, 500);
 		}
 
-		private static void answer(MainActivityDelegate a, String ans) {
+		private static void answer(MainActivityDelegate a, String ans, boolean spoken) {
 			if (ans == null) return;
 			String t = ans.trim();
 			int k = t.toUpperCase(TR).indexOf("KOMUT:");
@@ -18987,14 +19045,139 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				String cmd = t.substring(k + 6).trim();
 				int nl = cmd.indexOf('\n');
 				if (nl > 0) cmd = cmd.substring(0, nl);
-				if (seyirVoice(a, java.util.Collections.singletonList(cmd))) return;
+				if (seyirVoice(a, java.util.Collections.singletonList(cmd))) {
+					Glow.hide();
+					return;
+				}
 				t = cmd;
+				spoken = false;
 			}
-			// Cevabın tamamı üstte büyük kartta (alttaki küçük yazı yarıda kesiliyordu)
-			infoCard(a, name(a), t);
+			if (!chatting && !Glow.visible()) Glow.show(a, Glow.TALK);
+			Glow.mode(Glow.TALK);
 			boolean chat = a.getPrefs().getBooleanPref(AI_CHAT) && !t.startsWith("Gemini");
-			if (a.getPrefs().getBooleanPref(SPEAK)) speak(a, t, chat ? () -> followUp(a) : null);
-			else if (chat) followUp(a);
+			Runnable after = chat ? () -> followUp(a) : Glow::hide;
+			if (a.getPrefs().getBooleanPref(SPEAK)) {
+				if (spoken && ttsReady) sayEnd(after); // cümleler zaten okunuyor; bitince devam
+				else speak(a, t, after);
+			} else {
+				// Sesli okuma kapalı: alt yazıda göster, okuma süresi kadar bekle
+				Glow.text(t);
+				VOICE_H.postDelayed(after, Math.max(4000, Math.min(20000, t.length() * 70L)));
+			}
+		}
+
+		private static volatile boolean streamed;
+
+		/** Akışlı cevap: gelen her tam cümle hemen okunur (KOMUT cevapları okunmaz). */
+		private static String geminiStream(String key, String model, String q, boolean talk) throws Exception {
+			java.net.URL u = new java.net.URL("https://generativelanguage.googleapis.com/v1beta/models/" +
+					model + ":streamGenerateContent?alt=sse");
+			java.net.HttpURLConnection c = (java.net.HttpURLConnection) u.openConnection();
+			c.setRequestMethod("POST");
+			c.setRequestProperty("x-goog-api-key", key);
+			c.setConnectTimeout(15000);
+			c.setReadTimeout(45000);
+			c.setDoOutput(true);
+			c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+			try (java.io.OutputStream os = c.getOutputStream()) {
+				os.write(body(q).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+			}
+			int code = c.getResponseCode();
+			if (code < 200 || code >= 300) {
+				StringBuilder eb = new StringBuilder();
+				try (java.io.BufferedReader r = new java.io.BufferedReader(
+						new java.io.InputStreamReader(c.getErrorStream(), java.nio.charset.StandardCharsets.UTF_8))) {
+					for (String l = r.readLine(); l != null; l = r.readLine()) eb.append(l).append('\n');
+				}
+				String msg = "" + code;
+				try {
+					Object j = new org.json.JSONTokener(eb.toString()).nextValue();
+					if (j instanceof org.json.JSONArray arr) j = arr.optJSONObject(0);
+					if ((j instanceof org.json.JSONObject jo) && (jo.optJSONObject("error") != null))
+						msg = jo.getJSONObject("error").optString("message");
+				} catch (Throwable ignore) {
+				}
+				return errText(code, msg);
+			}
+			StringBuilder all = new StringBuilder(), pend = new StringBuilder();
+			boolean first = true;
+			String finish = "";
+			try (java.io.BufferedReader r = new java.io.BufferedReader(
+					new java.io.InputStreamReader(c.getInputStream(), java.nio.charset.StandardCharsets.UTF_8))) {
+				for (String l = r.readLine(); l != null; l = r.readLine()) {
+					if (!l.startsWith("data:")) continue;
+					org.json.JSONObject o;
+					try {
+						o = new org.json.JSONObject(l.substring(5).trim());
+					} catch (Throwable ex) {
+						continue;
+					}
+					var cands = o.optJSONArray("candidates");
+					if ((cands == null) || (cands.length() == 0)) continue;
+					finish = cands.getJSONObject(0).optString("finishReason", finish);
+					org.json.JSONObject cc = cands.getJSONObject(0).optJSONObject("content");
+					var parts = (cc == null) ? null : cc.optJSONArray("parts");
+					if (parts == null) continue;
+					for (int i = 0; i < parts.length(); i++) {
+						org.json.JSONObject pt = parts.getJSONObject(i);
+						if (pt.optBoolean("thought")) continue;
+						String tx = pt.optString("text").replace("*", "");
+						all.append(tx);
+						pend.append(tx);
+					}
+					if (!talk || !ttsReady) continue;
+					String head = all.toString().trim().toUpperCase(TR);
+					if (head.startsWith("KOMUT") || ("KOMUT:".startsWith(head) && head.length() < 6)) continue;
+					// Tamamlanan cümleleri hemen sıraya koy
+					java.util.regex.Matcher mm = java.util.regex.Pattern.compile("^(.*?[.!?…])(\\s+|$)", java.util.regex.Pattern.DOTALL).matcher(pend);
+					while (mm.find() && (mm.end() < pend.length() || pend.toString().endsWith("\n"))) {
+						String sent = mm.group(1).trim();
+						pend.delete(0, mm.end());
+						if (!sent.isEmpty()) {
+							boolean f = first;
+							first = false;
+							streamed = true;
+							VOICE_H.post(() -> sayPart(sent, f, null));
+						}
+						mm = java.util.regex.Pattern.compile("^(.*?[.!?…])(\\s+|$)", java.util.regex.Pattern.DOTALL).matcher(pend);
+					}
+				}
+			}
+			String out = all.toString().trim();
+			if (out.isEmpty()) return "Gemini hatası: Boş cevap geldi (" + finish + ")";
+			if (streamed) {
+				String rest = pend.toString().trim();
+				if (!rest.isEmpty()) VOICE_H.post(() -> sayPart(rest, false, null));
+			}
+			return out;
+		}
+
+		private static String errText(int code, String msg) {
+			String lm = msg.toLowerCase(java.util.Locale.ROOT);
+			String tag = ((code == 401) || (code == 403) && lm.contains("key")) ? "[anahtar]"
+					: (code == 429) ? "[kota]" : ((code == 404) || (code == 400) || (code == 403)) ? "[model]" : "";
+			if (msg.contains("limit: 0")) tag = "[model]";
+			if ((code == 402) || lm.contains("prepayment")) tag = "[kredi]";
+			return "Gemini hatası" + tag + ": " + msg;
+		}
+
+		private static org.json.JSONObject body(String q) throws Exception {
+			org.json.JSONObject body = new org.json.JSONObject();
+			body.put("systemInstruction", new org.json.JSONObject().put("parts",
+					new org.json.JSONArray().put(new org.json.JSONObject().put("text", (sysNow != null) ? sysNow : SYSTEM))));
+			if (searchNow) body.put("tools", new org.json.JSONArray().put(new org.json.JSONObject().put("google_search", new org.json.JSONObject())));
+			org.json.JSONObject gc = new org.json.JSONObject().put("maxOutputTokens", 2048);
+			// Arama gerekmiyorsa neredeyse hiç düşünmesin (en hızlı cevap)
+			if (lowThink) gc.put("thinkingConfig", new org.json.JSONObject().put("thinkingLevel", searchNow ? "low" : "minimal"));
+			body.put("generationConfig", gc);
+			org.json.JSONArray contents = new org.json.JSONArray();
+			synchronized (history) {
+				if (System.currentTimeMillis() - lastTalk <= 180000) for (org.json.JSONObject h : history) contents.put(h);
+			}
+			contents.put(new org.json.JSONObject().put("role", "user")
+					.put("parts", new org.json.JSONArray().put(new org.json.JSONObject().put("text", q))));
+			body.put("contents", contents);
+			return body;
 		}
 
 		private static volatile String sysNow;
@@ -19055,6 +19238,267 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			StringBuilder out = new StringBuilder();
 			for (int i = 0; i < parts.length(); i++) out.append(parts.getJSONObject(i).optString("text"));
 			return out.toString().replace("*", "").trim();
+		}
+
+		// ---- Alttaki dalgalı ışık + saydam alt yazı (büyük kart yerine) ----
+		static volatile boolean chatting;
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> AI_SUBS =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_AI_SUBS", true);
+
+		static final class Glow {
+			static final int LISTEN = 0, THINK = 1, TALK = 2;
+			private static android.widget.FrameLayout box;
+			private static TextView sub;
+			private static GlowView gv;
+			private static MainActivityDelegate act;
+
+			static void show(MainActivityDelegate a, int mode) {
+				chatting = true;
+				act = a;
+				try {
+					if (Wake.running) Wake.pauseFor(1500);
+				} catch (Throwable ignore) {
+				}
+				VOICE_H.post(() -> {
+					try {
+						View cv = a.findViewById(android.R.id.content);
+						if (!(cv instanceof android.widget.FrameLayout fl)) return;
+						if ((box == null) || (box.getParent() != fl)) {
+							if ((box != null) && (box.getParent() instanceof ViewGroup p)) p.removeView(box);
+							Context ctx = fl.getContext();
+							float d = ctx.getResources().getDisplayMetrics().density;
+							box = new android.widget.FrameLayout(ctx);
+							box.setTag("seyir_glow");
+							box.setElevation(96 * d);
+							gv = new GlowView(ctx);
+							gv.setOnClickListener(v -> end());
+							box.addView(gv, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (110 * d), Gravity.BOTTOM));
+							sub = new TextView(ctx);
+							sub.setTextColor(0xF2FFFFFF);
+							sub.setTextSize(18);
+							sub.setGravity(Gravity.CENTER);
+							sub.setMaxLines(3);
+							sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+							sub.setShadowLayer(8 * d, 0, 0, 0xE6000000);
+							sub.setPadding((int) (28 * d), 0, (int) (28 * d), 0);
+							var slp = new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+							slp.bottomMargin = (int) (46 * d);
+							box.addView(sub, slp);
+							fl.addView(box, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+							box.setAlpha(0f);
+							box.animate().alpha(1f).setDuration(250).start();
+						}
+						gv.mode = mode;
+						if (mode == LISTEN) sub.setText("");
+					} catch (Throwable ignore) {
+					}
+				});
+			}
+
+			static void mode(int m) {
+				GlowView g = gv;
+				if (g != null) g.mode = m;
+			}
+
+			static void level(float rmsDb) {
+				GlowView g = gv;
+				if (g != null) g.target = Math.max(0f, Math.min(1f, (rmsDb + 1f) / 10f));
+			}
+
+			static void text(String t) {
+				VOICE_H.post(() -> {
+					if ((sub == null) || (act == null)) return;
+					boolean on = act.getPrefs().getBooleanPref(AI_SUBS);
+					sub.setText(on && (t != null) ? t : "");
+				});
+			}
+
+			static boolean visible() {
+				return (box != null) && (box.getParent() != null);
+			}
+
+			/** Kullanıcı ışığa dokununca ya da sohbet bitince. */
+			static void end() {
+				Ear.stop();
+				try {
+					if (speaking && (tts != null)) tts.stop();
+				} catch (Throwable ignore) {
+				}
+				quiet = 0;
+				hide();
+			}
+
+			static void hide() {
+				chatting = false;
+				VOICE_H.post(() -> {
+					View b = box;
+					box = null;
+					gv = null;
+					sub = null;
+					if ((b != null) && (b.getParent() instanceof ViewGroup p))
+						b.animate().alpha(0f).setDuration(300).withEndAction(() -> p.removeView(b)).start();
+				});
+			}
+		}
+
+		/** Ekranın altında akan renkli dalgalar: dinlerken sesinizle, düşünürken yavaş, konuşurken canlı. */
+		static final class GlowView extends View {
+			int mode;
+			float target, lvl;
+			private float ph;
+			private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+			private final android.graphics.Path path = new android.graphics.Path();
+			private static final int[] COL = {0xFF3D8BFF, 0xFFB44CFF, 0xFFFF4F8B, 0xFFFFB020};
+
+			GlowView(Context c) {
+				super(c);
+			}
+
+			@Override
+			protected void onDraw(android.graphics.Canvas c) {
+				int w = getWidth(), h = getHeight();
+				if (w == 0) return;
+				ph += (mode == THINK_M) ? 0.035f : 0.07f;
+				float want = (mode == 0) ? 0.18f + 0.82f * target
+						: (mode == THINK_M) ? 0.30f + 0.12f * (float) Math.sin(ph * 2)
+						: 0.45f + 0.25f * (float) Math.abs(Math.sin(ph * 3.1));
+				lvl += (want - lvl) * 0.18f;
+				// Alt kenarda ince parlak çizgi
+				p.setShader(new android.graphics.LinearGradient(0, 0, w, 0, COL, null, android.graphics.Shader.TileMode.CLAMP));
+				p.setAlpha(230);
+				c.drawRect(0, h - 4 * getResources().getDisplayMetrics().density, w, h, p);
+				for (int k = 0; k < COL.length; k++) {
+					float amp = h * (0.25f + 0.55f * lvl) * (1f - k * 0.13f);
+					float fr = 1.6f + k * 0.55f, off = k * 1.7f;
+					path.reset();
+					path.moveTo(0, h);
+					for (int x = 0; x <= w; x += 8) {
+						float s = (float) Math.sin(x * fr * Math.PI / w + ph * (1 + k * 0.3f) + off);
+						float env = (float) Math.sin(Math.PI * x / w); // kenarlarda alçalsın
+						float y = h - amp * (0.35f + 0.65f * Math.abs(s)) * (0.4f + 0.6f * env);
+						path.lineTo(x, y);
+					}
+					path.lineTo(w, h);
+					path.close();
+					int col = COL[k];
+					p.setShader(new android.graphics.LinearGradient(0, h - amp, 0, h,
+							(col & 0x00FFFFFF) | 0x10000000, (col & 0x00FFFFFF) | 0x9A000000, android.graphics.Shader.TileMode.CLAMP));
+					p.setAlpha(255);
+					c.drawPath(path, p);
+				}
+				postInvalidateOnAnimation();
+			}
+
+			private static final int THINK_M = 1;
+		}
+
+		/** Sohbet için kendi dinleyicimiz: pencere açmaz, sözünüzü erken kesmez. */
+		static final class Ear {
+			private static android.speech.SpeechRecognizer rec;
+			private static int gen;
+
+			interface Got {
+				void got(java.util.List<String> res);
+			}
+
+			static void listen(MainActivityDelegate a, Got cb) {
+				stop();
+				int my = ++gen;
+				try {
+					Context ctx = a.getContext();
+					if (!android.speech.SpeechRecognizer.isRecognitionAvailable(ctx)) {
+						cb.got(null);
+						return;
+					}
+					rec = android.speech.SpeechRecognizer.createSpeechRecognizer(ctx);
+					final boolean[] done = {false};
+					java.util.function.Consumer<java.util.List<String>> fin = r -> {
+						if (done[0] || (my != gen)) return;
+						done[0] = true;
+						stop();
+						cb.got(r);
+					};
+					rec.setRecognitionListener(new android.speech.RecognitionListener() {
+						@Override public void onReadyForSpeech(android.os.Bundle b) {}
+						@Override public void onBeginningOfSpeech() {}
+						@Override public void onRmsChanged(float v) { Glow.level(v); }
+						@Override public void onBufferReceived(byte[] b) {}
+						@Override public void onEndOfSpeech() { Glow.level(-2); }
+						@Override public void onEvent(int t, android.os.Bundle b) {}
+
+						@Override
+						public void onError(int err) {
+							fin.accept(null);
+						}
+
+						@Override
+						public void onPartialResults(android.os.Bundle b) {
+							var l = b.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION);
+							if ((l != null) && !l.isEmpty() && !l.get(0).isEmpty()) Glow.text(l.get(0));
+						}
+
+						@Override
+						public void onResults(android.os.Bundle b) {
+							fin.accept(b.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION));
+						}
+					});
+					Intent i = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+					i.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+					i.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "tr-TR");
+					i.putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS, 3);
+					i.putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+					// Cümle arasında kısa duraklayınca hemen kesmesin
+					i.putExtra(android.speech.RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L);
+					i.putExtra(android.speech.RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L);
+					i.putExtra(android.speech.RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 2500L);
+					rec.startListening(i);
+				} catch (Throwable ex) {
+					stop();
+					cb.got(null);
+				}
+			}
+
+			static void stop() {
+				if (rec != null) {
+					try {
+						rec.cancel();
+						rec.destroy();
+					} catch (Throwable ignore) {
+					}
+					rec = null;
+				}
+			}
+		}
+
+		/** Mikrofon düğmesi: pencere açmadan dinler, alttaki ışık sesinizle dalgalanır. */
+		static void voice(MainActivityDelegate a) {
+			Context ctx = a.getContext();
+			if ((androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.RECORD_AUDIO)
+					!= android.content.pm.PackageManager.PERMISSION_GRANTED) || !android.speech.SpeechRecognizer.isRecognitionAvailable(ctx)) {
+				a.startVoiceAssistant();
+				return;
+			}
+			try {
+				if (speaking && (tts != null)) tts.stop();
+			} catch (Throwable ignore) {
+			}
+			quiet = 0;
+			Glow.show(a, Glow.LISTEN);
+			VOICE_H.postDelayed(() -> Ear.listen(a, res -> VOICE_H.post(() -> {
+				String q = ((res == null) || res.isEmpty()) ? "" : res.get(0).trim();
+				if (q.isEmpty()) {
+					Glow.hide();
+					return;
+				}
+				if (seyirVoice(a, res)) {
+					Glow.hide();
+					return;
+				}
+				if (!ask(a, q)) {
+					Glow.hide();
+					HomeFragment.say(a, "Anlamadım: " + q);
+				}
+			})), 150);
 		}
 
 		// ---- "Hey Seyir": uygulama açıkken sürekli dinleme ----
@@ -19133,8 +19577,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 			private static void startNow() {
 				if (!running || paused || (act == null)) return;
-				if (speaking) {
-					listen(800);
+				if (speaking || chatting) { // sohbet sürerken mikrofonu Jarvis'e bırak
+					listen(1000);
 					return;
 				}
 				if (webMediaPlaying()) {
@@ -19200,7 +19644,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						String reply = act.getPrefs().getStringPref(WAKE_REPLY);
 						speak(act, fill(reply), () -> {
 							try {
-								act.startVoiceAssistant();
+								voice(act);
 							} catch (Exception ignore) {
 							}
 							resumeLater(9000);
