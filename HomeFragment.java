@@ -8907,7 +8907,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 		};
 
-		private static final android.os.Handler BG;
+		static final android.os.Handler BG;
 
 		static {
 			android.os.HandlerThread ht = new android.os.HandlerThread("SeyirNotifPoll");
@@ -9122,11 +9122,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			// Mesajlar ekranı açıksa kart açılmaz (yazma kutusunun ve sohbetin üstüne binmesin); mesaj listede görünür
 			if (MsgScreen.visible()) {
 				MsgScreen.refresh();
-				if (autoRead(a)) read(m);
+				if (autoRead(a) && !SeyirAi.msgFlow(a, m)) read(m);
 				return;
 			}
 			show(a, m);
-			if (autoRead(a)) read(m);
+			if (autoRead(a) && !SeyirAi.msgFlow(a, m)) read(m);
 		}
 
 		static void read(M m) {
@@ -18583,6 +18583,18 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			o.ctitle = "Alt yazı";
 			o.csubtitle = "Söyledikleriniz ve cevap, alttaki ışığın üstünde saydam yazıyla görünür";
 		});
+		ai.addBooleanPref(o -> {
+			o.store = store;
+			o.pref = SeyirAi.AI_MSG_ASK;
+			o.ctitle = "Mesajları sorarak oku";
+			o.csubtitle = "Araçta mesaj gelince \"okuyayım mı?\" diye sorar, okur ve sesle cevap yazıp gönderir";
+		});
+		ai.addBooleanPref(o -> {
+			o.store = store;
+			o.pref = SeyirAi.AI_MATCH;
+			o.ctitle = "Maç takibi";
+			o.csubtitle = "Takımınızın maçında gol olunca ve maç bitince sesli haber verir";
+		});
 		ai.addIntPref(o -> {
 			o.store = store;
 			o.pref = SeyirAi.AI_ORB;
@@ -18954,6 +18966,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		// ---- Karşılama ----
 		static void greetOnce(MainActivityDelegate a) {
+			MatchWatch.start();
 			if (greeted) return;
 			greeted = true;
 			var p = a.getPrefs();
@@ -19010,6 +19023,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (!Double.isNaN(Extra.lat))
 				sb.append(String.format(java.util.Locale.ROOT, " Kullanıcının konumu: %.4f, %.4f.", Extra.lat, Extra.lon));
 			if (Extra.speedKmh > 5) sb.append(" Kullanıcı şu an araç kullanıyor (").append(Math.round(Extra.speedKmh)).append(" km/s); çok kısa cevap ver.");
+			try {
+				String ci = carInfo(a.getContext());
+				if (!ci.isEmpty()) sb.append(" Araç bilgileri (araçla ilgili sorularda bunu kullan): ").append(ci);
+			} catch (Throwable ignore) {
+			}
 			sb.append(" Maç sonucu, haber, fiyat, trafik gibi güncel bilgi istenirse internette arayıp güncel ve doğru cevap ver; emin değilsen söyle.");
 			String n = norm(q);
 			if (has(n, "hava", "yagmur", "kar yag", "sicaklik", "derece", "soguk", "sicak", "ruzgar", "buzlanma", "semsiye")) {
@@ -19621,6 +19639,260 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 
 			private static final int THINK_M = 1;
+		}
+
+		// ---- Mesajı sorarak okuma ve sesle cevap ----
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> AI_MSG_ASK =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_AI_MSG_ASK", true);
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> AI_MATCH =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_AI_MATCH", true);
+
+		private static boolean isNo(String n) {
+			return has(n, "hayir", "yok", "gerek yok", "istemem", "istemiyorum", "sonra", "bos ver", "bosver", "okuma", "kalsin",
+					"hayir sagol", "simdi degil", "verme", "yazma");
+		}
+
+		private static boolean isYes(String n) {
+			return has(n, "evet", "oku", "okuyabilirsin", "okur musun", "tamam", "olur", "tabi", "tabii", "he", "aynen", "lutfen",
+					"cevap ver", "ver", "yaz", "yazalim", "cevapla", "hadi");
+		}
+
+		/** Yeni mesaj: "Ahmet'ten mesaj var, okuyayım mı?" → okur → "Cevap vereyim mi?" → sesle yazıp gönderir. */
+		static boolean msgFlow(MainActivityDelegate a, Msgs.M m) {
+			try {
+				if ((a == null) || chatting || !a.getPrefs().getBooleanPref(AI_MSG_ASK)) return false;
+				if (!a.getPrefs().getBooleanPref(SPEAK)) return false;
+			} catch (Throwable ex) {
+				return false;
+			}
+			Glow.show(a, Glow.TALK);
+			speak(a, m.who + " kişisinden " + m.app + " mesajı var. Okuyayım mı?", () -> askYes(a, 0, yes -> {
+				if (!yes) {
+					speak(a, "Tamam efendim.", Glow::hide);
+					return;
+				}
+				speak(a, m.who + " diyor ki: " + m.text + ". Cevap vermek ister misiniz?", () -> askYes(a, 0, rep -> {
+					if (!rep) {
+						speak(a, "Peki.", Glow::hide);
+						return;
+					}
+					dictateReply(a, m, 0);
+				}, txt -> sendReply(a, m, txt)));
+			}, null));
+			return true;
+		}
+
+		interface Yes {
+			void yes(boolean y);
+		}
+
+		interface Txt {
+			void txt(String t);
+		}
+
+		/** Evet / hayır dinler; cevap yerine doğrudan mesaj söylendiyse (uzun cümle) onu verir. */
+		private static void askYes(MainActivityDelegate a, int tryNo, Yes cb, Txt direct) {
+			if (!chatting) return;
+			Glow.show(a, Glow.LISTEN);
+			Ear.listen(a, res -> VOICE_H.post(() -> {
+				if (!chatting) return;
+				String q = ((res == null) || res.isEmpty()) ? "" : res.get(0).trim();
+				String n = norm(q);
+				if (n.isEmpty()) {
+					if (tryNo == 0) askYes(a, 1, cb, direct);
+					else Glow.hide();
+					return;
+				}
+				Glow.mode(Glow.TALK);
+				if (isNo(n) && (n.split(" ").length <= 4)) cb.yes(false);
+				else if ((direct != null) && (n.split(" ").length >= 4) && !n.startsWith("evet") && !n.startsWith("tamam"))
+					direct.txt(q); // "evet" demeden doğrudan cevabı söyledi
+				else if (isYes(n)) cb.yes(true);
+				else if (direct != null) direct.txt(q);
+				else cb.yes(false);
+			}));
+		}
+
+		private static void dictateReply(MainActivityDelegate a, Msgs.M m, int tryNo) {
+			Glow.mode(Glow.TALK);
+			speak(a, "Ne yazayım?", () -> {
+				if (!chatting) return;
+				Glow.show(a, Glow.LISTEN);
+				Ear.listen(a, res -> VOICE_H.post(() -> {
+					if (!chatting) return;
+					String q = ((res == null) || res.isEmpty()) ? "" : res.get(0).trim();
+					if (q.isEmpty()) {
+						if (tryNo == 0) dictateReply(a, m, 1);
+						else speak(a, "Duyamadım, cevap göndermedim.", Glow::hide);
+						return;
+					}
+					sendReply(a, m, q);
+				}));
+			});
+		}
+
+		/** Okuyup onay ister; "evet" ya da "gönder" derse gönderir. */
+		private static void sendReply(MainActivityDelegate a, Msgs.M m, String text) {
+			Glow.mode(Glow.TALK);
+			Glow.text("“" + text + "”");
+			speak(a, "Şunu gönderiyorum: " + text + ". Onaylıyor musunuz?", () -> askYes(a, 0, ok -> {
+				if (!ok) {
+					speak(a, "Göndermedim.", Glow::hide);
+					return;
+				}
+				boolean sent = Msgs.send(m, text);
+				if (sent) Msgs.addMine(m, text);
+				MAPS_H.post(MsgScreen::refresh);
+				speak(a, sent ? "Gönderildi." : "Gönderemedim, mesajı telefondan açmanız gerekiyor.", Glow::hide);
+			}, null));
+		}
+
+		// ---- Araç bilgisi: Gemini sorulara bu verilerle cevap versin ----
+		static String carInfo(Context ctx) {
+			StringBuilder b = new StringBuilder();
+			try {
+				if (Extra.tripKm >= 0.1f) b.append(String.format(TR, "Bugün %.1f km yol yapıldı. ", Extra.tripKm));
+				if (Extra.odoKm > 0) b.append(String.format(TR, "GPS ile sayılan toplam yol: %,.0f km. ", Extra.odoKm));
+				if ((Msgs.navMin >= 0) && (System.currentTimeMillis() - Msgs.navAt < 120000))
+					b.append("Navigasyona göre varışa ").append(Math.max(1, Msgs.navMin)).append(" dakika var. ");
+				var es = Fuel.load(ctx);
+				if (!es.isEmpty()) {
+					double[] per = new double[es.size()];
+					double[] c = Fuel.cons(es, per);
+					Fuel.E last = es.get(es.size() - 1);
+					b.append(String.format(TR, "Son yakıt alımı %s: %.1f litre, %.0f TL. ",
+							new java.text.SimpleDateFormat("d MMMM", TR).format(new java.util.Date(last.at)), last.l, last.tl));
+					if (!Double.isNaN(c[0])) b.append(String.format(TR, "Son depo ortalaması %.1f L/100 km. ", c[0]));
+					if (!Double.isNaN(c[1])) b.append(String.format(TR, "Genel yakıt ortalaması %.1f L/100 km. ", c[1]));
+				} else b.append("Yakıt defterinde kayıt yok. ");
+				for (String[] k : Fuel.BAKIM) b.append(k[1]).append(": ").append(Fuel.bakimState(ctx, k[0])[0]).append(". ");
+			} catch (Throwable ignore) {
+			}
+			return b.toString();
+		}
+
+		// ---- Maç takibi: tutulan takımın maçında gol ve sonuç sesli haber ----
+		static final class MatchWatch {
+			private static boolean started;
+			private static final String[] LEAGUES = {"tur.1", "tur.cup", "uefa.champions", "uefa.europa", "uefa.europa.conf"};
+			private static final java.util.Map<String, int[]> seen = new java.util.HashMap<>(); // id → {ev, dep, durum}
+			private static final java.util.Set<String> hot = new java.util.HashSet<>();
+
+			static void start() {
+				if (started) return;
+				started = true;
+				Msgs.BG.postDelayed(MatchWatch::tick, 8000);
+			}
+
+			private static void tick() {
+				long next = 20 * 60000L;
+				try {
+					MainActivityDelegate a = Extra.act;
+					String team = (a == null) ? "" : norm(a.getPrefs().getStringPref(AI_TEAM));
+					if ((a != null) && !team.isEmpty() && a.getPrefs().getBooleanPref(AI_MATCH)) {
+						boolean live = false, soon = false;
+						java.util.Set<String> ls = hot.isEmpty() ? new java.util.HashSet<>(java.util.Arrays.asList(LEAGUES)) : new java.util.HashSet<>(hot);
+						boolean full = hot.isEmpty();
+						java.util.Set<String> newHot = new java.util.HashSet<>();
+						for (String lg : ls) {
+							int st = scan(a, lg, team);
+							if (st > 0) newHot.add(lg);
+							if (st == 2) live = true;
+							if (st == 3) soon = true;
+						}
+						hot.clear();
+						if (live || soon) hot.addAll(newHot);
+						next = live ? 40000 : soon ? 120000 : (full ? 20 * 60000L : 60000);
+					}
+				} catch (Throwable ex) {
+					Guard.log("mac-takip", ex);
+				}
+				Msgs.BG.postDelayed(MatchWatch::tick, next);
+			}
+
+			/** 0 maç yok, 1 var ama uzak, 2 oynanıyor, 3 yarım saat içinde başlıyor. */
+			private static int scan(MainActivityDelegate a, String lg, String team) throws Exception {
+				java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(
+						"https://site.api.espn.com/apis/site/v2/sports/soccer/" + lg + "/scoreboard").openConnection();
+				c.setConnectTimeout(8000);
+				c.setReadTimeout(10000);
+				StringBuilder sb = new StringBuilder();
+				try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(c.getInputStream(),
+						java.nio.charset.StandardCharsets.UTF_8))) {
+					for (String l = r.readLine(); l != null; l = r.readLine()) sb.append(l);
+				}
+				org.json.JSONArray evs = new org.json.JSONObject(sb.toString()).optJSONArray("events");
+				if (evs == null) return 0;
+				int res = 0;
+				for (int i = 0; i < evs.length(); i++) {
+					org.json.JSONObject ev = evs.getJSONObject(i);
+					org.json.JSONObject cp = ev.getJSONArray("competitions").getJSONObject(0);
+					org.json.JSONArray cs = cp.getJSONArray("competitors");
+					if (cs.length() < 2) continue;
+					String hn = "", an = "";
+					int hs = 0, as = 0;
+					for (int k = 0; k < 2; k++) {
+						org.json.JSONObject t = cs.getJSONObject(k);
+						String nm = t.getJSONObject("team").optString("displayName");
+						int sc = parse(t.optString("score", "0"));
+						if ("home".equals(t.optString("homeAway"))) {
+							hn = nm;
+							hs = sc;
+						} else {
+							an = nm;
+							as = sc;
+						}
+					}
+					boolean mineH = norm(hn).contains(team), mineA = norm(an).contains(team);
+					if (!mineH && !mineA) continue;
+					String state = ev.getJSONObject("status").getJSONObject("type").optString("state");
+					int stc = "in".equals(state) ? 1 : "post".equals(state) ? 2 : 0;
+					long kick = 0;
+					try {
+						java.text.SimpleDateFormat df = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm'Z'", java.util.Locale.ROOT);
+						df.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+						kick = df.parse(ev.optString("date")).getTime();
+					} catch (Throwable ignore) {
+					}
+					long now = System.currentTimeMillis();
+					boolean isSoon = (stc == 0) && (kick > 0) && (kick - now < 30 * 60000L) && (kick - now > -3 * 3600000L);
+					if (stc == 1) res = 2;
+					else if (isSoon && (res != 2)) res = 3;
+					else if (res == 0) res = 1;
+					String id = ev.optString("id");
+					int[] old = seen.get(id);
+					seen.put(id, new int[]{hs, as, stc});
+					if (old == null) continue; // ilk bakış: sessiz
+					int my = mineH ? hs : as, their = mineH ? as : hs, myOld = mineH ? old[0] : old[1], thOld = mineH ? old[1] : old[0];
+					String score = hn + " " + hs + ", " + an + " " + as;
+					String myName = mineH ? hn : an;
+					String say = null;
+					if ((old[2] == 0) && (stc == 1)) say = "Maç başladı: " + hn + " - " + an + ".";
+					else if ((stc >= 1) && (my > myOld)) say = "Gol! " + myName + " gol attı! Skor: " + score + ".";
+					else if ((stc >= 1) && (their > thOld)) say = "Rakip gol attı. Skor: " + score + ".";
+					if ((old[2] == 1) && (stc == 2))
+						say = ((say == null) ? "" : say + " ") + "Maç bitti. " + score + ". "
+								+ ((my > their) ? "Kazandık, tebrikler!" : (my == their) ? "Berabere bitti." : "Maalesef kaybettik.");
+					if (say != null) {
+						String s2 = say;
+						MainActivityDelegate act = a;
+						VOICE_H.post(() -> {
+							if (chatting) return;
+							HomeFragment.infoCard(act, "⚽ " + myName, s2);
+							speak(act, s2);
+						});
+					}
+				}
+				return res;
+			}
+
+			private static int parse(String s) {
+				try {
+					return Integer.parseInt(s.trim());
+				} catch (Throwable ex) {
+					return 0;
+				}
+			}
 		}
 
 		/** Yuvarlak mavi asistan küresi: 1 nefes alan küre, 2 dalgalı halka, 3 plazma topu, 4 ses halkası. */
