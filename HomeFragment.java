@@ -1110,8 +1110,16 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			prefs(a.getContext()).edit().putBoolean("side_on", false).apply();
 			View c = a.findViewById(android.R.id.content);
 			if (c instanceof FrameLayout fl) {
-				View v = fl.findViewWithTag(TAG);
-				if (v != null) fl.removeView(v);
+				// Kapatınca ana ekran gelsin: panel, uygulama listesi ve harita kapanır
+				for (String t : new String[]{TAG, "seyir_apps", "seyir_map"}) {
+					View v = fl.findViewWithTag(t);
+					if (v != null) fl.removeView(v);
+				}
+			}
+			MsgScreen.host = null;
+			try {
+				Dock.home(a);
+			} catch (Throwable ignore) {
 			}
 			fit(a, true);
 			SeyirMap.speak("Yan panel kapandı");
@@ -1121,7 +1129,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		static void fit(MainActivityDelegate a, boolean reopenVd) {
 			View c = a.findViewById(android.R.id.content);
 			if (!(c instanceof FrameLayout fl)) return;
-			for (String t : new String[]{"seyir_map", "seyir_vd"}) {
+			for (String t : new String[]{"seyir_map", "seyir_vd", "seyir_apps"}) {
 				View v = fl.findViewWithTag(t);
 				if ((v == null) || !(v.getLayoutParams() instanceof FrameLayout.LayoutParams lp)) continue;
 				int ol = lp.leftMargin, or = lp.rightMargin;
@@ -19557,8 +19565,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			grid.setClipToPadding(false);
 			panel.addView(grid, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-			fl.addView(panel, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-					ViewGroup.LayoutParams.MATCH_PARENT));
+			var aplp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+			SidePanel.margins(fl, aplp); // yan panel açıksa liste panelin altında kalmasın
+			fl.addView(panel, aplp);
+			View spx = fl.findViewWithTag(SidePanel.TAG);
+			if (spx != null) spx.bringToFront();
 
 			new Thread(() -> {
 				PackageManager pm = ctx.getPackageManager();
