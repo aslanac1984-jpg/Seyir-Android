@@ -4108,23 +4108,44 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			yw.evaluateJavascript("(function(){var v=document.querySelector('video');if(v)v.currentTime=Math.max(0,Math.min(v.duration||1e9,v.currentTime"
 					+ (back ? "-" : "+") + (ms / 1000) + "));})()", null);
 		} else {
-			// YT Müzik ekranı açıksa onun sayfasındaki şarkıyı sar; değilse oynatıcıya konum gönder
-			android.webkit.WebView mw = null;
+			// YT Müzik sayfası arka planda da çalıyor olabilir (ana sayfadayken): çalan videoyu bulup sar
+			java.util.List<android.webkit.WebView> ws = new java.util.ArrayList<>();
 			try {
-				YtmDrive d = (YtmDrive.inst == null) ? null : YtmDrive.inst.get();
-				if ((d != null) && (d.a == a)) mw = d.web();
+				android.webkit.WebView mw = (YtmDrive.lastWeb == null) ? null : YtmDrive.lastWeb.get();
+				if (mw != null) ws.add(mw);
 			} catch (Throwable ignore) {
 			}
-			String js = "(function(){var v=document.querySelector('video');if(!v)return 0;v.currentTime=Math.max(0,Math.min(v.duration||1e9,v.currentTime"
-					+ (back ? "-" : "+") + (ms / 1000) + "));return 1;})()";
-			if (mw != null) mw.evaluateJavascript(js, r -> {
-				if (!"1".equals(r)) cb.onSeekTo(np);
-			});
-			else cb.onSeekTo(np);
+			if ((ywv instanceof android.webkit.WebView yw2) && !ws.contains(yw2)) ws.add(yw2);
+			try {
+				for (androidx.fragment.app.Fragment fr : a.getSupportFragmentManager().getFragments()) {
+					View fv = findWebViewIn(fr.getView());
+					if ((fv instanceof android.webkit.WebView w3) && !ws.contains(w3)) ws.add(w3);
+				}
+			} catch (Throwable ignore) {
+			}
+			String js = "(function(){var vs=document.querySelectorAll('video');for(var i=0;i<vs.length;i++){var v=vs[i];"
+					+ "if(v.paused||!isFinite(v.duration)||v.duration<=0)continue;"
+					+ "v.currentTime=Math.max(0,Math.min(v.duration-1,v.currentTime" + (back ? "-" : "+") + (ms / 1000) + "));return 1;}return 0;})()";
+			seekNext(ws, 0, js, () -> cb.onSeekTo(np));
 		}
 		long sec = ms / 1000;
 		say(a, (sec % 60 == 0 ? (sec / 60) + " dakika " : sec + " saniye ") + (back ? "geri" : "ileri"));
 		return true;
+	}
+
+	/** Sırayla sayfaları dener; hiçbiri çalan video bulamazsa son çare oynatıcıya konum gönderir. */
+	private static void seekNext(java.util.List<android.webkit.WebView> ws, int k, String js, Runnable fallback) {
+		if (k >= ws.size()) {
+			fallback.run();
+			return;
+		}
+		try {
+			ws.get(k).evaluateJavascript(js, r -> {
+				if (!"1".equals(r)) seekNext(ws, k + 1, js, fallback);
+			});
+		} catch (Throwable ex) {
+			seekNext(ws, k + 1, js, fallback);
+		}
 	}
 
 	private static boolean seyirVoice(MainActivityDelegate a, String raw) {
