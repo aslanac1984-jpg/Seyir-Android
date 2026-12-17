@@ -19273,13 +19273,19 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 							gv = new GlowView(ctx);
 							gv.setOnClickListener(v -> end());
 							box.addView(gv, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (110 * d), Gravity.BOTTOM));
+							// Yazının okunması için alttan hafif kararan saydam geçiş (kart değil)
+							View scrim = new View(ctx);
+							scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
+									new int[]{0xCC000000, 0x88000000, 0x00000000}));
+							box.addView(scrim, 0, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (190 * d), Gravity.BOTTOM));
 							sub = new TextView(ctx);
 							sub.setTextColor(0xF2FFFFFF);
 							sub.setTextSize(18);
 							sub.setGravity(Gravity.CENTER);
 							sub.setMaxLines(3);
 							sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
-							sub.setShadowLayer(8 * d, 0, 0, 0xE6000000);
+							sub.setShadowLayer(6 * d, 0, 2 * d, 0xFF000000);
+							sub.setTypeface(Typeface.DEFAULT_BOLD);
 							sub.setPadding((int) (28 * d), 0, (int) (28 * d), 0);
 							var slp = new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
 							slp.bottomMargin = (int) (46 * d);
@@ -19330,6 +19336,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 			static void hide() {
 				chatting = false;
+				Wake.hush(20000); // komutla açılan müzik başlarken uyandırma dinlemesi sesi kesmesin
 				VOICE_H.post(() -> {
 					View b = box;
 					box = null;
@@ -19569,6 +19576,27 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					var cb = act.getMediaSessionCallback();
 					if ((cb == null) || !cb.isPlaying()) return false;
 					Object eng = cb.getEngine();
+					boolean w = (eng != null) && eng.getClass().getName().contains(".addon.web.");
+					if (w) webSeen = SystemClock.uptimeMillis();
+					return w;
+				} catch (Exception ex) {
+					return false;
+				}
+			}
+
+			private static long webSeen, hushUntil;
+
+			/** Bir süre dinleme: komuttan sonra şarkı/video açılırken mikrofon sesi kesmesin. */
+			static void hush(long ms) {
+				hushUntil = Math.max(hushUntil, SystemClock.uptimeMillis() + ms);
+			}
+
+			/** Az önce YouTube / YT Müzik çalıyordu ve hâlâ o açık (arabellek, şarkı geçişi): mikrofonu açma. */
+			private static boolean webRecent() {
+				if (SystemClock.uptimeMillis() - webSeen > 30000) return false;
+				try {
+					var cb = act.getMediaSessionCallback();
+					Object eng = (cb == null) ? null : cb.getEngine();
 					return (eng != null) && eng.getClass().getName().contains(".addon.web.");
 				} catch (Exception ex) {
 					return false;
@@ -19581,7 +19609,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					listen(1000);
 					return;
 				}
-				if (webMediaPlaying()) {
+				if (webMediaPlaying() || webRecent() || (SystemClock.uptimeMillis() < hushUntil)) {
 					// Video bitince / duraklayınca dinleme kendiliğinden yeniden başlar
 					listen(2000);
 					return;
@@ -19638,6 +19666,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					paused = true;
 					if (rest.length() > 1) {
 						java.util.List<String> l = java.util.Collections.singletonList(rest);
+						hush(20000); // açılan şarkı / video başlarken mikrofon araya girmesin
 						if (!seyirVoice(act, l)) seyirVoiceUnknown(act, l);
 						resumeLater(2500);
 					} else {
