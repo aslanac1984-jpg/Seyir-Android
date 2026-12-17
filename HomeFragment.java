@@ -18878,14 +18878,18 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 							"benzin", "mazot", "trafik", "bugun", "dun", "yarin", "kim kazandi", "secim", "deprem", "nobetci");
 					ans = null;
 					// 1) hızlı deneme (az düşünme, gerekirse arama) 2) olmazsa en sade istek
-					for (int t = 0; t < 2; t++) {
+					// 1) seçili model (gerekirse arama) 2) aynı model sade 3) en hızlı model (flash-lite) sade
+					String[] models = {m, m, "gemini-flash-lite-latest"};
+					for (int t = 0; t < 3; t++) {
 						searchNow = need && (t == 0);
 						lowThink = (t == 0);
 						try {
-							ans = gemini(key.trim(), m, q);
+							ans = gemini(key.trim(), models[t], q);
 						} catch (Exception ex) {
-							ans = "Gemini hatası: İnternete ya da Gemini'ye ulaşılamadı. (" + ex.getClass().getSimpleName() + ")";
+							ans = "Gemini hatası: İnternete ya da Gemini'ye ulaşılamadı. (" + ex.getClass().getSimpleName() + ": "
+									+ ex.getMessage() + ")";
 						}
+						lastErr = ans.startsWith("Gemini hatası") ? ans : lastErr;
 						if (!ans.startsWith("Gemini hatası") || ans.contains("[anahtar]") || ans.contains("[kredi]")) break;
 					}
 					// Model bu anahtara açık değilse güncel modellerle bir kez daha dene
@@ -18901,8 +18905,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				}
 				if (ans.startsWith("Gemini hatası")) {
 					String detail = ans;
-					MAPS_H.post(() -> Toast.makeText(a.getContext().getApplicationContext(), detail.replace("[model]", ""),
-							Toast.LENGTH_LONG).show());
+					infoCard(a, "Gemini hatası (ayrıntı)", detail.replace("[model]", "").replace("[kota]", "").replace("[anahtar]", "").replace("[kredi]", "").replace("Gemini hatası: ", ""));
 					ans = detail.contains("[anahtar]") ? "Gemini anahtarı kabul edilmedi. Ayarlardaki anahtarı kontrol edin."
 							: detail.contains("[kota]") ? "Gemini kullanım sınırı doldu, biraz sonra tekrar deneyin."
 							: detail.contains("[kredi]") ? "Gemini hesabınızda ön ödemeli kredi kalmamış. Ücretsiz kullanmak için faturalandırması olmayan bir projeden yeni anahtar alın."
@@ -18931,6 +18934,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		private static volatile String sysNow;
 		private static volatile boolean searchNow, lowThink;
+		static volatile String lastErr = "";
 
 		private static String gemini(String key, String model, String q) throws Exception {
 			// Anahtar başlıkta gönderilir (yeni "AQ." anahtarlar da böyle çalışır)
@@ -18939,8 +18943,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			java.net.HttpURLConnection c = (java.net.HttpURLConnection) u.openConnection();
 			c.setRequestMethod("POST");
 			c.setRequestProperty("x-goog-api-key", key);
-			c.setConnectTimeout(10000);
-			c.setReadTimeout(searchNow ? 25000 : 18000);
+			c.setConnectTimeout(15000);
+			// Düşünen modeller bazen 20-30 sn sürüyor: erken kesmeyelim
+			c.setReadTimeout(45000);
 			c.setDoOutput(true);
 			c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
 			org.json.JSONObject body = new org.json.JSONObject();
@@ -18948,7 +18953,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					new org.json.JSONArray().put(new org.json.JSONObject().put("text", (sysNow != null) ? sysNow : SYSTEM))));
 			if (searchNow) body.put("tools", new org.json.JSONArray().put(new org.json.JSONObject().put("google_search", new org.json.JSONObject())));
 			// Hızlı cevap için az düşünsün; kısa cevap
-			org.json.JSONObject gc = new org.json.JSONObject().put("maxOutputTokens", 400);
+			org.json.JSONObject gc = new org.json.JSONObject().put("maxOutputTokens", 2048);
 			if (lowThink) gc.put("thinkingConfig", new org.json.JSONObject().put("thinkingLevel", "low"));
 			body.put("generationConfig", gc);
 			body.put("contents", new org.json.JSONArray().put(new org.json.JSONObject()
@@ -18975,7 +18980,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 			var cands = res.optJSONArray("candidates");
 			if ((cands == null) || (cands.length() == 0)) return "Cevap gelmedi.";
-			var parts = cands.getJSONObject(0).getJSONObject("content").getJSONArray("parts");
+			org.json.JSONObject cc = cands.getJSONObject(0).optJSONObject("content");
+			var parts = (cc == null) ? null : cc.optJSONArray("parts");
+			if (parts == null) return "Gemini hatası: Boş cevap geldi (" + cands.getJSONObject(0).optString("finishReason") + ")";
 			StringBuilder out = new StringBuilder();
 			for (int i = 0; i < parts.length(); i++) out.append(parts.getJSONObject(i).optString("text"));
 			return out.toString().replace("*", "").trim();
