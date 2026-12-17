@@ -3509,6 +3509,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 	/** Küçük ekrandaki TV / radyo / YouTube'u kapat (durdur). */
 	private void stopMini(MainActivityDelegate a) {
+		YtmDrive.closeAll();
 		if (ytWeb != null) {
 			ytWantPlay = false;
 			ytKeep(ytWeb, 0);
@@ -3530,7 +3531,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	/** Sesle: ana sayfadaki küçük ekranda ne varsa (YouTube, YT Müzik, radyo, TV) kapatır. */
 	static void closeMini(MainActivityDelegate a) {
 		SeyirAi.resumeMusic = false;
-		YtmDrive.extPauseAt = SystemClock.uptimeMillis() + 30 * 60000L; // kapatıldı: bekçi yeniden başlatmasın
+		YtmDrive.closeAll(); // kapatıldı: bekçi yeniden başlatmasın
 		HomeFragment h;
 		synchronized (HOMES) {
 			var r = HOMES.get(a);
@@ -12824,7 +12825,23 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		static volatile String pendingQuery, pendingV, pendingL;
 		static volatile boolean sPlaying, sHasSong;
 		static volatile String sTitle = "", sArtist = "", sArt = "";
-		static volatile long extPauseAt, lastPlayingAt, userSeekAt;
+		static volatile long extPauseAt, lastPlayingAt, userSeekAt, closedAt;
+
+		/** Küçük ekran X / "kapat": YT Müzik dursun ve bekçiler yeniden başlatmasın (kullanıcı tekrar çalana kadar). */
+		static void closeAll() {
+			long now = SystemClock.uptimeMillis();
+			closedAt = now;
+			extPauseAt = now;
+			sPlaying = false;
+			try {
+				YtmDrive d = (inst == null) ? null : inst.get();
+				if (d != null) d.userPaused = true;
+			} catch (Throwable ignore) {
+			}
+			android.webkit.WebView w = (lastWeb == null) ? null : lastWeb.get();
+			if (w != null) w.evaluateJavascript("(function(){try{window.__seyirAllowPause=Date.now()+5000;var vs=document.querySelectorAll('video');"
+					+ "for(var i=0;i<vs.length;i++)vs[i].pause();}catch(e){}})()", null);
+		}
 		private double jumpPrevC, stallC = -1;
 		private long stallSince;
 		private String stallVid = "";
@@ -12887,8 +12904,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					}
 					sPlaying = p;
 					// Kullanıcı (ya da Seyir'deki başka yayın, arama, asistan) durdurduysa karışma
-					if (p && (extPauseAt > now)) extPauseAt = 0; // kapatıldıktan sonra yeniden çalındı
-					boolean userStop = (now - extPauseAt < 8000) || (seyirFermataPlayAt > lastPlayingAt - 1000)
+					if (p && (closedAt > 0) && (now - closedAt > 6000)) closedAt = 0; // kapatıldıktan sonra kullanıcı yeniden çaldı
+					if (p && (closedAt > 0)) { // kapatıldı ama hâlâ çalıyor: durdur
+						closeAll();
+						closedAt = now - 1;
+						return;
+					}
+					boolean userStop = (closedAt > 0) || (now - extPauseAt < 8000) || (seyirFermataPlayAt > lastPlayingAt - 1000)
 							|| SeyirAi.chatting || SeyirAi.callAsking || (Call.state != 0);
 					if (ad) {
 						lastC = -1;
@@ -12991,6 +13013,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		/** Sesli komut: YouTube Müzik'te arar ve ilk şarkıyı çalar. */
 		static void voicePlay(MainActivityDelegate a, String q) {
+			closedAt = 0;
 			pendingQuery = q;
 			pendingV = null;
 			openYtm(a);
