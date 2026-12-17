@@ -4076,6 +4076,57 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		return t.isEmpty();
 	}
 
+	/** Çalan şarkı / videoda saniye ya da dakika kadar ileri-geri gider. */
+	private static boolean seekVoice(MainActivityDelegate a, String s) {
+		var cb = a.getMediaSessionCallback();
+		if (cb == null) return false;
+		String t = " " + s + " ";
+		String[][] big = {{"yirmi bes", "25"}, {"kirk bes", "45"}, {"yirmi", "20"}, {"otuz", "30"}, {"kirk", "40"},
+				{"elli", "50"}, {"altmis", "60"}, {"doksan", "90"}, {"yarim dakika", "30 saniye"}, {"on bes", "15"}, {"bir", "1"}, {"on", "10"}};
+		for (String[] b : big) t = t.replace(" " + b[0] + " ", " " + b[1] + " ");
+		long ms = 10000;
+		java.util.regex.Matcher m = java.util.regex.Pattern.compile("([0-9]+) ?(saniye|sn|dakika|dk)").matcher(t);
+		if (m.find()) {
+			long n = Long.parseLong(m.group(1));
+			ms = n * (m.group(2).startsWith("d") ? 60000 : 1000);
+		} else if (has(s, "dakika", "dk")) ms = 60000;
+		boolean back = has(s, "geri");
+		long pos = 0;
+		try {
+			var st = cb.getPlaybackState();
+			if (st != null) {
+				pos = st.getPosition();
+				if (cb.isPlaying() && (st.getLastPositionUpdateTime() > 0))
+					pos += (long) ((SystemClock.elapsedRealtime() - st.getLastPositionUpdateTime()) * st.getPlaybackSpeed());
+			}
+		} catch (Throwable ignore) {
+		}
+		long np = Math.max(0, back ? pos - ms : pos + ms);
+		// YouTube sayfası açıksa doğrudan videoyu sar (en güvenilir yol)
+		View ywv = findYoutubeWeb(a);
+		if ((ywv instanceof android.webkit.WebView yw) && isYoutube(a.getActiveFragment())) {
+			yw.evaluateJavascript("(function(){var v=document.querySelector('video');if(v)v.currentTime=Math.max(0,Math.min(v.duration||1e9,v.currentTime"
+					+ (back ? "-" : "+") + (ms / 1000) + "));})()", null);
+		} else {
+			// YT Müzik ekranı açıksa onun sayfasındaki şarkıyı sar; değilse oynatıcıya konum gönder
+			android.webkit.WebView mw = null;
+			try {
+				YtmDrive d = (YtmDrive.inst == null) ? null : YtmDrive.inst.get();
+				if ((d != null) && (d.a == a)) mw = d.web();
+			} catch (Throwable ignore) {
+			}
+			String js = "(function(){var v=document.querySelector('video');if(!v)return 0;v.currentTime=Math.max(0,Math.min(v.duration||1e9,v.currentTime"
+					+ (back ? "-" : "+") + (ms / 1000) + "));return 1;})()";
+			if (mw != null) mw.evaluateJavascript(js, r -> {
+				if (!"1".equals(r)) cb.onSeekTo(np);
+			});
+			else cb.onSeekTo(np);
+		}
+		long sec = ms / 1000;
+		say(a, (sec % 60 == 0 ? (sec / 60) + " dakika " : sec + " saniye ") + (back ? "geri" : "ileri"));
+		return true;
+	}
+
 	private static boolean seyirVoice(MainActivityDelegate a, String raw) {
 		String s = norm(raw);
 		if (s.isEmpty()) return false;
@@ -4126,6 +4177,21 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		if (s.equals("devam") || s.equals("devam et") || s.equals("oynat") || s.equals("baslat")
 				|| s.equals("cal") || s.equals("play")) {
 			if (cb != null) cb.onPlay();
+			return true;
+		}
+		// "10 saniye ileri sar", "30 saniye geri al", "bir dakika ileri", "ileri sar"
+		if (has(s, "sar", "sarar misin", "sarsana", "saniye", "sn", "dakika", "dk") && !has(s, "sarki", "sarkiyi")
+				&& (has(s, "ileri", "geri", "sar", "atla") || s.matches("^([0-9]+|on|bir|yirmi|otuz|kirk|elli|yarim) (saniye|sn|dakika|dk).*"))) {
+			if (seekVoice(a, s)) return true;
+		}
+		// "YouTube müziği kapat", "müziği durdur", "şarkıyı kapat", "radyoyu kapat"
+		if (has(s, "kapat", "kapa", "durdur", "sustur", "kes", "bitir", "kapatir misin", "kapatsana")
+				&& has(s, "muzik", "muzigi", "muzikte", "muzikten", "youtube", "youtubeu", "yt", "sarki", "sarkiyi", "radyo",
+				"radyoyu", "video", "videoyu", "calani", "oynatici", "oynaticiyi", "muziki")
+				&& !has(s, "ses", "sesi", "sesini")) {
+			ytKeep(findYoutubeWeb(a), 0);
+			if (cb != null) cb.onPause();
+			say(a, "Durduruldu");
 			return true;
 		}
 		if (has(s, "sonraki", "siradaki", "ileri", "sonraki kanal", "kanali degistir", "atla", "gec")) {
@@ -18830,9 +18896,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private static final String SYSTEM = "Sen 'Seyir' adlı araç içi sesli asistansın. Sürücüyle Türkçe, " +
 				"kısa ve net konuş (en fazla 2-3 cümle), madde işareti ya da emoji kullanma. " +
 				"Kullanıcı uygulamada bir iş yapmanı isterse (TV kanalı, radyo, YouTube'da bir şey açmak, " +
-				"yol tarifi, ses aç/kıs, durdur, sonraki, ekranı böl, ana sayfa, haritalar) cevabın yalnızca " +
+				"yol tarifi, ses aç/kıs, durdur, müziği kapat, sonraki, ileri/geri sarma, ekranı böl, ana sayfa, haritalar) cevabın yalnızca " +
 				"tek satır olsun: 'KOMUT: <kısa Türkçe komut>' (örnek: 'KOMUT: trt 1 aç', " +
-				"'KOMUT: youtubeda tarkan şımarık aç', 'KOMUT: izmire yol tarifi', 'KOMUT: sesi aç').";
+				"'KOMUT: youtubeda tarkan şımarık aç', 'KOMUT: izmire yol tarifi', 'KOMUT: sesi aç', " +
+				"'KOMUT: 30 saniye ileri sar', 'KOMUT: 10 saniye geri sar', 'KOMUT: müziği durdur'). " +
+				"Ses tanıma bazen kelimeleri yanlış yazar: cümleyi anlamlı en yakın isteğe yorumla.";
 
 		static String name(MainActivityDelegate a) {
 			String n = a.getPrefs().getStringPref(AI_NAME);
@@ -19013,8 +19081,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						}
 						quiet = 0;
 						String n = norm(q);
-						if (has(n, "tesekkurler", "tesekkur ederim", "sagol", "sag ol", "tamam bu kadar", "gorusuruz", "kapat", "sus",
-								"yeter", "bu kadar", "iyi gunler", "iyi aksamlar", "hosca kal")) {
+						String[] endW = {"tesekkurler", "tesekkur ederim", "tesekkur", "sagol", "sag ol", "tamam bu kadar", "gorusuruz",
+								"kapat", "sus", "yeter", "bu kadar", "iyi gunler", "iyi aksamlar", "hosca kal"};
+						String left = strip(strip(n, endW), "tamam", "cok", "jarvis", norm(name(a)), "efendim", "peki", "simdilik",
+								"ederim", "sana", "size", "da", "de", "hadi", "o", "zaman", "sey", "yok", "baska", "bir");
+						// "YouTube müziği kapat" gibi komutlar sohbeti bitirmesin, komut olarak yapılsın
+						if (has(n, endW) && left.isEmpty()) {
 							Glow.mode(Glow.TALK);
 							speak(a, "Rica ederim, ihtiyacınız olursa buradayım.", Glow::hide);
 							synchronized (history) {
