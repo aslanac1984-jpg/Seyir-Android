@@ -18583,6 +18583,24 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			o.ctitle = "Alt yazı";
 			o.csubtitle = "Söyledikleriniz ve cevap, alttaki ışığın üstünde saydam yazıyla görünür";
 		});
+		ai.addIntPref(o -> {
+			o.store = store;
+			o.pref = SeyirAi.AI_ORB;
+			o.ctitle = "Asistan görünümü";
+			o.csubtitle = "0: alttaki dalga · 1: nefes alan küre · 2: dalgalı halka · 3: plazma topu · 4: ses halkası";
+			o.seekMin = 0;
+			o.seekMax = 4;
+			o.ems = 2;
+		});
+		ai.addIntPref(o -> {
+			o.store = store;
+			o.pref = SeyirAi.AI_ORB_POS;
+			o.ctitle = "Kürenin yeri";
+			o.csubtitle = "0: altta solda · 1: altta ortada · 2: altta sağda";
+			o.seekMin = 0;
+			o.seekMax = 2;
+			o.ems = 2;
+		});
 		ai.addBooleanPref(o -> {
 			o.store = store;
 			o.pref = SeyirAi.AI_SEARCH;
@@ -19383,6 +19401,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		// ---- Alttaki dalgalı ışık + saydam alt yazı (büyük kart yerine) ----
 		static volatile boolean chatting;
 		static volatile boolean resumeMusic = true;
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.IntSupplier> AI_ORB =
+				me.aap.utils.pref.PreferenceStore.Pref.i("SEYIR_AI_ORB", 1);
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.IntSupplier> AI_ORB_POS =
+				me.aap.utils.pref.PreferenceStore.Pref.i("SEYIR_AI_ORB_POS", 1);
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> AI_SUBS =
 				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_AI_SUBS", true);
 
@@ -19457,9 +19479,23 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 							box = new android.widget.FrameLayout(ctx);
 							box.setTag("seyir_glow");
 							box.setElevation(96 * d);
-							gv = new GlowView(ctx);
-							gv.setOnClickListener(v -> end());
-							box.addView(gv, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (110 * d), Gravity.BOTTOM));
+							int orb = Math.max(0, Math.min(4, a.getPrefs().getIntPref(AI_ORB)));
+							int op = Math.max(0, Math.min(2, a.getPrefs().getIntPref(AI_ORB_POS)));
+							if (orb == 0) {
+								gv = new GlowView(ctx);
+								gv.setOnClickListener(v -> end());
+								box.addView(gv, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (110 * d), Gravity.BOTTOM));
+							} else {
+								// Yuvarlak mavi küre: altta solda / ortada / sağda
+								OrbView ov = new OrbView(ctx, orb);
+								gv = ov;
+								ov.setOnClickListener(v -> end());
+								int sz = (int) (92 * d);
+								var olp = new android.widget.FrameLayout.LayoutParams(sz, sz, Gravity.BOTTOM
+										| ((op == 0) ? Gravity.START : (op == 2) ? Gravity.END : Gravity.CENTER_HORIZONTAL));
+								olp.setMargins((int) (14 * d), 0, (int) (14 * d), (int) (10 * d));
+								box.addView(ov, olp);
+							}
 							// Yazının okunması için alttan hafif kararan saydam geçiş (kart değil)
 							View scrim = new View(ctx);
 							scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
@@ -19475,7 +19511,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 							sub.setTypeface(Typeface.DEFAULT_BOLD);
 							sub.setPadding((int) (28 * d), 0, (int) (28 * d), 0);
 							var slp = new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-							slp.bottomMargin = (int) (46 * d);
+							slp.bottomMargin = (int) (((a.getPrefs().getIntPref(AI_ORB) > 0) ? 108 : 46) * d);
 							box.addView(sub, slp);
 							fl.addView(box, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 							box.setAlpha(0f);
@@ -19585,6 +19621,118 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 
 			private static final int THINK_M = 1;
+		}
+
+		/** Yuvarlak mavi asistan küresi: 1 nefes alan küre, 2 dalgalı halka, 3 plazma topu, 4 ses halkası. */
+		static final class OrbView extends GlowView {
+			private final int style;
+			private float tt;
+			private final android.graphics.Paint q = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+			private final android.graphics.Path pth = new android.graphics.Path();
+			private final android.graphics.PorterDuffXfermode add = new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.ADD);
+
+			OrbView(Context c, int style) {
+				super(c);
+				this.style = style;
+			}
+
+			private float level() {
+				float want = (mode == 0) ? 0.25f + 0.75f * target
+						: (mode == 1) ? 0.3f + 0.1f * (float) Math.sin(tt * 2)
+						: 0.5f + 0.4f * (float) Math.abs(Math.sin(tt * 6));
+				lvl += (want - lvl) * 0.2f;
+				return lvl;
+			}
+
+			private android.graphics.RadialGradient rg(float cx, float cy, float r, int[] c, float[] st) {
+				return new android.graphics.RadialGradient(cx, cy, Math.max(1, r), c, st, android.graphics.Shader.TileMode.CLAMP);
+			}
+
+			@Override
+			protected void onDraw(android.graphics.Canvas c) {
+				int w = getWidth();
+				if (w == 0) return;
+				tt += 0.016f;
+				float R = w / 2f, L = level();
+				c.save();
+				c.translate(R, R);
+				q.setXfermode(null);
+				q.setStyle(android.graphics.Paint.Style.FILL);
+				q.setShader(null);
+				switch (style) {
+					case 1 -> { // nefes alan küre
+						for (int k = 3; k > 0; k--) {
+							float r = R * (0.42f + 0.12f * k * L + 0.03f * (float) Math.sin(tt * 2 + k));
+							q.setColor(android.graphics.Color.argb((int) (255 * (0.12f + 0.06f * (3 - k))), 61, 139, 255));
+							c.drawCircle(0, 0, Math.min(R, r), q);
+						}
+						q.setShader(rg(-R * .15f, -R * .18f, R * .45f, new int[]{0xFFCFE6FF, 0xFF4FA2FF, 0xFF123D9C}, new float[]{0, .35f, 1}));
+						c.drawCircle(0, 0, R * (.4f + .04f * L), q);
+					}
+					case 2 -> { // dalgalı halka
+						q.setShader(rg(0, 0, R * .42f, new int[]{0x9950A0FF, 0x0050A0FF}, null));
+						c.drawCircle(0, 0, R * .45f, q);
+						q.setShader(null);
+						q.setStyle(android.graphics.Paint.Style.STROKE);
+						q.setStrokeWidth(R * .06f);
+						int[] cols = {0xD93D8BFF, 0xD97A5CFF, 0xD925C4FF};
+						for (int k = 0; k < 3; k++) {
+							pth.reset();
+							for (float a = 0; a <= 6.3f; a += .06f) {
+								float r = R * (.6f + .14f * L * (float) Math.sin(a * (4 + k) + tt * (2 + k) + k)) * .9f;
+								float x = (float) Math.cos(a) * r, y = (float) Math.sin(a) * r;
+								if (a == 0) pth.moveTo(x, y);
+								else pth.lineTo(x, y);
+							}
+							pth.close();
+							q.setColor(cols[k]);
+							c.drawPath(pth, q);
+						}
+					}
+					case 3 -> { // plazma topu
+						pth.reset();
+						pth.addCircle(0, 0, R * .78f, android.graphics.Path.Direction.CW);
+						c.save();
+						c.clipPath(pth);
+						q.setColor(0xFF081A3D);
+						c.drawCircle(0, 0, R, q);
+						q.setXfermode(add);
+						int[] cols = {0xFF2F7BFF, 0xFF8A4DFF, 0xFF19D0FF, 0xFF3D5BFF};
+						for (int k = 0; k < 4; k++) {
+							float a = tt * (.7f + k * .3f) + k * 1.6f, dd = R * .3f * (0.6f + L);
+							float x = (float) Math.cos(a) * dd, y = (float) Math.sin(a) * dd;
+							q.setShader(rg(x, y, R * .6f, new int[]{cols[k], cols[k] & 0x00FFFFFF}, null));
+							c.drawCircle(x, y, R * .6f, q);
+						}
+						q.setXfermode(null);
+						q.setShader(null);
+						c.restore();
+						q.setStyle(android.graphics.Paint.Style.STROKE);
+						q.setStrokeWidth(R * .03f);
+						q.setColor(0x9996C8FF);
+						c.drawCircle(0, 0, R * .78f, q);
+					}
+					default -> { // ses halkası
+						q.setStyle(android.graphics.Paint.Style.STROKE);
+						q.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+						q.setStrokeWidth(R * .045f);
+						int n = 36;
+						for (int i = 0; i < n; i++) {
+							double a = i * 2 * Math.PI / n;
+							float h = R * (.08f + .28f * L * (float) Math.abs(Math.sin(i * 1.3 + tt * 5)));
+							q.setColor(android.graphics.Color.HSVToColor(new float[]{205 + i * 2, .75f, 1f}));
+							float r0 = R * .5f, r1 = Math.min(R * .98f, r0 + h);
+							c.drawLine((float) Math.cos(a) * r0, (float) Math.sin(a) * r0, (float) Math.cos(a) * r1, (float) Math.sin(a) * r1, q);
+						}
+						q.setStyle(android.graphics.Paint.Style.FILL);
+						q.setShader(rg(-R * .1f, -R * .1f, R * .4f, new int[]{0xFFBFE0FF, 0xFF1D5FD6}, null));
+						c.drawCircle(0, 0, R * .38f, q);
+					}
+				}
+				q.setShader(null);
+				c.restore();
+				postInvalidateOnAnimation();
+			}
 		}
 
 		/** Sohbet için kendi dinleyicimiz: pencere açmaz, sözünüzü erken kesmez. */
