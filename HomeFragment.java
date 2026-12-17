@@ -3530,6 +3530,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	/** Sesle: ana sayfadaki küçük ekranda ne varsa (YouTube, YT Müzik, radyo, TV) kapatır. */
 	static void closeMini(MainActivityDelegate a) {
 		SeyirAi.resumeMusic = false;
+		YtmDrive.extPauseAt = SystemClock.uptimeMillis() + 30 * 60000L; // kapatıldı: bekçi yeniden başlatmasın
 		HomeFragment h;
 		synchronized (HOMES) {
 			var r = HOMES.get(a);
@@ -4262,6 +4263,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		var cb = a.getMediaSessionCallback();
 		if (starts(s, "durdur", "duraklat", "dur", "beklet", "sustur") || s.equals("pause")) {
 			SeyirAi.resumeMusic = false;
+			YtmDrive.extPauseAt = SystemClock.uptimeMillis();
 			ytKeep(findYoutubeWeb(a), 0);
 			if (cb != null) cb.onPause();
 			return true;
@@ -4282,6 +4284,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				"radyoyu", "video", "videoyu", "calani", "oynatici", "oynaticiyi", "muziki")
 				&& !has(s, "ses", "sesi", "sesini")) {
 			SeyirAi.resumeMusic = false;
+			YtmDrive.extPauseAt = SystemClock.uptimeMillis();
 			ytKeep(findYoutubeWeb(a), 0);
 			if (cb != null) cb.onPause();
 			say(a, "Durduruldu");
@@ -12821,6 +12824,126 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private boolean autoPlayFirst;
 		private String savedVid = "";
 
+		/**
+		 * Arka plan bekçisi: YT Müzik ekranı kapalıyken (ana sayfada, haritada, başka uygulamada) da çalan şarkıyı
+		 * izler. Kullanıcı durdurmadan durursa, takılırsa ya da şarkı sonunda kalırsa kaldığı yerden devam ettirir.
+		 */
+		static final class BgGuard {
+			private static boolean on;
+			private static boolean wasPlaying;
+			private static double lastC = -1, pauseC;
+			private static long stuckAt, pausedAt, lastFix;
+			private static String vid = "";
+			private static int fixes;
+			private static final String JS = "(function(){try{var v=document.querySelector('video');if(!v)return '';"
+					+ "var vid='';try{vid=new URLSearchParams(location.search).get('v')||'';}catch(e){}"
+					+ "var ad=!!document.querySelector('.ad-showing,.ad-interrupting,ytmusic-player[player-ui-state=AD]');"
+					+ "return JSON.stringify({p:!v.paused,c:v.currentTime,d:isFinite(v.duration)?v.duration:0,e:v.ended,rs:v.readyState,ad:ad,v:vid});"
+					+ "}catch(e){return '';}})()";
+
+			static void start() {
+				if (on) return;
+				on = true;
+				MAPS_H.postDelayed(BgGuard::tick, 3000);
+			}
+
+			private static void tick() {
+				MAPS_H.postDelayed(BgGuard::tick, 2500);
+				try {
+					YtmDrive d = (inst == null) ? null : inst.get();
+					if ((d != null) && d.shown) { // ekran açık: kendi bekçisi çalışıyor
+						wasPlaying = sPlaying;
+						return;
+					}
+					android.webkit.WebView w = (lastWeb == null) ? null : lastWeb.get();
+					if ((w == null) || !sHasSong) return;
+					w.evaluateJavascript(JS, BgGuard::check);
+				} catch (Throwable ignore) {
+				}
+			}
+
+			private static void check(String res) {
+				try {
+					String js = unqS(res);
+					if (js.isEmpty()) return;
+					org.json.JSONObject o = new org.json.JSONObject(js);
+					boolean p = o.optBoolean("p"), e = o.optBoolean("e"), ad = o.optBoolean("ad");
+					double c = o.optDouble("c", 0), dur = o.optDouble("d", 0);
+					int rs = o.optInt("rs");
+					String v = o.optString("v", "");
+					long now = SystemClock.uptimeMillis();
+					if (!v.equals(vid)) {
+						vid = v;
+						fixes = 0;
+					}
+					sPlaying = p;
+					// Kullanıcı (ya da Seyir'deki başka yayın, arama, asistan) durdurduysa karışma
+					if (p && (extPauseAt > now)) extPauseAt = 0; // kapatıldıktan sonra yeniden çalındı
+					boolean userStop = (now - extPauseAt < 8000) || (seyirFermataPlayAt > lastPlayingAt - 1000)
+							|| SeyirAi.chatting || SeyirAi.callAsking || (Call.state != 0);
+					if (ad) {
+						lastC = -1;
+						stuckAt = now;
+						wasPlaying = true;
+						return;
+					}
+					// Şarkı sonunda kaldı, sıradakine geçmedi
+					if (!p && (e || ((dur > 0) && (c >= dur - 0.8))) && !userStop) {
+						if ((now - lastFix > 4000) && (fixes < 4)) {
+							lastFix = now;
+							fixes++;
+							next();
+						}
+						wasPlaying = false;
+						return;
+					}
+					// Kendiliğinden durdu (çalıyordu, kullanıcı durdurmadı)
+					if (wasPlaying && !p && !userStop && (c > 1) && ((dur <= 0) || (c < dur - 2))) {
+						pausedAt = now;
+						pauseC = c;
+					}
+					if (!p && (pausedAt > 0) && !userStop && (now - pausedAt > 2000) && (now - pausedAt < 120000)
+							&& (now - lastFix > 4000) && (fixes < 6)) {
+						lastFix = now;
+						fixes++;
+						play(pauseC);
+						wasPlaying = false;
+						lastC = c;
+						return;
+					}
+					if (p || userStop) pausedAt = 0;
+					// Çalıyor görünüyor ama süre ilerlemiyor (takıldı)
+					if (p && (Math.abs(c - lastC) < 0.05) && (rs >= 2)) {
+						if ((now - stuckAt > 7000) && (now - lastFix > 6000) && (fixes < 6)) {
+							lastFix = now;
+							fixes++;
+							stuckAt = now;
+							play(-1);
+						}
+					} else stuckAt = now;
+					lastC = c;
+					wasPlaying = p;
+					if (p) lastPlayingAt = now;
+				} catch (Throwable ignore) {
+				}
+			}
+
+			private static void play(double at) {
+				android.webkit.WebView w = (lastWeb == null) ? null : lastWeb.get();
+				if (w == null) return;
+				String seek = (at > 1) ? "if(v.currentTime<1)v.currentTime=" + String.format(java.util.Locale.US, "%.1f", at) + ";" : "";
+				w.evaluateJavascript("(function(){try{var v=document.querySelector('video');if(!v)return;" + seek
+						+ "var pr=v.play();if(pr&&pr.catch)pr.catch(function(){var b=document.querySelector('ytmusic-player-bar #play-pause-button');"
+						+ "if(b)b.click();});}catch(e){}})()", null);
+			}
+
+			private static void next() {
+				android.webkit.WebView w = (lastWeb == null) ? null : lastWeb.get();
+				if (w == null) return;
+				w.evaluateJavascript("(function(){try{var n=document.querySelector('ytmusic-player-bar .next-button');if(n)n.click();}catch(e){}})()", null);
+			}
+		}
+
 		/** Sesli komut: YouTube Müzik'te arar ve ilk şarkıyı çalar. */
 		static void voicePlay(MainActivityDelegate a, String q) {
 			pendingQuery = q;
@@ -12955,6 +13078,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			this.a = a;
 			this.d = d;
 			inst = new java.lang.ref.WeakReference<>(this);
+			BgGuard.start();
 			phone = phoneRail(a);
 			root = new FrameLayout(ctx);
 			root.setElevation(16 * d);
