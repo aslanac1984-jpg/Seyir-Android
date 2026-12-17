@@ -19573,7 +19573,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		/** Ekranın altında akan renkli dalgalar: dinlerken sesinizle, düşünürken yavaş, konuşurken canlı. */
-		static final class GlowView extends View {
+		static class GlowView extends View {
 			int mode;
 			float target, lvl;
 			private float ph;
