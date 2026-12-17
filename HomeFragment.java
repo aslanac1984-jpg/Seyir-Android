@@ -18975,6 +18975,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			o.ctitle = "Müzik çalarken de duysun (internetsiz)";
 			o.csubtitle = "Telefona bir kez 35 MB Türkçe model indirilir; dinleme internetsiz olur ve şarkıyı kesmez";
 		});
+		wake.addBooleanPref(o -> {
+			o.store = store;
+			o.pref = SeyirAi.AI_WAKE_DEBUG;
+			o.ctitle = "Uyandırma deneme yazısı";
+			o.csubtitle = "Ekranın üstünde, dinleyicinin ne duyduğu yazar (sorun bulmak için; sonra kapatın)";
+		});
 		wake.addStringPref(o -> {
 			o.store = store;
 			o.pref = SeyirAi.WAKE_WORD;
@@ -20015,14 +20021,62 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		// ---- İnternetsiz "Hey Jarvis" (Vosk): müzik çalarken de dinler, ses odağı almadığı için şarkıyı kesmez ----
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> AI_WAKE_OFFLINE =
 				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_AI_WAKE_OFFLINE", true);
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> AI_WAKE_DEBUG =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_AI_WAKE_DEBUG", true);
 
 		static final class VWake {
 			private static final String URL = "https://alphacephei.com/vosk/models/vosk-model-small-tr-0.3.zip";
 			private static volatile org.vosk.Model model;
 			private static org.vosk.Recognizer rec;
 			private static org.vosk.android.SpeechService svc;
-			private static volatile boolean busy, ticking;
-			private static volatile MainActivityDelegate act;
+			private static volatile boolean busy, ticking, broken;
+			private static String lastShown = "";
+			private static Runnable hideR;
+
+			/** Deneme yazısı: ekranın üstünde küçük, saydam satır ("Uyandırma: duyulan …"). */
+			static void status(String t) {
+				MainActivityDelegate a = act;
+				if (a == null) return;
+				try {
+					if (!a.getPrefs().getBooleanPref(AI_WAKE_DEBUG)) return;
+				} catch (Throwable ex) {
+					return;
+				}
+				if (t.equals(lastShown)) return;
+				lastShown = t;
+				MAPS_H.post(() -> {
+					try {
+						View cv = a.findViewById(android.R.id.content);
+						if (!(cv instanceof FrameLayout fl)) return;
+						float d = fl.getResources().getDisplayMetrics().density;
+						TextView tv = fl.findViewWithTag("seyir_vdbg");
+						if (tv == null) {
+							tv = new TextView(fl.getContext());
+							tv.setTag("seyir_vdbg");
+							tv.setTextSize(12);
+							tv.setTextColor(0xFFFFFFFF);
+							tv.setPadding((int) (10 * d), (int) (4 * d), (int) (10 * d), (int) (4 * d));
+							GradientDrawable g = new GradientDrawable();
+							g.setCornerRadius(10 * d);
+							g.setColor(0x99000000);
+							tv.setBackground(g);
+							tv.setElevation(99 * d);
+							var lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+									Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+							lp.topMargin = (int) (4 * d);
+							fl.addView(tv, lp);
+						}
+						tv.setText("🎙 " + t);
+						tv.setVisibility(View.VISIBLE);
+						TextView ft = tv;
+						if (hideR != null) MAPS_H.removeCallbacks(hideR);
+						hideR = () -> ft.setVisibility(View.GONE);
+						MAPS_H.postDelayed(hideR, 4000);
+					} catch (Throwable ignore) {
+					}
+				});
+			}
+			static volatile MainActivityDelegate act;
 			private static long cool, failAt;
 
 			static java.io.File dir(Context c) {
@@ -20049,6 +20103,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					return false;
 				}
 				Context ctx = a.getContext();
+				if (broken) return false; // telefonda çalışmadı: Google dinlemesi devam etsin
 				if (!ready(ctx)) {
 					download(ctx);
 					return false;
@@ -20058,7 +20113,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					ticking = true;
 					VOICE_H.postDelayed(VWake::tick, 1000);
 				}
-				return true;
+				return model != null; // model yüklenene kadar Google dinlemesi sürsün
 			}
 
 			private static void download(Context ctx) {
@@ -20066,6 +20121,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				busy = true;
 				Context app = ctx.getApplicationContext();
 				MAPS_H.post(() -> Toast.makeText(app, "Jarvis: internetsiz uyandırma modeli indiriliyor (35 MB)…", Toast.LENGTH_LONG).show());
+				status("Uyandırma modeli indiriliyor…");
 				new Thread(() -> {
 					java.io.File d = dir(app), tmp = new java.io.File(app.getCacheDir(), "vosk-tr.zip");
 					try {
@@ -20105,6 +20161,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						failAt = SystemClock.uptimeMillis();
 						busy = false;
 						Guard.log("vosk-indir", ex);
+						status("Model indirilemedi: " + ex.getClass().getSimpleName());
 					} finally {
 						tmp.delete();
 					}
@@ -20122,13 +20179,26 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				new Thread(() -> {
 					try {
 						org.vosk.LibVosk.setLogLevel(org.vosk.LogLevel.WARNINGS);
-						model = new org.vosk.Model(dir(ctx).getAbsolutePath());
-						rec = new org.vosk.Recognizer(model, 16000.0f);
+						org.vosk.Model m = new org.vosk.Model(dir(ctx).getAbsolutePath());
+						rec = new org.vosk.Recognizer(m, 16000.0f);
+						model = m;
+						status("Uyandırma hazır, dinliyor");
+						MainActivityDelegate a = act;
+						if (a != null) VOICE_H.post(() -> Wake.ensure(a)); // Google dinlemesini bırak
+					} catch (LinkageError ex) { // kütüphane bu telefonda çalışmıyor
+						broken = true;
+						Guard.log("vosk-yukle", ex);
+						status("Uyandırma çalışmadı (kütüphane): " + ex.getClass().getSimpleName());
+						MainActivityDelegate a = act;
+						if (a != null) VOICE_H.post(() -> Wake.ensure(a));
 					} catch (Throwable ex) {
 						Guard.log("vosk-yukle", ex);
+						status("Model yüklenemedi, yeniden indirilecek: " + ex.getClass().getSimpleName());
 						// Bozuk indirme olabilir: bir dahaki sefere yeniden indirilsin
 						new java.io.File(dir(ctx), "seyir.ok").delete();
 						model = null;
+						MainActivityDelegate a = act;
+						if (a != null) VOICE_H.post(() -> Wake.ensure(a));
 					}
 					busy = false;
 				}, "seyir-vosk-load").start();
@@ -20150,6 +20220,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					else if (!want && (svc != null)) stop();
 				} catch (Throwable ex) {
 					Guard.log("vosk", ex);
+					status("Mikrofon açılamadı: " + ex.getClass().getSimpleName());
+					broken = true;
+					stop();
+					VOICE_H.post(() -> Wake.ensure(a));
 				}
 			}
 
@@ -20162,7 +20236,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					@Override public void onPartialResult(String h) { check(h, "partial"); }
 					@Override public void onResult(String h) { check(h, "text"); }
 					@Override public void onFinalResult(String h) {}
-					@Override public void onError(Exception e) { stop(); cool = SystemClock.uptimeMillis() + 5000; }
+					@Override public void onError(Exception e) {
+						stop();
+						cool = SystemClock.uptimeMillis() + 5000;
+						status("Dinleme hatası: " + e.getClass().getSimpleName());
+					}
 					@Override public void onTimeout() { stop(); }
 				});
 			}
@@ -20181,6 +20259,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				try {
 					String t = new org.json.JSONObject(json).optString(key, "");
 					if (t.isEmpty()) return;
+					status("duyulan: " + t);
 					String n = norm(t);
 					MainActivityDelegate a = act;
 					if ((a == null) || !hit(a, n)) {
@@ -21272,6 +21351,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if (!on) {
 					if (running) stop();
 					VWake.stop();
+					VWake.act = a;
+					VWake.status("\"Hey Seyir ile uyansın\" ayarı kapalı: Ayarlar → Hey Seyir");
 					return;
 				}
 				// İnternetsiz dinleyici hazırsa Google'ın sürekli dinlemesine gerek yok (o, müziği kesiyordu)
