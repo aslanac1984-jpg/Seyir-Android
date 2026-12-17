@@ -20128,10 +20128,26 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(URL).openConnection();
 						c.setConnectTimeout(15000);
 						c.setReadTimeout(30000);
+						long total = c.getContentLengthLong(), got = 0;
+						int lastPct = -1;
 						try (java.io.InputStream in = c.getInputStream(); java.io.OutputStream out = new java.io.FileOutputStream(tmp)) {
 							byte[] b = new byte[65536];
-							for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n);
+							for (int n; (n = in.read(b)) > 0; ) {
+								out.write(b, 0, n);
+								got += n;
+								int pct = (total > 0) ? (int) (got * 100 / total) : (int) (got / 1000000);
+								if (pct / 5 != lastPct / 5) {
+									lastPct = pct;
+									String msg = (total > 0) ? "Uyandırma modeli indiriliyor: %" + pct : "Uyandırma modeli indiriliyor: " + pct + " MB";
+									status(msg);
+									if (pct % 25 == 0 && pct > 0 && pct < 100) {
+										String m2 = msg;
+										MAPS_H.post(() -> Toast.makeText(app, m2, Toast.LENGTH_SHORT).show());
+									}
+								}
+							}
 						}
+						status("Model açılıyor…");
 						deleteAll(d);
 						d.mkdirs();
 						try (java.util.zip.ZipInputStream z = new java.util.zip.ZipInputStream(new java.io.FileInputStream(tmp))) {
@@ -20162,6 +20178,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						busy = false;
 						Guard.log("vosk-indir", ex);
 						status("Model indirilemedi: " + ex.getClass().getSimpleName());
+						String em = "Jarvis: model indirilemedi (" + ex.getClass().getSimpleName() + "). İnterneti kontrol edip Seyir'i yeniden açın.";
+						MAPS_H.post(() -> Toast.makeText(app, em, Toast.LENGTH_LONG).show());
 					} finally {
 						tmp.delete();
 					}
@@ -20183,17 +20201,22 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						rec = new org.vosk.Recognizer(m, 16000.0f);
 						model = m;
 						status("Uyandırma hazır, dinliyor");
+						MAPS_H.post(() -> Toast.makeText(ctx.getApplicationContext(), "Jarvis: internetsiz uyandırma hazır. \"Hey Jarvis\" deyin.", Toast.LENGTH_LONG).show());
 						MainActivityDelegate a = act;
 						if (a != null) VOICE_H.post(() -> Wake.ensure(a)); // Google dinlemesini bırak
 					} catch (LinkageError ex) { // kütüphane bu telefonda çalışmıyor
 						broken = true;
 						Guard.log("vosk-yukle", ex);
 						status("Uyandırma çalışmadı (kütüphane): " + ex.getClass().getSimpleName());
+						String em = "Jarvis: internetsiz dinleme bu telefonda açılamadı (" + ex.getClass().getSimpleName() + ")";
+						MAPS_H.post(() -> Toast.makeText(ctx.getApplicationContext(), em, Toast.LENGTH_LONG).show());
 						MainActivityDelegate a = act;
 						if (a != null) VOICE_H.post(() -> Wake.ensure(a));
 					} catch (Throwable ex) {
 						Guard.log("vosk-yukle", ex);
 						status("Model yüklenemedi, yeniden indirilecek: " + ex.getClass().getSimpleName());
+						String em = "Jarvis: model açılamadı (" + ex.getClass().getSimpleName() + "), yeniden indirilecek";
+						MAPS_H.post(() -> Toast.makeText(ctx.getApplicationContext(), em, Toast.LENGTH_LONG).show());
 						// Bozuk indirme olabilir: bir dahaki sefere yeniden indirilsin
 						new java.io.File(dir(ctx), "seyir.ok").delete();
 						model = null;
