@@ -4078,6 +4078,23 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	private static boolean seyirVoice(MainActivityDelegate a, String raw) {
 		String s = norm(raw);
 		if (s.isEmpty()) return false;
+		// "Jarvis, hava nasıl" → adı at, komutu işle; yalnız ad söylendiyse cevap ver
+		{
+			String an = norm(SeyirAi.name(a));
+			for (String v : an.equals("jarvis") ? new String[]{"hey jarvis", "jarvis", "cervis", "carvis", "javis"} : new String[]{"hey " + an, an}) {
+				if (s.equals(v)) {
+					SeyirAi.speak(a, a.getPrefs().getStringPref(SeyirAi.WAKE_REPLY));
+					return true;
+				}
+				if (s.startsWith(v + " ")) {
+					// Ad kadar kelimeyi at ("Jarvis, hava nasıl" → "hava nasıl")
+					String[] ws = raw.trim().split("\\s+");
+					int nw = v.split(" ").length;
+					if (ws.length > nw) return seyirVoice(a, String.join(" ", java.util.Arrays.copyOfRange(ws, nw, ws.length)));
+					break;
+				}
+			}
+		}
 		// --- Ana sayfa: ekler de tutsun ("ana sayfaya dön", "ana menüye git", "anasayfaya geç") ---
 		if (isHomeCommand(s) || has(s, "geri don", "geri git")) {
 			Dock.home(a);
@@ -18408,6 +18425,26 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		var ai = seyir.subSet(o -> o.ctitle = "Sesli asistan ve Gemini");
 		ai.addStringPref(o -> {
 			o.store = store;
+			o.pref = SeyirAi.AI_NAME;
+			o.ctitle = "Asistanın adı";
+			o.csubtitle = "Kendini bu adla tanıtır; adını söyleyerek de seslenebilirsiniz (örnek: Jarvis, hava nasıl?)";
+			o.trim = true;
+		});
+		ai.addStringPref(o -> {
+			o.store = store;
+			o.pref = SeyirAi.AI_TEAM;
+			o.ctitle = "Tuttuğunuz takım";
+			o.csubtitle = "\"Maç ne oldu\" deyince bu takımın maçına bakar";
+			o.trim = true;
+		});
+		ai.addBooleanPref(o -> {
+			o.store = store;
+			o.pref = SeyirAi.AI_SEARCH;
+			o.ctitle = "Güncel bilgi için internette ara";
+			o.csubtitle = "Maç sonuçları, haberler, fiyatlar";
+		});
+		ai.addStringPref(o -> {
+			o.store = store;
 			o.pref = SeyirAi.GEMINI_KEY;
 			o.ctitle = "Gemini API anahtarı";
 			o.csubtitle = "aistudio.google.com/apikey adresinden ücretsiz alınır. Boşsa yalnızca komutlar çalışır.";
@@ -18624,13 +18661,19 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> GREET_ON =
 				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_GREET_ON", true);
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.Supplier<String>> GREET_TEXT =
-				me.aap.utils.pref.PreferenceStore.Pref.s("SEYIR_GREET_TEXT", "{selam}! Seyir hazır. İyi yolculuklar.");
+				me.aap.utils.pref.PreferenceStore.Pref.s("SEYIR_GREET_TEXT", "{selam}! Ben {isim}, yolculuk boyunca yanınızdayım.");
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.Supplier<String>> WAKE_REPLY =
 				me.aap.utils.pref.PreferenceStore.Pref.s("SEYIR_WAKE_REPLY", "Efendim?");
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> WAKE_ON =
 				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_WAKE_ON", false);
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.Supplier<String>> WAKE_WORD =
 				me.aap.utils.pref.PreferenceStore.Pref.s("SEYIR_WAKE_WORD", "hey seyir");
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.Supplier<String>> AI_NAME =
+				me.aap.utils.pref.PreferenceStore.Pref.s("SEYIR_AI_NAME", "Jarvis");
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.Supplier<String>> AI_TEAM =
+				me.aap.utils.pref.PreferenceStore.Pref.s("SEYIR_AI_TEAM", "Galatasaray");
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> AI_SEARCH =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_AI_SEARCH", true);
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.Supplier<String>> EDIT_DUMMY =
 				me.aap.utils.pref.PreferenceStore.Pref.s("SEYIR_EDIT_DUMMY", "");
 
@@ -18725,7 +18768,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			String selam = (h >= 5 && h < 11) ? "Günaydın" : (h >= 11 && h < 17) ? "İyi günler"
 					: (h >= 17 && h < 22) ? "İyi akşamlar" : "İyi geceler";
 			String saat = String.format(TR, "%d:%02d", h, c.get(java.util.Calendar.MINUTE));
-			return t.replace("{selam}", selam).replace("{saat}", saat);
+			String isim = "Jarvis";
+			try {
+				MainActivityDelegate ad = Extra.act;
+				if (ad != null) isim = name(ad);
+			} catch (Throwable ignore) {
+			}
+			return t.replace("{selam}", selam).replace("{saat}", saat).replace("{isim}", isim)
+					.replace("Seyir hazır", isim + " hazır");
 		}
 
 		// ---- Gemini ----
@@ -18736,6 +18786,76 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				"tek satır olsun: 'KOMUT: <kısa Türkçe komut>' (örnek: 'KOMUT: trt 1 aç', " +
 				"'KOMUT: youtubeda tarkan şımarık aç', 'KOMUT: izmire yol tarifi', 'KOMUT: sesi aç').";
 
+		static String name(MainActivityDelegate a) {
+			String n = a.getPrefs().getStringPref(AI_NAME);
+			return ((n == null) || n.trim().isEmpty()) ? "Jarvis" : n.trim();
+		}
+
+		/** Asistanın kişiliği ve anlık bilgiler (saat, konum, takım, hava). */
+		private static String system(MainActivityDelegate a, String q) {
+			String nm = name(a);
+			String team = a.getPrefs().getStringPref(AI_TEAM);
+			StringBuilder sb = new StringBuilder();
+			sb.append("Senin adın ").append(nm).append(". Seyir Auto adlı araç uygulamasının kişisel asistanısın; kullanıcıya ")
+					.append("nazik, samimi ve hafif esprili konuş, gerekirse 'efendim' de. Kendini Gemini ya da Google olarak değil ")
+					.append(nm).append(" olarak tanıt. ");
+			sb.append(SYSTEM.replace("Sen 'Seyir' adlı araç içi sesli asistansın. ", ""));
+			java.util.Calendar c = java.util.Calendar.getInstance();
+			sb.append(" Şu an: ").append(new java.text.SimpleDateFormat("d MMMM yyyy EEEE, HH:mm", TR).format(c.getTime())).append(".");
+			if ((team != null) && !team.trim().isEmpty())
+				sb.append(" Kullanıcı ").append(team.trim()).append(" taraftarı; takım belirtmeden 'maç' derse bu takımı kastediyor.");
+			if (!Double.isNaN(Extra.lat))
+				sb.append(String.format(java.util.Locale.ROOT, " Kullanıcının konumu: %.4f, %.4f.", Extra.lat, Extra.lon));
+			if (Extra.speedKmh > 5) sb.append(" Kullanıcı şu an araç kullanıyor (").append(Math.round(Extra.speedKmh)).append(" km/s); çok kısa cevap ver.");
+			sb.append(" Maç sonucu, haber, fiyat, trafik gibi güncel bilgi istenirse internette arayıp güncel ve doğru cevap ver; emin değilsen söyle.");
+			String n = norm(q);
+			if (has(n, "hava", "yagmur", "kar yag", "sicaklik", "derece", "soguk", "sicak", "ruzgar", "buzlanma", "semsiye")) {
+				String w = weather();
+				if (!w.isEmpty()) sb.append(" Hava tahmini verisi (bunu kullan): ").append(w);
+			}
+			return sb.toString();
+		}
+
+		/** Open-Meteo: şimdiki hava ve sonraki 24 saat (3 saatte bir). */
+		private static String weather() {
+			if (Double.isNaN(Extra.lat)) return "";
+			try {
+				String url = String.format(java.util.Locale.ROOT, "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
+						+ "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,precipitation"
+						+ "&hourly=temperature_2m,precipitation_probability,weather_code&forecast_days=2&timezone=auto", Extra.lat, Extra.lon);
+				java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+				c.setConnectTimeout(6000);
+				c.setReadTimeout(8000);
+				StringBuilder b = new StringBuilder();
+				try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(c.getInputStream()))) {
+					for (String l = r.readLine(); l != null; l = r.readLine()) b.append(l);
+				}
+				org.json.JSONObject o = new org.json.JSONObject(b.toString());
+				org.json.JSONObject cur = o.getJSONObject("current");
+				StringBuilder out = new StringBuilder();
+				out.append(String.format(java.util.Locale.ROOT, "Şimdi %.0f°C (hissedilen %.0f), hava kodu %d, rüzgar %.0f km/s, yağış %.1f mm. ",
+						cur.optDouble("temperature_2m"), cur.optDouble("apparent_temperature"), cur.optInt("weather_code"),
+						cur.optDouble("wind_speed_10m"), cur.optDouble("precipitation")));
+				org.json.JSONObject hr = o.getJSONObject("hourly");
+				org.json.JSONArray tm = hr.getJSONArray("time"), tp = hr.getJSONArray("temperature_2m"),
+						pp = hr.getJSONArray("precipitation_probability"), wc = hr.getJSONArray("weather_code");
+				String now = cur.optString("time", "");
+				int start = 0;
+				for (int i = 0; i < tm.length(); i++) if (tm.getString(i).compareTo(now) >= 0) {
+					start = i;
+					break;
+				}
+				out.append("Sonraki saatler: ");
+				for (int i = start; (i < tm.length()) && (i < start + 27); i += 3)
+					out.append(tm.getString(i).substring(5).replace('T', ' ')).append(" ").append(Math.round(tp.optDouble(i))).append("°C yağış %")
+							.append(pp.optInt(i)).append(" kod ").append(wc.optInt(i)).append("; ");
+				out.append("(Hava kodları WMO: 0 açık, 1-3 parçalı/bulutlu, 45-48 sis, 51-67 yağmur/çisenti, 71-77 kar, 80-82 sağanak, 95+ fırtına.)");
+				return out.toString();
+			} catch (Throwable ex) {
+				return "";
+			}
+		}
+
 		/** Anahtar varsa Gemini'ye sorar; yoksa false. */
 		static boolean ask(MainActivityDelegate a, String q) {
 			String key = a.getPrefs().getStringPref(GEMINI_KEY);
@@ -18744,11 +18864,21 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			// Eski varsayılan (2.5) yeni projelere açık değil: güncel modele geç
 			if ((model == null) || model.trim().isEmpty() || model.trim().equals("gemini-2.5-flash")) model = GEMINI_DEF;
 			String m = model.trim();
-			HomeFragment.say(a, "Düşünüyorum…");
+			boolean search = a.getPrefs().getBooleanPref(AI_SEARCH);
+			HomeFragment.say(a, name(a) + " düşünüyor…");
 			new Thread(() -> {
 				String ans;
 				try {
+					String sys = system(a, q);
+					sysNow = sys;
+					searchNow = search;
 					ans = gemini(key.trim(), m, q);
+					// İnternet araması bu anahtara açık değilse aramasız dene
+					if (ans.startsWith("Gemini hatası") && search && !ans.contains("[anahtar]") && !ans.contains("[kredi]")) {
+						searchNow = false;
+						String a2 = gemini(key.trim(), m, q);
+						if (!a2.startsWith("Gemini hatası")) ans = a2;
+					}
 					// Model bu anahtara açık değilse güncel modellerle bir kez daha dene
 					if (ans.startsWith("Gemini hatası") && ans.contains("[model]")) {
 						for (String fb : new String[]{GEMINI_DEF, "gemini-flash-latest"}) {
@@ -18790,6 +18920,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (a.getPrefs().getBooleanPref(SPEAK)) speak(a, t);
 		}
 
+		private static volatile String sysNow;
+		private static volatile boolean searchNow;
+
 		private static String gemini(String key, String model, String q) throws Exception {
 			// Anahtar başlıkta gönderilir (yeni "AQ." anahtarlar da böyle çalışır)
 			java.net.URL u = new java.net.URL("https://generativelanguage.googleapis.com/v1beta/models/" +
@@ -18803,7 +18936,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
 			org.json.JSONObject body = new org.json.JSONObject();
 			body.put("systemInstruction", new org.json.JSONObject().put("parts",
-					new org.json.JSONArray().put(new org.json.JSONObject().put("text", SYSTEM))));
+					new org.json.JSONArray().put(new org.json.JSONObject().put("text", (sysNow != null) ? sysNow : SYSTEM))));
+			if (searchNow) body.put("tools", new org.json.JSONArray().put(new org.json.JSONObject().put("google_search", new org.json.JSONObject())));
 			body.put("contents", new org.json.JSONArray().put(new org.json.JSONObject()
 					.put("role", "user")
 					.put("parts", new org.json.JSONArray().put(new org.json.JSONObject().put("text", q)))));
@@ -18942,6 +19076,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if (w.isEmpty()) w = "hey seyir";
 				int i = n.indexOf(w);
 				if (i >= 0) return i + w.length();
+				// Asistanın adı da uyandırır ("Jarvis", "hey Jarvis"); Türkçe duyuluşları da
+				String an = norm(name(act));
+				java.util.List<String> names = new java.util.ArrayList<>(java.util.Arrays.asList(an));
+				if (an.equals("jarvis")) names.addAll(java.util.Arrays.asList("cervis", "carvis", "jarviz", "carviz", "cervis", "servis jarvis", "javis"));
+				for (String v : names) {
+					int j = (" " + n + " ").indexOf(" " + v + " ");
+					if (j >= 0) return Math.min(n.length(), j + v.length());
+				}
 				String last = w.substring(w.lastIndexOf(' ') + 1);
 				for (String v : new String[]{last, "seyir", "seyit", "seyr", "sayir", "seyyir", "sefir",
 						"seyri", "sevir", "seyid", "siyir", "seir"}) {
