@@ -2350,6 +2350,28 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		@Override
 		public void onReceive(Context ctx, Intent i) {
 			try {
+				String rem = i.getStringExtra("rem");
+				if (rem != null) {
+					var nm = (android.app.NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+					nm.createNotificationChannel(new android.app.NotificationChannel("seyir_rem", "Hatırlatmalar",
+							android.app.NotificationManager.IMPORTANCE_HIGH));
+					Intent open = ctx.getPackageManager().getLaunchIntentForPackage(ctx.getPackageName());
+					var pi = (open == null) ? null : android.app.PendingIntent.getActivity(ctx, 0, open, android.app.PendingIntent.FLAG_IMMUTABLE);
+					var b = new android.app.Notification.Builder(ctx, "seyir_rem")
+							.setSmallIcon(android.R.drawable.ic_popup_reminder)
+							.setContentTitle("Hatırlatma")
+							.setContentText(rem)
+							.setAutoCancel(true);
+					if (pi != null) b.setContentIntent(pi);
+					nm.notify((int) (System.currentTimeMillis() % 100000) + 7500, b.build());
+					MainActivityDelegate a = Extra.act;
+					if (a != null) {
+						SeyirAi.Glow.show(a, SeyirAi.Glow.TALK);
+						SeyirAi.speak(a, "Hatırlatma: " + rem, SeyirAi.Glow::hide);
+						infoCard(a, "Hatırlatma", rem);
+					} else SeyirMap.speak("Hatırlatma: " + rem);
+					return;
+				}
 				boolean soon = i.getIntExtra("k", 1) == 0;
 				var nm = (android.app.NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
 				nm.createNotificationChannel(new android.app.NotificationChannel("seyir_park", "Park süresi",
@@ -4203,6 +4225,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					break;
 				}
 			}
+		}
+		if (SeyirAi.reminderVoice(a, raw) || SeyirAi.memoryVoice(a, raw) || SeyirAi.voiceChange(a, s) || SeyirAi.macroVoice(a, s)) return true;
+		if (has(s, "en sevdigim radyo", "en sevdigim radyoyu ac", "favori radyo", "favori radyomu", "sevdigim radyoyu")) {
+			java.util.List<String> top = RadioFav.top(a.getContext(), 1);
+			if (top.isEmpty()) a.showFragment(R.id.folders_fragment);
+			else Extra.playRecent(a, new String[]{"radio", top.get(0)});
+			return true;
 		}
 		// "kapat", "küçük ekranı kapat", "ana ekrandaki küçük ekranı kapat", "videoyu kapat", "YouTube müziği kapat"
 		if (CLOSE_CMD.matcher(s).matches() && !has(s, "ses", "sesi", "gece", "panel", "paneli", "uyari", "uyarisi")) {
@@ -18599,6 +18628,27 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		});
 		ai.addBooleanPref(o -> {
 			o.store = store;
+			o.pref = SeyirAi.AI_BREAK;
+			o.ctitle = "Mola hatırlatması";
+			o.csubtitle = "2 saat aralıksız sürünce mola önerir, dinlenme tesisi bulur";
+		});
+		ai.addIntPref(o -> {
+			o.store = store;
+			o.pref = SeyirAi.AI_RATE;
+			o.ctitle = "Konuşma hızı (%)";
+			o.csubtitle = "100 normal; küçük sayı daha yavaş. Sesi değiştirmek için \"Jarvis, sesini değiştir\" deyin";
+			o.seekMin = 60;
+			o.seekMax = 140;
+			o.ems = 3;
+		});
+		ai.addStringPref(o -> {
+			o.store = store;
+			o.pref = SeyirAi.AI_MACROS;
+			o.ctitle = "Kısayol komutları";
+			o.csubtitle = "ad = komut, komut | ad = komut … Örnek: sabah modu = işe git, hava nasıl";
+		});
+		ai.addBooleanPref(o -> {
+			o.store = store;
 			o.pref = SeyirAi.AI_CALL_ASK;
 			o.ctitle = "Aramayı sesle aç";
 			o.csubtitle = "Araçta telefon çalınca \"açayım mı?\" diye sorar; \"aç\", \"reddet\" ya da \"yoldayım\" deyin";
@@ -18921,6 +18971,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					if (!ttsReady) return;
 					tts.setLanguage(TR);
 					tts.setSpeechRate(0.92f); // biraz yavaş: araçta daha anlaşılır
+					applyVoice(ctx);
 					tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener() {
 						@Override
 						public void onStart(String id) {
@@ -18980,6 +19031,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (done != null) doneMap.put(id, done);
 			textMap.put(id, part);
 			speaking = true;
+			if (flush) try {
+				MainActivityDelegate ra = Extra.act;
+				if (ra != null) tts.setSpeechRate(Math.max(50, Math.min(160, ra.getPrefs().getIntPref(AI_RATE))) / 100f);
+			} catch (Throwable ignore) {
+			}
 			tts.speak(part, flush ? android.speech.tts.TextToSpeech.QUEUE_FLUSH : android.speech.tts.TextToSpeech.QUEUE_ADD, null, id);
 		}
 
@@ -18993,6 +19049,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		// ---- Karşılama ----
 		static void greetOnce(MainActivityDelegate a) {
 			MatchWatch.start();
+			startTicker();
 			if (greeted) return;
 			greeted = true;
 			var p = a.getPrefs();
@@ -19060,6 +19117,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (!Double.isNaN(Extra.lat))
 				sb.append(String.format(java.util.Locale.ROOT, " Kullanıcının konumu: %.4f, %.4f.", Extra.lat, Extra.lon));
 			if (Extra.speedKmh > 5) sb.append(" Kullanıcı şu an araç kullanıyor (").append(Math.round(Extra.speedKmh)).append(" km/s); çok kısa cevap ver.");
+			try {
+				java.util.List<String> fs = facts(a.getContext());
+				if (!fs.isEmpty()) sb.append(" Kullanıcı hakkında bildiklerin (gerektiğinde kullan): ").append(String.join("; ", fs)).append(".");
+			} catch (Throwable ignore) {
+			}
+			sb.append(" Kullanıcı kendisi hakkında kalıcı bir bilgi söylerse (adı, ailesi, işi, evi, sevdikleri) cevabının en sonuna ayrı bir satırda "
+					+ "'HATIRLA: <kısa bilgi>' yaz; bu satır okunmaz, kaydedilir.");
 			try {
 				String ci = carInfo(a.getContext());
 				if (!ci.isEmpty()) sb.append(" Araç bilgileri (araçla ilgili sorularda bunu kullan): ").append(ci);
@@ -19253,6 +19317,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private static void answer(MainActivityDelegate a, String ans, boolean spoken) {
 			if (ans == null) return;
 			String t = ans.trim();
+			{
+				java.util.regex.Matcher hm = java.util.regex.Pattern.compile("(?m)^\\s*HATIRLA:\\s*(.+)$").matcher(t);
+				while (hm.find()) addFact(a.getContext(), hm.group(1));
+				t = t.replaceAll("(?m)^\\s*HATIRLA:.*$", "").trim();
+			}
 			int k = t.toUpperCase(TR).indexOf("KOMUT:");
 			if (k >= 0) {
 				String cmd = t.substring(k + 6).trim();
@@ -19346,6 +19415,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					while (mm.find() && (mm.end() < pend.length() || pend.toString().endsWith("\n"))) {
 						String sent = mm.group(1).trim();
 						pend.delete(0, mm.end());
+						if (sent.toUpperCase(TR).startsWith("HATIRLA")) sent = "";
 						if (!sent.isEmpty()) {
 							boolean f = first;
 							first = false;
@@ -19359,7 +19429,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			String out = all.toString().trim();
 			if (out.isEmpty()) return "Gemini hatası: Boş cevap geldi (" + finish + ")";
 			if (streamed) {
-				String rest = pend.toString().trim();
+				String rest = pend.toString().replaceAll("(?s)HATIRLA:.*$", "").trim();
 				if (!rest.isEmpty()) VOICE_H.post(() -> sayPart(rest, false, null));
 			}
 			return out;
@@ -19676,6 +19746,302 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 
 			private static final int THINK_M = 1;
+		}
+
+		// ---- Mola, hatırlatıcı, hafıza, ses seçimi, kısayollar ----
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> AI_BREAK =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_AI_BREAK", true);
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.IntSupplier> AI_RATE =
+				me.aap.utils.pref.PreferenceStore.Pref.i("SEYIR_AI_RATE", 92);
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.Supplier<String>> AI_MACROS =
+				me.aap.utils.pref.PreferenceStore.Pref.s("SEYIR_AI_MACROS",
+						"sabah modu = işe git, hava nasıl | akşam modu = eve git, en sevdiğim radyoyu aç | mola modu = en yakın kafe");
+
+		private static SharedPreferences xp(Context ctx) {
+			return ctx.getApplicationContext().getSharedPreferences("seyir_ai_extra", Context.MODE_PRIVATE);
+		}
+
+		// Mola: 2 saat aralıksız sürünce, sonra her 30 dakikada bir
+		private static boolean ticking;
+		private static long driveMs, stopMs, nextBreak = 120 * 60000L;
+
+		static void startTicker() {
+			if (ticking) return;
+			ticking = true;
+			VOICE_H.postDelayed(SeyirAi::tick, 60000);
+		}
+
+		private static void tick() {
+			VOICE_H.postDelayed(SeyirAi::tick, 60000);
+			try {
+				MainActivityDelegate a = Extra.act;
+				if (a == null) return;
+				if (Extra.speedKmh > 15) {
+					driveMs += 60000;
+					stopMs = 0;
+				} else {
+					stopMs += 60000;
+					if (stopMs >= 15 * 60000L) { // 15 dk durduysa mola verilmiş sayılır
+						driveMs = 0;
+						nextBreak = 120 * 60000L;
+					}
+				}
+				if ((driveMs >= nextBreak) && a.getPrefs().getBooleanPref(AI_BREAK) && !chatting && !callAsking) {
+					nextBreak += 30 * 60000L;
+					long h = driveMs / 3600000L, m = (driveMs / 60000L) % 60;
+					String sure = (h > 0 ? h + " saat " : "") + (m > 0 ? m + " dakika" : "").trim();
+					Glow.show(a, Glow.TALK);
+					speak(a, sure.trim() + " süredir aralıksız yoldasınız. Kısa bir mola vermenizi öneririm. En yakın dinlenme tesisini bulayım mı?",
+							() -> askYes(a, 0, y -> {
+								if (y) findNearest(a, "[highway~\"services|rest_area\"]", "dinlenme tesisi");
+								else speak(a, "Peki, dikkatli sürün.", Glow::hide);
+							}, null));
+				}
+			} catch (Throwable ex) {
+				Guard.log("mola", ex);
+			}
+		}
+
+		// Hatırlatıcı: "yarın 9'da faturayı ödemeyi hatırlat", "1 saat sonra beni uyar ilacımı içeyim"
+		private static final java.util.regex.Pattern REL = java.util.regex.Pattern.compile(
+				"(?iu)(\\d+|bir|iki|üç|dört|beş|on|on beş|yirmi|otuz|kırk|elli|yarım)\\s*(dakika|dk|saat)\\s*(sonra|içinde)");
+		private static final java.util.regex.Pattern ABS = java.util.regex.Pattern.compile(
+				"(?iu)(yarın\\s+)?(sabah\\s+|öğlen\\s+|öğleden sonra\\s+|akşam\\s+|gece\\s+)?(saat\\s+)?(\\d{1,2})(?:[:.](\\d{2}))?(?:['’]?\\s*(?:de|da|te|ta|'de|'da))?(?=\\s|$)");
+
+		private static int wnum(String w) {
+			String[][] t = {{"bir", "1"}, {"iki", "2"}, {"üç", "3"}, {"dört", "4"}, {"beş", "5"}, {"on beş", "15"}, {"on", "10"},
+					{"yirmi", "20"}, {"otuz", "30"}, {"kırk", "40"}, {"elli", "50"}};
+			for (String[] x : t) if (w.equalsIgnoreCase(x[0])) return Integer.parseInt(x[1]);
+			try {
+				return Integer.parseInt(w);
+			} catch (Throwable ex) {
+				return -1;
+			}
+		}
+
+		static boolean reminderVoice(MainActivityDelegate a, String raw) {
+			String r = raw.trim();
+			String lr = r.toLowerCase(TR);
+			if (!lr.matches("(?s).*(hatırlat|hatirlat|beni uyar|bana uyar|haber ver).*") || lr.contains("hız uyar")) return false;
+			// "eve gelince / varınca" → eve varınca okunan notlara
+			if (lr.matches("(?s).*\\b(eve|evime)\\s+(gelince|varınca|varinca|gidince|dönünce|vardığımda|geldiğimde).*")) {
+				String t = clean(lr.replaceAll("\\b(eve|evime)\\s+\\S+", ""));
+				Notes.add(a.getContext(), t.isEmpty() ? "Hatırlatma" : t);
+				speak(a, "Tamam, eve varınca hatırlatırım: " + t);
+				return true;
+			}
+			long at = 0;
+			String rest = lr;
+			java.util.regex.Matcher m = REL.matcher(lr);
+			if (m.find()) {
+				int n = m.group(1).equalsIgnoreCase("yarım") ? 30 : wnum(m.group(1));
+				if (n <= 0) return false;
+				boolean hr = m.group(2).startsWith("saat") && !m.group(1).equalsIgnoreCase("yarım");
+				at = System.currentTimeMillis() + n * (hr ? 3600000L : 60000L);
+				rest = lr.substring(0, m.start()) + " " + lr.substring(m.end());
+			} else {
+				m = ABS.matcher(lr);
+				boolean found = false;
+				while (m.find()) {
+					// "saat" ya da ek ('de) ya da sabah/akşam olmalı: düz sayı (ör. "2 ekmek") saat sayılmasın
+					String all = m.group(0);
+					if ((m.group(3) == null) && (m.group(2) == null) && (m.group(1) == null) && !all.matches("(?s).*(de|da|te|ta)\\s*$")) continue;
+					int h = Integer.parseInt(m.group(4)), mi = (m.group(5) != null) ? Integer.parseInt(m.group(5)) : 0;
+					if ((h > 23) || (mi > 59)) continue;
+					String part = (m.group(2) == null) ? "" : m.group(2).trim();
+					if ((part.startsWith("akşam") || part.startsWith("gece") || part.startsWith("öğleden")) && (h < 12)) h += 12;
+					java.util.Calendar c = java.util.Calendar.getInstance();
+					c.set(java.util.Calendar.HOUR_OF_DAY, h);
+					c.set(java.util.Calendar.MINUTE, mi);
+					c.set(java.util.Calendar.SECOND, 0);
+					if (m.group(1) != null) c.add(java.util.Calendar.DAY_OF_YEAR, 1);
+					else if (c.getTimeInMillis() <= System.currentTimeMillis()) {
+						// Saat geçtiyse: 1-11 arası ve öğleden sonraysa akşamı kastetmiştir, yoksa yarın
+						if ((part.isEmpty()) && (h < 12) && (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) < h + 12))
+							c.add(java.util.Calendar.HOUR_OF_DAY, 12);
+						else c.add(java.util.Calendar.DAY_OF_YEAR, 1);
+					}
+					at = c.getTimeInMillis();
+					rest = lr.substring(0, m.start()) + " " + lr.substring(m.end());
+					found = true;
+					break;
+				}
+				if (!found) {
+					if (lr.matches("(?s).*\\byarın\\b.*")) { // "yarın hatırlat": sabah 9
+						java.util.Calendar c = java.util.Calendar.getInstance();
+						c.add(java.util.Calendar.DAY_OF_YEAR, 1);
+						c.set(java.util.Calendar.HOUR_OF_DAY, 9);
+						c.set(java.util.Calendar.MINUTE, 0);
+						at = c.getTimeInMillis();
+						rest = lr.replace("yarın", " ");
+					} else return false; // zamansız "hatırlat X": not olarak kalsın (mevcut komut)
+				}
+			}
+			String text = clean(rest);
+			if (text.isEmpty()) text = "Hatırlatma zamanı";
+			schedule(a.getContext(), at, text);
+			java.util.Calendar c = java.util.Calendar.getInstance();
+			c.setTimeInMillis(at);
+			boolean tomorrow = c.get(java.util.Calendar.DAY_OF_YEAR) != java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_YEAR);
+			speak(a, String.format(TR, "Tamam, %ssaat %d:%02d'de hatırlatırım: %s", tomorrow ? "yarın " : "",
+					c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE), text));
+			return true;
+		}
+
+		private static String clean(String s) {
+			String t = " " + s + " ";
+			for (String w : new String[]{"hatırlatır mısın", "hatırlatırmısın", "hatırlatsana", "hatırlat", "hatirlat", "beni uyar", "bana uyar",
+					"haber ver", "bana", "beni", "lütfen", "jarvis", "diye", "saat", "bugün", "yarın", "sabah", "akşam", "gece", "öğlen", "ki", "şunu", "bunu"})
+				t = t.replace(" " + w + " ", " ");
+			t = t.replaceAll("[\\s,.:;!?]+", " ").trim();
+			return t;
+		}
+
+		private static void schedule(Context ctx, long at, String text) {
+			Context app = ctx.getApplicationContext();
+			try {
+				SharedPreferences p = xp(app);
+				int id = p.getInt("rem_id", 0) + 1;
+				p.edit().putInt("rem_id", id).apply();
+				android.app.AlarmManager am = (android.app.AlarmManager) app.getSystemService(Context.ALARM_SERVICE);
+				var pi = android.app.PendingIntent.getBroadcast(app, 7400 + (id % 500), new Intent(app, ParkAlarm.class).putExtra("rem", text),
+						android.app.PendingIntent.FLAG_IMMUTABLE | android.app.PendingIntent.FLAG_UPDATE_CURRENT);
+				try {
+					am.setExactAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, at, pi);
+				} catch (Throwable ex) {
+					am.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, at, pi);
+				}
+			} catch (Throwable ex) {
+				Guard.log("hatirlatici", ex);
+			}
+		}
+
+		// Hafıza: Jarvis'in kullanıcı hakkında bildikleri
+		static java.util.List<String> facts(Context ctx) {
+			java.util.List<String> l = new java.util.ArrayList<>();
+			try {
+				org.json.JSONArray ja = new org.json.JSONArray(xp(ctx).getString("facts", "[]"));
+				for (int i = 0; i < ja.length(); i++) l.add(ja.getString(i));
+			} catch (Throwable ignore) {
+			}
+			return l;
+		}
+
+		static void addFact(Context ctx, String f) {
+			f = f.trim().replaceAll("[.\\s]+$", "");
+			if (f.isEmpty()) return;
+			java.util.List<String> l = facts(ctx);
+			if (l.contains(f)) return;
+			l.add(f);
+			while (l.size() > 40) l.remove(0);
+			xp(ctx).edit().putString("facts", new org.json.JSONArray(l).toString()).apply();
+		}
+
+		static boolean memoryVoice(MainActivityDelegate a, String raw) {
+			String r = raw.trim();
+			java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+					"(?iu)^(?:aklında tut|aklında bulunsun|bunu hatırla|şunu hatırla|şunu bil|bunu bil|bilmen gereken|unutma ki|bil ki|kaydet ki|şunu kaydet)[:,]?\\s+(.+)$").matcher(r);
+			if (m.find()) {
+				addFact(a.getContext(), m.group(1));
+				speak(a, "Tamam, aklımda tutuyorum.");
+				return true;
+			}
+			m = java.util.regex.Pattern.compile("(?iu)^(?:benim adım|adım)\\s+(\\p{L}+)").matcher(r);
+			if (m.find()) {
+				addFact(a.getContext(), "Kullanıcının adı " + m.group(1));
+				speak(a, "Memnun oldum " + m.group(1) + " Bey.");
+				return true;
+			}
+			String n = norm(r);
+			if (has(n, "hafizani sil", "her seyi unut", "hepsini unut", "bildiklerini unut", "hafizani temizle")) {
+				xp(a.getContext()).edit().remove("facts").apply();
+				speak(a, "Tamam, hakkınızda bildiklerimi sildim.");
+				return true;
+			}
+			return false;
+		}
+
+		// Ses seçimi: "sesini değiştir" Türkçe sesler arasında sırayla geçer
+		static void applyVoice(Context ctx) {
+			try {
+				if (tts == null) return;
+				int rate = 92;
+				MainActivityDelegate a = Extra.act;
+				if (a != null) rate = a.getPrefs().getIntPref(AI_RATE);
+				tts.setSpeechRate(Math.max(50, Math.min(160, rate)) / 100f);
+				String vn = xp(ctx).getString("voice", "");
+				if (vn.isEmpty()) return;
+				for (android.speech.tts.Voice v : tts.getVoices())
+					if (v.getName().equals(vn)) {
+						tts.setVoice(v);
+						break;
+					}
+			} catch (Throwable ignore) {
+			}
+		}
+
+		static boolean voiceChange(MainActivityDelegate a, String s) {
+			if (has(s, "varsayilan sese don", "eski sesine don", "eski sesin")) {
+				xp(a.getContext()).edit().remove("voice").apply();
+				try {
+					tts.setLanguage(TR);
+				} catch (Throwable ignore) {
+				}
+				speak(a, "Varsayılan sesime döndüm.");
+				return true;
+			}
+			if (!has(s, "sesini degistir", "baska ses", "baska bir ses", "sesin degissin", "farkli ses", "sesini degistirir misin")) return false;
+			if ((tts == null) || !ttsReady) {
+				warm(a);
+				speak(a, "Bir saniye, tekrar deneyin.");
+				return true;
+			}
+			try {
+				java.util.List<android.speech.tts.Voice> vs = new java.util.ArrayList<>();
+				for (android.speech.tts.Voice v : tts.getVoices())
+					if ("tr".equals(v.getLocale().getLanguage()) && !v.getFeatures().contains("notInstalled")) vs.add(v);
+				vs.sort((x, y) -> x.getName().compareTo(y.getName()));
+				if (vs.size() < 2) {
+					speak(a, "Telefonda başka Türkçe ses yüklü değil. Google sesli okuma ayarlarından Türkçe sesleri indirebilirsiniz.");
+					return true;
+				}
+				String cur = (tts.getVoice() == null) ? "" : tts.getVoice().getName();
+				int i = 0;
+				for (int k = 0; k < vs.size(); k++) if (vs.get(k).getName().equals(cur)) i = k + 1;
+				android.speech.tts.Voice nv = vs.get(i % vs.size());
+				tts.setVoice(nv);
+				xp(a.getContext()).edit().putString("voice", nv.getName()).apply();
+				speak(a, "Bu sesim nasıl? Beğenmezseniz yine sesini değiştir deyin. " + ((i % vs.size()) + 1) + ". ses, toplam " + vs.size() + " ses var.");
+			} catch (Throwable ex) {
+				speak(a, "Sesi değiştiremedim.");
+			}
+			return true;
+		}
+
+		// Kısayollar: "sabah modu" → birden fazla komut sırayla
+		static boolean macroVoice(MainActivityDelegate a, String s) {
+			String all = a.getPrefs().getStringPref(AI_MACROS);
+			if ((all == null) || all.trim().isEmpty()) return false;
+			for (String part : all.split("\\|")) {
+				int eq = part.indexOf('=');
+				if (eq <= 0) continue;
+				String name = norm(part.substring(0, eq));
+				if (name.isEmpty() || !(s.equals(name) || s.startsWith(name + " ") || s.equals(name + " ac") || s.equals(name + " baslat"))) continue;
+				String[] cmds = part.substring(eq + 1).split(",");
+				speak(a, part.substring(0, eq).trim() + " başlıyor.");
+				long delay = 1500;
+				for (String c : cmds) {
+					String cmd = c.trim();
+					if (cmd.isEmpty()) continue;
+					VOICE_H.postDelayed(() -> {
+						java.util.List<String> l = java.util.Collections.singletonList(cmd);
+						if (!seyirVoice(a, l)) ask(a, cmd);
+					}, delay);
+					delay += 3500;
+				}
+				return true;
+			}
+			return false;
 		}
 
 		// ---- Gelen arama: "Ahmet arıyor, açayım mı?" ----
