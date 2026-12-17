@@ -3648,7 +3648,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					js = "(function(){var b=document.querySelector('ytmusic-player-bar #play-pause-button');if(b)b.click();})()";
 				}
 				case 3 -> js = "(function(){var b=document.querySelector('ytmusic-player-bar .next-button');if(b)b.click();})()";
-				case 4 -> js = "(function(){var b=document.querySelector('ytmusic-player-bar .previous-button');if(b)b.click();})()";
+				case 4 -> {
+					YtmDrive.userSeekAt = now;
+					js = "(function(){var b=document.querySelector('ytmusic-player-bar .previous-button');if(b)b.click();})()";
+				}
 				default -> {
 					return false;
 				}
@@ -4161,6 +4164,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		} catch (Throwable ignore) {
 		}
 		long np = Math.max(0, back ? pos - ms : pos + ms);
+		YtmDrive.userSeekAt = SystemClock.uptimeMillis();
 		// YouTube sayfası açıksa doğrudan videoyu sar (en güvenilir yol)
 		View ywv = findYoutubeWeb(a);
 		if ((ywv instanceof android.webkit.WebView yw) && isYoutube(a.getActiveFragment())) {
@@ -12820,7 +12824,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		static volatile String pendingQuery, pendingV, pendingL;
 		static volatile boolean sPlaying, sHasSong;
 		static volatile String sTitle = "", sArtist = "", sArt = "";
-		static volatile long extPauseAt, lastPlayingAt;
+		static volatile long extPauseAt, lastPlayingAt, userSeekAt;
+		private double jumpPrevC;
+		private String jumpVid = "";
+		private long jumpFixAt;
 		private boolean autoPlayFirst;
 		private String savedVid = "";
 
@@ -12887,6 +12894,28 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						wasPlaying = true;
 						return;
 					}
+					// Kendiliğinden başa sardı (~40. saniye sorunu): kaldığı saniyeye dön, olmazsa sayfayı o saniyeden aç
+					if ((lastC > 5) && (c < 1.5) && ((dur <= 0) || (lastC < dur - 4)) && (now - userSeekAt > 4000) && (now - lastFix > 8000)
+							&& (fixes < 6) && !userStop) {
+						lastFix = now;
+						fixes++;
+						double at = lastC;
+						String rv = v;
+						seekTo(at);
+						MAPS_H.postDelayed(() -> {
+							android.webkit.WebView w2 = (lastWeb == null) ? null : lastWeb.get();
+							if (w2 != null) w2.evaluateJavascript("(function(){var v=document.querySelector('video');return v?v.currentTime:0})()", r -> {
+								double cc = 0;
+								try {
+									cc = Double.parseDouble(r);
+								} catch (Throwable ignore) {
+								}
+								if ((cc < 1.5) && !rv.isEmpty()) w2.loadUrl("https://music.youtube.com/watch?v=" + rv
+										+ "&t=" + (int) at + "s");
+							});
+						}, 3500);
+						return; // lastC korunsun
+					}
 					// Şarkı sonunda kaldı, sıradakine geçmedi
 					if (!p && (e || ((dur > 0) && (c >= dur - 0.8))) && !userStop) {
 						if ((now - lastFix > 4000) && (fixes < 4)) {
@@ -12935,6 +12964,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				w.evaluateJavascript("(function(){try{var v=document.querySelector('video');if(!v)return;" + seek
 						+ "var pr=v.play();if(pr&&pr.catch)pr.catch(function(){var b=document.querySelector('ytmusic-player-bar #play-pause-button');"
 						+ "if(b)b.click();});}catch(e){}})()", null);
+			}
+
+			private static void seekTo(double at) {
+				android.webkit.WebView w = (lastWeb == null) ? null : lastWeb.get();
+				if (w == null) return;
+				w.evaluateJavascript("(function(){try{var v=document.querySelector('video');if(!v)return;v.currentTime="
+						+ String.format(java.util.Locale.US, "%.1f", at) + ";var pr=v.play();if(pr&&pr.catch)pr.catch(function(){});}catch(e){}})()", null);
 			}
 
 			private static void next() {
@@ -13183,6 +13219,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				@Override
 				public void onStopTrackingTouch(android.widget.SeekBar sb) {
 					dragging = false;
+					userSeekAt = SystemClock.uptimeMillis();
 					if (dur > 0) js("(function(){try{var v=document.querySelector('video');if(v)v.currentTime="
 							+ String.format(java.util.Locale.US, "%.1f", dur * sb.getProgress() / 1000) + ";}catch(e){}})()");
 				}
@@ -13208,7 +13245,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						+ "ytmusic-player-bar ytmusic-like-button-renderer .like"));
 				v.postDelayed(poll, 400);
 			});
-			bPrev = btn(ctx, IC_PREV, "Önceki", 64, v -> js(click("ytmusic-player-bar .previous-button")));
+			bPrev = btn(ctx, IC_PREV, "Önceki", 64, v -> {
+				userSeekAt = SystemClock.uptimeMillis();
+				js(click("ytmusic-player-bar .previous-button"));
+			});
 			playIc = new LineIcon(IC_PAUSE, 0xFF111214, (int) (3 * d));
 			bPlay = btn(ctx, IC_PAUSE, "Oynat / Durdur", 84, v -> {
 				userPaused = lastPlaying;
@@ -14469,6 +14509,26 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					return;
 				}
 				if (SystemClock.uptimeMillis() - extPauseAt < 3000) userPaused = true;
+				// YouTube'un web oynatıcısı bazen ~40. saniyede şarkıyı kendiliğinden başa sarıp susuyor (çalıyor görünürken):
+				// kullanıcı geri almadıysa kaldığı saniyeden yeniden aç
+				{
+					long jn = SystemClock.uptimeMillis();
+					if (vid.equals(jumpVid) && (jumpPrevC > 5) && (c < 1.5) && ((dur <= 0) || (jumpPrevC < dur - 4)) && !dragging
+							&& (jn - userSeekAt > 4000) && (jn - jumpFixAt > 8000)) {
+						jumpFixAt = jn;
+						double at = jumpPrevC;
+						js("(function(){try{var v=document.querySelector('video');if(v){v.currentTime=" + String.format(java.util.Locale.US, "%.1f", at)
+								+ ";var p=v.play();if(p&&p.catch)p.catch(function(){});}}catch(e){}})()");
+						root.postDelayed(() -> {
+							if (vid.equals(curVid) && (nowC < 1.5) && !userPaused) reopen(at);
+						}, 3500);
+					}
+					if (!vid.equals(jumpVid)) {
+						jumpVid = vid;
+						jumpPrevC = 0;
+					}
+					if (c >= 1.5) jumpPrevC = c;
+				}
 				conflict(playing, c, vid);
 				lastPlaying = playing;
 				sPlaying = playing;
