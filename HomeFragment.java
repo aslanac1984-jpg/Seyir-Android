@@ -2110,7 +2110,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
 				lp.topMargin = (int) (14 * d);
 				fl.addView(c, lp);
-				c.postDelayed(() -> fl.removeView(c), 15000);
+				// Uzun yazı daha uzun kalsın (okuma süresi)
+				c.postDelayed(() -> fl.removeView(c), Math.max(12000, Math.min(40000, body.length() * 90L)));
 			} catch (Throwable ignore) {
 			}
 		});
@@ -18928,7 +18929,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if (seyirVoice(a, java.util.Collections.singletonList(cmd))) return;
 				t = cmd;
 			}
-			Toast.makeText(a.getContext().getApplicationContext(), t, Toast.LENGTH_LONG).show();
+			// Cevabın tamamı üstte büyük kartta (alttaki küçük yazı yarıda kesiliyordu)
+			infoCard(a, name(a), t);
 			if (a.getPrefs().getBooleanPref(SPEAK)) speak(a, t);
 		}
 
