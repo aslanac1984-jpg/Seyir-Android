@@ -18440,6 +18440,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		});
 		ai.addBooleanPref(o -> {
 			o.store = store;
+			o.pref = SeyirAi.AI_CHAT;
+			o.ctitle = "Sohbet modu";
+			o.csubtitle = "Cevaptan sonra sizi dinlemeye devam eder; sustuğunuzda ya da \"teşekkürler\" deyince biter";
+		});
+		ai.addBooleanPref(o -> {
+			o.store = store;
 			o.pref = SeyirAi.AI_SEARCH;
 			o.ctitle = "Güncel bilgi için internette ara";
 			o.csubtitle = "Maç sonuçları, haberler, fiyatlar";
@@ -18673,6 +18679,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				me.aap.utils.pref.PreferenceStore.Pref.s("SEYIR_AI_NAME", "Jarvis");
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.Supplier<String>> AI_TEAM =
 				me.aap.utils.pref.PreferenceStore.Pref.s("SEYIR_AI_TEAM", "Galatasaray");
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> AI_CHAT =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_AI_CHAT", true);
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> AI_SEARCH =
 				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_AI_SEARCH", true);
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.Supplier<String>> EDIT_DUMMY =
@@ -18799,7 +18807,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			StringBuilder sb = new StringBuilder();
 			sb.append("Senin adın ").append(nm).append(". Seyir Auto adlı araç uygulamasının kişisel asistanısın; kullanıcıya ")
 					.append("nazik, samimi ve hafif esprili konuş, gerekirse 'efendim' de. Kendini Gemini ya da Google olarak değil ")
-					.append(nm).append(" olarak tanıt. ");
+					.append(nm).append(" olarak tanıt. Bu karşılıklı bir sohbet: önceki mesajları hatırla, kullanıcı hal hatır sorarsa ")
+					.append("sen de ona sor ve cevabını bekle; sohbete doğal ve kısa devam et. ");
 			sb.append(SYSTEM.replace("Sen 'Seyir' adlı araç içi sesli asistansın. ", ""));
 			java.util.Calendar c = java.util.Calendar.getInstance();
 			sb.append(" Şu an: ").append(new java.text.SimpleDateFormat("d MMMM yyyy EEEE, HH:mm", TR).format(c.getTime())).append(".");
@@ -18912,10 +18921,62 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 							: detail.contains("[kredi]") ? "Gemini hesabınızda ön ödemeli kredi kalmamış. Ücretsiz kullanmak için faturalandırması olmayan bir projeden yeni anahtar alın."
 							: "Gemini şu an cevap veremedi.";
 				}
+				if (!ans.startsWith("Gemini") && !ans.toUpperCase(TR).contains("KOMUT:")) remember(q, ans);
 				String fa = ans;
 				VOICE_H.post(() -> answer(a, fa));
 			}, "seyir-gemini").start();
 			return true;
+		}
+
+		// ---- Sohbet: önceki konuşmayı hatırla, cevaptan sonra yeniden dinle ----
+		private static final java.util.List<org.json.JSONObject> history = new java.util.ArrayList<>();
+		private static long lastTalk;
+		private static int quiet;
+
+		static void remember(String q, String a2) {
+			synchronized (history) {
+				if (System.currentTimeMillis() - lastTalk > 180000) history.clear(); // 3 dk sessizlik: yeni sohbet
+				lastTalk = System.currentTimeMillis();
+				try {
+					history.add(new org.json.JSONObject().put("role", "user").put("parts",
+							new org.json.JSONArray().put(new org.json.JSONObject().put("text", q))));
+					history.add(new org.json.JSONObject().put("role", "model").put("parts",
+							new org.json.JSONArray().put(new org.json.JSONObject().put("text", a2))));
+				} catch (Throwable ignore) {
+				}
+				while (history.size() > 16) history.remove(0);
+			}
+		}
+
+		private static void followUp(MainActivityDelegate a) {
+			VOICE_H.postDelayed(() -> {
+				try {
+					HomeFragment.say(a, "Dinliyorum…");
+					a.startSpeechRecognizer(null, false).onCompletion((res, err) -> VOICE_H.post(() -> {
+						String q = ((res == null) || res.isEmpty()) ? "" : res.get(0).trim();
+						if (q.isEmpty()) {
+							// Bir kez daha dinle; yine sessizse sohbet biter
+							if (++quiet < 2) followUp(a);
+							else quiet = 0;
+							return;
+						}
+						quiet = 0;
+						String n = norm(q);
+						if (has(n, "tesekkurler", "tesekkur ederim", "sagol", "sag ol", "tamam bu kadar", "gorusuruz", "kapat", "sus",
+								"yeter", "bu kadar", "iyi gunler", "iyi aksamlar", "hosca kal")) {
+							speak(a, "Rica ederim, ihtiyacınız olursa buradayım.");
+							synchronized (history) {
+								history.clear();
+							}
+							return;
+						}
+						if (seyirVoice(a, res)) return; // komutsa (radyo aç, eve gidelim…) yap
+						if (!ask(a, q)) HomeFragment.say(a, "Anlamadım: " + q);
+					}));
+				} catch (Throwable ex) {
+					Guard.log("sohbet", ex);
+				}
+			}, 350);
 		}
 
 		private static void answer(MainActivityDelegate a, String ans) {
@@ -18931,7 +18992,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 			// Cevabın tamamı üstte büyük kartta (alttaki küçük yazı yarıda kesiliyordu)
 			infoCard(a, name(a), t);
-			if (a.getPrefs().getBooleanPref(SPEAK)) speak(a, t);
+			boolean chat = a.getPrefs().getBooleanPref(AI_CHAT) && !t.startsWith("Gemini");
+			if (a.getPrefs().getBooleanPref(SPEAK)) speak(a, t, chat ? () -> followUp(a) : null);
+			else if (chat) followUp(a);
 		}
 
 		private static volatile String sysNow;
@@ -18958,9 +19021,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			org.json.JSONObject gc = new org.json.JSONObject().put("maxOutputTokens", 2048);
 			if (lowThink) gc.put("thinkingConfig", new org.json.JSONObject().put("thinkingLevel", "low"));
 			body.put("generationConfig", gc);
-			body.put("contents", new org.json.JSONArray().put(new org.json.JSONObject()
-					.put("role", "user")
-					.put("parts", new org.json.JSONArray().put(new org.json.JSONObject().put("text", q)))));
+			org.json.JSONArray contents = new org.json.JSONArray();
+			synchronized (history) {
+				if (System.currentTimeMillis() - lastTalk <= 180000) for (org.json.JSONObject h : history) contents.put(h);
+			}
+			contents.put(new org.json.JSONObject().put("role", "user")
+					.put("parts", new org.json.JSONArray().put(new org.json.JSONObject().put("text", q))));
+			body.put("contents", contents);
 			try (java.io.OutputStream os = c.getOutputStream()) {
 				os.write(body.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
 			}
