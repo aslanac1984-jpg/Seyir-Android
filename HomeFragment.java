@@ -19413,9 +19413,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					// Tamamlanan cümleleri hemen sıraya koy
 					java.util.regex.Matcher mm = java.util.regex.Pattern.compile("^(.*?[.!?…])(\\s+|$)", java.util.regex.Pattern.DOTALL).matcher(pend);
 					while (mm.find() && (mm.end() < pend.length() || pend.toString().endsWith("\n"))) {
-						String sent = mm.group(1).trim();
+						String sent0 = mm.group(1).trim();
 						pend.delete(0, mm.end());
-						if (sent.toUpperCase(TR).startsWith("HATIRLA")) sent = "";
+						final String sent = sent0.toUpperCase(TR).startsWith("HATIRLA") ? "" : sent0;
 						if (!sent.isEmpty()) {
 							boolean f = first;
 							first = false;
