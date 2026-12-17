@@ -1159,6 +1159,10 @@ window.seyirNearby = function (name) {
   const go = () => { $('top').style.display = ''; nearby(c[0], c[1]); };
   if (pos) go(); else { toast('Konumun bekleniyor…', 3000); waitPosThen(go); }
 };
+// Java'dan: Jarvis'in bulduğu yere (en yakın eczane vb.) doğrudan rota
+window.seyirGoTo = function (lat, lon, name) {
+  pick({ name:name || 'Hedef', sub:name || '', lat:lat, lon:lon }, true);
+};
 window.seyirGo = async function (text) {
   if (!text) return;
   q.value = text; toast('Aranıyor: ' + text, 6000);

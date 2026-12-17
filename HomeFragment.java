@@ -4413,6 +4413,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				}
 			}
 		}
+		// "en yakın eczane", "yakında benzinlik var mı", "en yakın ATM nerede"
+		if (SeyirAi.placeVoice(a, s)) return true;
 		// --- Benzinlik / park yeri ---
 		if (has(s, "benzinlik", "benzin istasyonu", "akaryakit", "benzin al", "yakit al", "petrol ofisi")) {
 			openFuelStatic(a);
@@ -4470,6 +4472,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					Phone.call(ctx, c[0], c[1]);
 				} else {
 					say(a, "Rehberde bulunamadı: " + q);
+					SeyirAi.speak(a, "Rehberde " + q + " adında birini bulamadım.");
 				}
 				return true;
 			}
@@ -16732,14 +16735,25 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private static void changed(Context app, int st, String n) {
 			if ((n != null) && !n.isEmpty()) num = n;
 			if (st == android.telephony.TelephonyManager.CALL_STATE_RINGING) {
+				boolean fresh = state != 1;
 				state = 1;
 				since = System.currentTimeMillis();
 				show(app);
+				// Araçtayken Jarvis sorsun: "Ahmet arıyor, açayım mı?"
+				MainActivityDelegate ca = (carAct == null) ? null : carAct.get();
+				if (fresh && (ca != null)) MAPS_H.postDelayed(() -> {
+					try {
+						if ((state == 1) && (ca.getAppActivity() != null)) SeyirAi.callFlow(ca, name(app, num), num);
+					} catch (Throwable ignore) {
+					}
+				}, 1500);
 			} else if (st == android.telephony.TelephonyManager.CALL_STATE_OFFHOOK) {
+				SeyirAi.callDone();
 				if (state != 2) since = System.currentTimeMillis();
 				state = 2;
 				show(app);
 			} else {
+				SeyirAi.callDone();
 				state = 0;
 				num = "";
 				hide();
@@ -18585,6 +18599,18 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		});
 		ai.addBooleanPref(o -> {
 			o.store = store;
+			o.pref = SeyirAi.AI_CALL_ASK;
+			o.ctitle = "Aramayı sesle aç";
+			o.csubtitle = "Araçta telefon çalınca \"açayım mı?\" diye sorar; \"aç\", \"reddet\" ya da \"yoldayım\" deyin";
+		});
+		ai.addBooleanPref(o -> {
+			o.store = store;
+			o.pref = SeyirAi.AI_BRIEF;
+			o.ctitle = "Günaydın özeti";
+			o.csubtitle = "Günün ilk açılışında hava, yağmur, takımınızın maçı ve bakım hatırlatmasını söyler";
+		});
+		ai.addBooleanPref(o -> {
+			o.store = store;
 			o.pref = SeyirAi.AI_MSG_ASK;
 			o.ctitle = "Mesajları sorarak oku";
 			o.csubtitle = "Araçta mesaj gelince \"okuyayım mı?\" diye sorar, okur ve sesle cevap yazıp gönderir";
@@ -18971,6 +18997,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			greeted = true;
 			var p = a.getPrefs();
 			if (!p.getBooleanPref(GREET_ON)) return;
+			// Günün ilk açılışında kısa özet (hava, yağmur, maç, bakım); sonrakilerde sadece selam
+			try {
+				SharedPreferences sp = a.getContext().getSharedPreferences("seyir_extra", Context.MODE_PRIVATE);
+				String day = new java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.ROOT).format(new java.util.Date());
+				if (p.getBooleanPref(AI_BRIEF) && !day.equals(sp.getString("brief_day", ""))) {
+					sp.edit().putString("brief_day", day).apply();
+					VOICE_H.postDelayed(() -> brief(a), 4000); // konum gelsin
+					return;
+				}
+			} catch (Throwable ignore) {
+			}
 			VOICE_H.postDelayed(() -> speak(a, fill(p.getStringPref(GREET_TEXT))), 1200);
 		}
 
@@ -19641,6 +19678,242 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			private static final int THINK_M = 1;
 		}
 
+		// ---- Gelen arama: "Ahmet arıyor, açayım mı?" ----
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> AI_CALL_ASK =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_AI_CALL_ASK", true);
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> AI_BRIEF =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_AI_BRIEF", true);
+		static volatile boolean callAsking;
+
+		static void callFlow(MainActivityDelegate a, String who, String number) {
+			try {
+				if ((a == null) || !a.getPrefs().getBooleanPref(AI_CALL_ASK)) return;
+			} catch (Throwable ex) {
+				return;
+			}
+			if (chatting) Glow.end();
+			callAsking = true;
+			Glow.show(a, Glow.TALK);
+			speak(a, who + " arıyor. Açayım mı?", () -> askCall(a, number, 0));
+		}
+
+		private static void askCall(MainActivityDelegate a, String number, int tryNo) {
+			if (!callAsking || (Call.state != 1)) {
+				callDone();
+				return;
+			}
+			Glow.show(a, Glow.LISTEN);
+			Ear.listen(a, res -> VOICE_H.post(() -> {
+				if (!callAsking || (Call.state != 1)) {
+					callDone();
+					return;
+				}
+				String n = norm(((res == null) || res.isEmpty()) ? "" : res.get(0));
+				Context ctx = a.getContext();
+				if (n.isEmpty()) {
+					if (tryNo < 1) askCall(a, number, tryNo + 1);
+					else callDone();
+					return;
+				}
+				if (has(n, "yoldayim", "yolda", "mesaj at", "mesaj gonder", "yoldayim de", "sms")) {
+					Call.end(ctx);
+					boolean ok = (number != null) && !number.isEmpty() && MsgScreen.sendSms(number, Msgs.yoldayim());
+					Glow.mode(Glow.TALK);
+					speak(a, ok ? "Reddettim, yoldayım mesajı gönderildi." : "Reddettim.", SeyirAi::callDone);
+				} else if (has(n, "acma", "hayir", "reddet", "kapat", "mesgul", "istemiyorum", "sonra", "mesgulum", "kapa")) {
+					Call.end(ctx);
+					Glow.mode(Glow.TALK);
+					speak(a, "Reddettim.", SeyirAi::callDone);
+				} else if (has(n, "ac", "evet", "cevapla", "bagla", "tamam", "olur", "ac lutfen", "konusayim", "aciver", "acar misin")) {
+					callDone();
+					Call.answer(ctx);
+				} else if (tryNo < 1) {
+					Glow.mode(Glow.TALK);
+					speak(a, "Açayım mı, reddedeyim mi?", () -> askCall(a, number, tryNo + 1));
+				} else callDone();
+			}));
+		}
+
+		static void callDone() {
+			if (!callAsking) return;
+			callAsking = false;
+			Ear.stop();
+			Glow.hide();
+		}
+
+		// ---- Yakındaki yerler: "en yakın eczane", "yakında benzinlik var mı" ----
+		private static final String[][] PLACES = {
+				{"benzinlik", "benzin", "akaryakit", "[amenity=fuel]", "benzinlik"},
+				{"eczane", "eczane", "eczane", "[amenity=pharmacy]", "eczane"},
+				{"market", "market", "bakkal", "[shop~\"supermarket|convenience\"]", "market"},
+				{"atm", "atm", "bankamatik", "[amenity=atm]", "ATM"},
+				{"hastane", "hastane", "acil", "[amenity=hospital]", "hastane"},
+				{"cami", "cami", "mescit", "[amenity=place_of_worship][religion=muslim]", "cami"},
+				{"otopark", "otopark", "park yeri", "[amenity=parking]", "otopark"},
+				{"kafe", "kafe", "kahve", "[amenity=cafe]", "kafe"},
+				{"restoran", "restoran", "lokanta", "[amenity=restaurant]", "restoran"},
+				{"sarj", "sarj istasyonu", "sarj", "[amenity=charging_station]", "şarj istasyonu"},
+				{"tuvalet", "tuvalet", "wc", "[amenity=toilets]", "tuvalet"}};
+
+		/** Cümle yakındaki bir yeri soruyorsa bulur ve sorar. */
+		static boolean placeVoice(MainActivityDelegate a, String s) {
+			if (!has(s, "en yakin", "yakinda", "yakinlarda", "yakin", "nerede", "var mi", "bul", "bulur musun", "nereye")) return false;
+			if (has(s, "nobetci")) return false; // nöbetçi eczane: internetten (Gemini) bakılır
+			for (String[] p : PLACES) {
+				String sp = " " + s;
+				if (!sp.contains(" " + p[1]) && !sp.contains(" " + p[2]) && !sp.contains(" " + p[0])) continue;
+				findNearest(a, p[3], p[4]);
+				return true;
+			}
+			return false;
+		}
+
+		private static void findNearest(MainActivityDelegate a, String tag, String label) {
+			if (Double.isNaN(Extra.lat)) {
+				speak(a, "Konumunuzu henüz bulamadım, biraz sonra tekrar deneyin.");
+				return;
+			}
+			Glow.show(a, Glow.THINK);
+			Glow.text("En yakın " + label + " aranıyor…");
+			double la = Extra.lat, lo = Extra.lon;
+			new Thread(() -> {
+				String name = null;
+				double bl = 0, bo = 0, bd = 1e9;
+				for (String srv : new String[]{"https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"}) {
+					try {
+						String q = "[out:json][timeout:15];nwr" + tag + "(around:6000," + la + "," + lo + ");out center 30;";
+						java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(srv + "?data="
+								+ java.net.URLEncoder.encode(q, "UTF-8")).openConnection();
+						c.setConnectTimeout(8000);
+						c.setReadTimeout(15000);
+						StringBuilder sb = new StringBuilder();
+						try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(c.getInputStream(),
+								java.nio.charset.StandardCharsets.UTF_8))) {
+							for (String l = r.readLine(); l != null; l = r.readLine()) sb.append(l);
+						}
+						org.json.JSONArray el = new org.json.JSONObject(sb.toString()).optJSONArray("elements");
+						for (int i = 0; (el != null) && (i < el.length()); i++) {
+							org.json.JSONObject e = el.getJSONObject(i);
+							double ela = e.has("lat") ? e.optDouble("lat") : (e.optJSONObject("center") != null ? e.getJSONObject("center").optDouble("lat") : Double.NaN);
+							double elo = e.has("lon") ? e.optDouble("lon") : (e.optJSONObject("center") != null ? e.getJSONObject("center").optDouble("lon") : Double.NaN);
+							if (Double.isNaN(ela)) continue;
+							float[] dd = new float[1];
+							android.location.Location.distanceBetween(la, lo, ela, elo, dd);
+							if (dd[0] < bd) {
+								bd = dd[0];
+								bl = ela;
+								bo = elo;
+								org.json.JSONObject t = e.optJSONObject("tags");
+								name = (t == null) ? "" : t.optString("name", t.optString("brand", t.optString("operator", "")));
+							}
+						}
+						break;
+					} catch (Throwable ignore) {
+					}
+				}
+				final String nm = (name == null) ? null : (name.isEmpty() ? label : name);
+				final double fl = bl, fo = bo, fd = bd;
+				VOICE_H.post(() -> {
+					if (nm == null) {
+						Glow.mode(Glow.TALK);
+						speak(a, "Yakınlarda " + label + " bulamadım.", Glow::hide);
+						return;
+					}
+					String dist = (fd < 1000) ? (Math.round(fd / 50.0) * 50) + " metre" : String.format(TR, "%.1f kilometre", fd / 1000);
+					Glow.mode(Glow.TALK);
+					speak(a, "En yakın " + label + ": " + nm + ", " + dist + " uzakta. Yol tarifi başlatayım mı?",
+							() -> askYes(a, 0, yes -> {
+								if (!yes) {
+									speak(a, "Peki.", Glow::hide);
+									return;
+								}
+								Glow.hide();
+								navTo(a, fl, fo, nm);
+							}, null));
+				});
+			}, "seyir-yakin").start();
+		}
+
+		static void navTo(MainActivityDelegate a, double lat, double lon, String name) {
+			String js = String.format(java.util.Locale.ROOT, "window.seyirGoTo&&seyirGoTo(%.6f,%.6f,%s)", lat, lon,
+					org.json.JSONObject.quote(name));
+			if (SeyirMap.enabled(a)) {
+				SeyirMap.show(a, null);
+				SeyirMap.whenReady(js);
+			} else {
+				openWebStatic(a, String.format(java.util.Locale.ROOT,
+						"https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=%.6f,%.6f", lat, lon));
+			}
+		}
+
+		// ---- Günaydın özeti: günün ilk açılışında hava, yağmur, maç, bakım ----
+		static String wmo(int c) {
+			if (c == 0) return "açık";
+			if (c <= 2) return "parçalı bulutlu";
+			if (c == 3) return "kapalı";
+			if (c <= 48) return "sisli";
+			if (c <= 57) return "çiseliyor";
+			if (c <= 67) return "yağmurlu";
+			if (c <= 77) return "karlı";
+			if (c <= 82) return "sağanak yağışlı";
+			return "fırtınalı";
+		}
+
+		private static String briefWeather() {
+			if (Double.isNaN(Extra.lat)) return "";
+			try {
+				String url = String.format(java.util.Locale.ROOT, "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
+						+ "&current=temperature_2m,weather_code&hourly=precipitation_probability,weather_code&forecast_days=1&timezone=auto", Extra.lat, Extra.lon);
+				java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+				c.setConnectTimeout(6000);
+				c.setReadTimeout(8000);
+				StringBuilder b = new StringBuilder();
+				try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(c.getInputStream()))) {
+					for (String l = r.readLine(); l != null; l = r.readLine()) b.append(l);
+				}
+				org.json.JSONObject o = new org.json.JSONObject(b.toString());
+				org.json.JSONObject cur = o.getJSONObject("current");
+				String out = String.format(TR, "Hava %d derece, %s.", Math.round(cur.optDouble("temperature_2m")), wmo(cur.optInt("weather_code")));
+				org.json.JSONObject hr = o.getJSONObject("hourly");
+				org.json.JSONArray pp = hr.getJSONArray("precipitation_probability"), wc = hr.getJSONArray("weather_code");
+				int h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+				for (int i = h + 1; (i < pp.length()) && (i <= h + 10); i++) {
+					if (pp.optInt(i) >= 60) {
+						boolean snow = (wc.optInt(i) >= 71) && (wc.optInt(i) <= 77);
+						out += " Saat " + i + " civarında " + (snow ? "kar" : "yağmur") + " bekleniyor" + (snow ? ", dikkatli sürün." : ", şemsiyenizi unutmayın.");
+						break;
+					}
+				}
+				return out;
+			} catch (Throwable ex) {
+				return "";
+			}
+		}
+
+		static void brief(MainActivityDelegate a) {
+			new Thread(() -> {
+				StringBuilder sb = new StringBuilder(fill("{selam}! Ben {isim}."));
+				String w = briefWeather();
+				if (!w.isEmpty()) sb.append(' ').append(w);
+				try {
+					String m = MatchWatch.todayText(a);
+					if (!m.isEmpty()) sb.append(' ').append(m);
+				} catch (Throwable ignore) {
+				}
+				try {
+					String bk = Fuel.bakimWarn(a.getContext());
+					if (!bk.isEmpty()) sb.append(" Hatırlatma: ").append(bk).append('.');
+				} catch (Throwable ignore) {
+				}
+				sb.append(" İyi yolculuklar.");
+				String t = sb.toString();
+				VOICE_H.post(() -> {
+					Glow.show(a, Glow.TALK);
+					speak(a, t, Glow::hide);
+				});
+			}, "seyir-ozet").start();
+		}
+
 		// ---- Mesajı sorarak okuma ve sesle cevap ----
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> AI_MSG_ASK =
 				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_AI_MSG_ASK", true);
@@ -19856,6 +20129,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					}
 					long now = System.currentTimeMillis();
 					boolean isSoon = (stc == 0) && (kick > 0) && (kick - now < 30 * 60000L) && (kick - now > -3 * 3600000L);
+					if ((stc == 0) && (kick > now)) {
+						java.util.Calendar kc = java.util.Calendar.getInstance(), nc = java.util.Calendar.getInstance();
+						kc.setTimeInMillis(kick);
+						if (kc.get(java.util.Calendar.DAY_OF_YEAR) == nc.get(java.util.Calendar.DAY_OF_YEAR))
+							today = String.format(TR, "Bugün saat %d:%02d'de %s - %s maçı var.", kc.get(java.util.Calendar.HOUR_OF_DAY),
+									kc.get(java.util.Calendar.MINUTE), hn, an);
+					}
 					if (stc == 1) res = 2;
 					else if (isSoon && (res != 2)) res = 3;
 					else if (res == 0) res = 1;
@@ -19884,6 +20164,23 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					}
 				}
 				return res;
+			}
+
+			static volatile String today = "";
+
+			/** Bugün takımın maçı varsa: "Bugün saat 20:00'de Galatasaray - Fenerbahçe maçı var." */
+			static String todayText(MainActivityDelegate a) {
+				String team = norm(a.getPrefs().getStringPref(AI_TEAM));
+				if (team.isEmpty() || !a.getPrefs().getBooleanPref(AI_MATCH)) return "";
+				today = "";
+				for (String lg : LEAGUES) {
+					try {
+						scan(a, lg, team);
+					} catch (Throwable ignore) {
+					}
+					if (!today.isEmpty()) break;
+				}
+				return today;
 			}
 
 			private static int parse(String s) {
