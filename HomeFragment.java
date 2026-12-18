@@ -3616,6 +3616,76 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 	}
 
+	/**
+	 * Tek ses: radyo/TV (Fermata) ile YouTube Müzik / YouTube üst üste çalmasın. En son başlayan çalar, öncekini durdurur.
+	 */
+	static final class Solo {
+		private static boolean on, wasRadio, wasWeb;
+
+		static void start() {
+			if (on) return;
+			on = true;
+			MAPS_H.postDelayed(Solo::tick, 1500);
+		}
+
+		private static boolean radioPlaying(MainActivityDelegate a) {
+			try {
+				var cb = a.getMediaSessionCallback();
+				if ((cb == null) || !cb.isPlaying()) return false;
+				Object eng = cb.getEngine();
+				return (eng != null) && !eng.getClass().getName().contains(".addon.web.");
+			} catch (Throwable ex) {
+				return false;
+			}
+		}
+
+		private static boolean webPlaying(MainActivityDelegate a) {
+			if (YtmDrive.sPlaying) return true;
+			try {
+				var cb = a.getMediaSessionCallback();
+				if ((cb == null) || !cb.isPlaying()) return false;
+				Object eng = cb.getEngine();
+				return (eng != null) && eng.getClass().getName().contains(".addon.web.");
+			} catch (Throwable ex) {
+				return false;
+			}
+		}
+
+		private static void tick() {
+			MAPS_H.postDelayed(Solo::tick, 1000);
+			MainActivityDelegate a = Extra.act;
+			if (a == null) return;
+			try {
+				boolean r = radioPlaying(a), w = webPlaying(a);
+				if (r && !wasRadio) {
+					// Radyo / TV yeni başladı: YouTube Müzik ve YouTube dursun (bekçiler de geri başlatmasın)
+					seyirFermataPlayAt = SystemClock.uptimeMillis();
+					YtmDrive.extPauseAt = SystemClock.uptimeMillis();
+				}
+				if (r && !wasRadio && w) {
+					YtmDrive.sPlaying = false;
+					android.webkit.WebView m = (YtmDrive.lastWeb == null) ? null : YtmDrive.lastWeb.get();
+					if (m != null) m.evaluateJavascript(PAUSE_ALL_JS, null);
+					View yw = findYoutubeWeb(a);
+					ytKeep(yw, 0);
+					if (yw instanceof android.webkit.WebView y) y.evaluateJavascript(PAUSE_ALL_JS, null);
+					w = false;
+				} else if (w && !wasWeb && r) {
+					// YouTube Müzik / YouTube yeni başladı: radyo / TV dursun
+					try {
+						a.getMediaSessionCallback().onPause();
+					} catch (Throwable ignore) {
+					}
+					r = false;
+				}
+				wasRadio = r;
+				wasWeb = w;
+			} catch (Throwable ex) {
+				Guard.log("tek-ses", ex);
+			}
+		}
+	}
+
 	/** Fermata'da son yayın başlatma zamanı (direksiyon düğmeleri kimi kontrol etsin). */
 	static volatile long seyirFermataPlayAt;
 
@@ -19416,6 +19486,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		// ---- Karşılama ----
 		static void greetOnce(MainActivityDelegate a) {
+			Solo.start();
 			MatchWatch.start();
 			startTicker();
 			if (greeted) return;
