@@ -2117,6 +2117,525 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		});
 	}
 
+	// ---- Podcast ve sesli kitap: abone ol, bölümleri dinle, kaldığın yeri hatırla ----
+	static final class Podcast {
+		private static final String P = "seyir_pod", TAG = "seyir_podcast", STAG = "seyir_pod_scr";
+		private static android.media.MediaPlayer mp;
+		private static android.media.session.MediaSession ms;
+		static volatile boolean playing, loaded;
+		static String epTitle = "", epShow = "", epUrl = "";
+		private static android.graphics.Bitmap art;
+		private static Object focus;
+
+		private static SharedPreferences sp(Context c) {
+			return c.getApplicationContext().getSharedPreferences(P, Context.MODE_PRIVATE);
+		}
+
+		static org.json.JSONArray subs(Context c) {
+			try {
+				return new org.json.JSONArray(sp(c).getString("subs", "[]"));
+			} catch (Throwable ex) {
+				return new org.json.JSONArray();
+			}
+		}
+
+		static void subscribe(Context c, String name, String feed, String artUrl) {
+			try {
+				org.json.JSONArray a = subs(c);
+				for (int i = 0; i < a.length(); i++) if (feed.equals(a.getJSONObject(i).optString("feed"))) return;
+				a.put(new org.json.JSONObject().put("n", name).put("feed", feed).put("art", artUrl));
+				sp(c).edit().putString("subs", a.toString()).apply();
+			} catch (Throwable ignore) {
+			}
+		}
+
+		static void unsubscribe(Context c, String feed) {
+			org.json.JSONArray a = subs(c), b = new org.json.JSONArray();
+			for (int i = 0; i < a.length(); i++) if (!feed.equals(a.optJSONObject(i).optString("feed"))) b.put(a.opt(i));
+			sp(c).edit().putString("subs", b.toString()).apply();
+		}
+
+		/** iTunes podcast araması (anahtar istemez). [ad, feed, kapak] */
+		static java.util.List<String[]> search(String q) {
+			java.util.List<String[]> l = new java.util.ArrayList<>();
+			try {
+				org.json.JSONObject o = getJson("https://itunes.apple.com/search?media=podcast&country=TR&limit=12&term="
+						+ java.net.URLEncoder.encode(q, "UTF-8"));
+				org.json.JSONArray r = o.optJSONArray("results");
+				for (int i = 0; (r != null) && (i < r.length()); i++) {
+					org.json.JSONObject x = r.getJSONObject(i);
+					String f = x.optString("feedUrl");
+					if (!f.isEmpty()) l.add(new String[]{x.optString("collectionName"), f, x.optString("artworkUrl100")});
+				}
+			} catch (Throwable ex) {
+				Guard.log("podcast-ara", ex);
+			}
+			return l;
+		}
+
+		private static org.json.JSONObject getJson(String url) throws Exception {
+			java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+			c.setConnectTimeout(8000);
+			c.setReadTimeout(12000);
+			StringBuilder sb = new StringBuilder();
+			try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(c.getInputStream(),
+					java.nio.charset.StandardCharsets.UTF_8))) {
+				for (String s = r.readLine(); s != null; s = r.readLine()) sb.append(s);
+			}
+			return new org.json.JSONObject(sb.toString());
+		}
+
+		/** RSS'ten bölümler: [başlık, ses adresi, tarih] (en yeni önce, en çok 25). */
+		static java.util.List<String[]> episodes(String feed) {
+			java.util.List<String[]> l = new java.util.ArrayList<>();
+			try {
+				java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(feed).openConnection();
+				c.setConnectTimeout(8000);
+				c.setReadTimeout(15000);
+				c.setInstanceFollowRedirects(true);
+				try (java.io.InputStream in = c.getInputStream()) {
+					org.xmlpull.v1.XmlPullParser x = android.util.Xml.newPullParser();
+					x.setFeature(org.xmlpull.v1.XmlPullParser.FEATURE_PROCESS_NAMESPACES, false);
+					x.setInput(in, null);
+					String title = null, url = null, date = "";
+					boolean item = false;
+					for (int ev = x.getEventType(); ev != org.xmlpull.v1.XmlPullParser.END_DOCUMENT && l.size() < 25; ev = x.next()) {
+						if (ev == org.xmlpull.v1.XmlPullParser.START_TAG) {
+							String n = x.getName();
+							if ("item".equals(n)) {
+								item = true;
+								title = null;
+								url = null;
+								date = "";
+							} else if (item && "title".equals(n) && (title == null)) title = x.nextText().trim();
+							else if (item && "enclosure".equals(n)) url = x.getAttributeValue(null, "url");
+							else if (item && "pubDate".equals(n)) date = x.nextText().trim();
+						} else if ((ev == org.xmlpull.v1.XmlPullParser.END_TAG) && "item".equals(x.getName())) {
+							item = false;
+							if ((url != null) && (title != null)) l.add(new String[]{title, url, shortDate(date)});
+						}
+					}
+				}
+			} catch (Throwable ex) {
+				Guard.log("podcast-rss", ex);
+			}
+			return l;
+		}
+
+		private static String shortDate(String rfc) {
+			try {
+				java.util.Date d = new java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss Z", java.util.Locale.ENGLISH).parse(rfc);
+				return new java.text.SimpleDateFormat("d MMM yyyy", TR).format(d);
+			} catch (Throwable ex) {
+				return "";
+			}
+		}
+
+		// -------- Oynatıcı --------
+		static void play(MainActivityDelegate a, String show, String title, String url, String artUrl) {
+			Context app = a.getContext().getApplicationContext();
+			savePos(app);
+			stopPlayer();
+			epShow = show;
+			epTitle = title;
+			epUrl = url;
+			loaded = true;
+			art = null;
+			sp(app).edit().putString("last_show", show).putString("last_title", title).putString("last_url", url)
+					.putString("last_art", (artUrl == null) ? "" : artUrl).apply();
+			session(app);
+			publish();
+			if ((artUrl != null) && !artUrl.isEmpty()) new Thread(() -> {
+				android.graphics.Bitmap b = YtmDrive.fetchBitmap(artUrl.replace("100x100", "600x600"));
+				MAPS_H.post(() -> {
+					if (url.equals(epUrl)) {
+						art = b;
+						publish();
+					}
+				});
+			}, "seyir-pod-art").start();
+			try {
+				mp = new android.media.MediaPlayer();
+				mp.setAudioAttributes(new android.media.AudioAttributes.Builder()
+						.setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+						.setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build());
+				mp.setDataSource(url);
+				mp.setOnPreparedListener(p -> {
+					int pos = sp(app).getInt("pos_" + url.hashCode(), 0);
+					if ((pos > 10000) && (pos < p.getDuration() - 30000)) p.seekTo(pos - 3000);
+					resume(app);
+				});
+				mp.setOnCompletionListener(p -> {
+					playing = false;
+					sp(app).edit().remove("pos_" + url.hashCode()).apply();
+					publish();
+				});
+				mp.setOnErrorListener((p, w, e) -> {
+					playing = false;
+					publish();
+					SeyirMap.speak("Bölüm açılamadı");
+					return true;
+				});
+				mp.prepareAsync();
+				say(a, "Açılıyor: " + title);
+			} catch (Throwable ex) {
+				Guard.log("podcast-cal", ex);
+			}
+			MAPS_H.removeCallbacks(SAVER);
+			MAPS_H.postDelayed(SAVER, 10000);
+		}
+
+		private static final Runnable SAVER = new Runnable() {
+			@Override
+			public void run() {
+				savePos(me.aap.fermata.FermataApplication.get());
+				if (mp != null) MAPS_H.postDelayed(this, 10000);
+			}
+		};
+
+		private static void savePos(Context c) {
+			try {
+				if ((mp != null) && !epUrl.isEmpty()) sp(c).edit().putInt("pos_" + epUrl.hashCode(), mp.getCurrentPosition()).apply();
+			} catch (Throwable ignore) {
+			}
+		}
+
+		static void resume(Context c) {
+			if (mp == null) {
+				// Uygulama yeniden açıldı: son dinleneni kaldığı yerden
+				SharedPreferences p = sp(c);
+				String u = p.getString("last_url", "");
+				MainActivityDelegate a = Extra.act;
+				if (!u.isEmpty() && (a != null))
+					play(a, p.getString("last_show", ""), p.getString("last_title", ""), u, p.getString("last_art", ""));
+				return;
+			}
+			try {
+				android.media.AudioManager am = (android.media.AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+				android.media.AudioFocusRequest r = new android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN)
+						.setAudioAttributes(new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+								.setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+						.setOnAudioFocusChangeListener(f -> {
+							if (f == android.media.AudioManager.AUDIOFOCUS_LOSS) pause();
+							else if (f == android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+								if (mp != null) mp.setVolume(0.3f, 0.3f);
+							} else if (f == android.media.AudioManager.AUDIOFOCUS_GAIN) {
+								if (mp != null) mp.setVolume(1f, 1f);
+							}
+						}).build();
+				am.requestAudioFocus(r);
+				focus = r;
+				mp.start();
+				playing = true;
+			} catch (Throwable ex) {
+				playing = false;
+			}
+			publish();
+		}
+
+		static void pause() {
+			try {
+				if ((mp != null) && mp.isPlaying()) mp.pause();
+			} catch (Throwable ignore) {
+			}
+			playing = false;
+			savePos(me.aap.fermata.FermataApplication.get());
+			publish();
+		}
+
+		static void seekBy(long ms) {
+			try {
+				if (mp == null) return;
+				int to = (int) Math.max(0, Math.min(mp.getDuration() - 1000, mp.getCurrentPosition() + ms));
+				mp.seekTo(to);
+			} catch (Throwable ignore) {
+			}
+			publish();
+		}
+
+		private static void stopPlayer() {
+			if (mp != null) try {
+				mp.release();
+			} catch (Throwable ignore) {
+			}
+			mp = null;
+			playing = false;
+		}
+
+		/** Seyir'in diğer yerleri (küçük ekran, alt oynatıcı, sesli komutlar, tek ses) bunu "başka uygulama" gibi görür. */
+		private static void session(Context c) {
+			if (ms != null) return;
+			ms = new android.media.session.MediaSession(c, TAG);
+			ms.setCallback(new android.media.session.MediaSession.Callback() {
+				@Override public void onPlay() { resume(c); }
+				@Override public void onPause() { pause(); }
+				@Override public void onStop() { pause(); }
+				@Override public void onSkipToNext() { seekBy(30000); }
+				@Override public void onSkipToPrevious() { seekBy(-15000); }
+				@Override public void onSeekTo(long pos) {
+					try {
+						if (mp != null) mp.seekTo((int) pos);
+					} catch (Throwable ignore) {
+					}
+					publish();
+				}
+			});
+			ms.setActive(true);
+		}
+
+		private static void publish() {
+			if (ms == null) return;
+			try {
+				var md = new android.media.MediaMetadata.Builder()
+						.putString(android.media.MediaMetadata.METADATA_KEY_TITLE, epTitle)
+						.putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, epShow);
+				if (art != null) md.putBitmap(android.media.MediaMetadata.METADATA_KEY_ART, art);
+				long dur = 0, pos = 0;
+				try {
+					if (mp != null) {
+						dur = Math.max(0, mp.getDuration());
+						pos = mp.getCurrentPosition();
+					}
+				} catch (Throwable ignore) {
+				}
+				md.putLong(android.media.MediaMetadata.METADATA_KEY_DURATION, dur);
+				ms.setMetadata(md.build());
+				ms.setPlaybackState(new android.media.session.PlaybackState.Builder()
+						.setActions(android.media.session.PlaybackState.ACTION_PLAY | android.media.session.PlaybackState.ACTION_PAUSE
+								| android.media.session.PlaybackState.ACTION_PLAY_PAUSE | android.media.session.PlaybackState.ACTION_SKIP_TO_NEXT
+								| android.media.session.PlaybackState.ACTION_SKIP_TO_PREVIOUS | android.media.session.PlaybackState.ACTION_SEEK_TO
+								| android.media.session.PlaybackState.ACTION_STOP)
+						.setState(playing ? android.media.session.PlaybackState.STATE_PLAYING : android.media.session.PlaybackState.STATE_PAUSED,
+								pos, playing ? 1f : 0f).build());
+			} catch (Throwable ignore) {
+			}
+			MAPS_H.post(Podcast::refreshBar);
+		}
+
+		static boolean isOurs(android.media.session.MediaController c) {
+			return TAG.equals(c.getTag());
+		}
+
+		// -------- Sesli komut --------
+		static boolean voice(MainActivityDelegate a, String s) {
+			if (!has(s, "podcast", "podcasti", "podcastini", "podcastler", "podkast", "sesli kitap", "son bolumu", "yeni bolumu")) return false;
+			Context c = a.getContext();
+			org.json.JSONArray subs = subs(c);
+			// "X podcastini aç": abonelikler arasında adı geçeni bul, son bölümünü çal
+			for (int i = 0; i < subs.length(); i++) {
+				org.json.JSONObject o = subs.optJSONObject(i);
+				String n = norm(o.optString("n"));
+				String first = n.split(" ")[0];
+				if ((first.length() >= 3) && s.contains(first)) {
+					playLatest(a, o);
+					return true;
+				}
+			}
+			if (has(s, "son bolumu", "yeni bolumu", "devam et", "kaldigim yer") && !sp(c).getString("last_url", "").isEmpty()) {
+				if (has(s, "son bolumu", "yeni bolumu")) {
+					String show = sp(c).getString("last_show", "");
+					for (int i = 0; i < subs.length(); i++)
+						if (show.equals(subs.optJSONObject(i).optString("n"))) {
+							playLatest(a, subs.optJSONObject(i));
+							return true;
+						}
+				}
+				resume(c);
+				return true;
+			}
+			show(a);
+			return true;
+		}
+
+		static void playLatest(MainActivityDelegate a, org.json.JSONObject o) {
+			String feed = o.optString("feed"), name = o.optString("n"), artU = o.optString("art");
+			SeyirAi.speak(a, name + " açılıyor.");
+			new Thread(() -> {
+				java.util.List<String[]> eps = episodes(feed);
+				MAPS_H.post(() -> {
+					if (eps.isEmpty()) SeyirAi.speak(a, "Bölümleri alamadım.");
+					else play(a, name, eps.get(0)[0], eps.get(0)[1], artU);
+				});
+			}, "seyir-pod").start();
+		}
+
+		// -------- Ekran --------
+		private static TextView barT;
+		private static TextView barPlay;
+
+		static void refreshBar() {
+			if (barT == null) return;
+			barT.setText(loaded ? (epShow + " · " + epTitle) : "Bir bölüm seçin");
+			if (barPlay != null) barPlay.setText(playing ? "⏸" : "▶");
+		}
+
+		static void show(MainActivityDelegate a) {
+			View cv = a.findViewById(android.R.id.content);
+			if (!(cv instanceof FrameLayout fl)) return;
+			View old = fl.findViewWithTag(STAG);
+			if (old != null) fl.removeView(old);
+			Context ctx = fl.getContext();
+			float d = ctx.getResources().getDisplayMetrics().density;
+			int[] tc = THEME_COLORS[themeId];
+			LinearLayout root = new LinearLayout(ctx);
+			root.setTag(STAG);
+			root.setOrientation(LinearLayout.VERTICAL);
+			root.setClickable(true);
+			root.setBackgroundColor(tc[0] | 0xFF000000);
+			root.setElevation(24 * d);
+			int p = (int) (14 * d);
+			root.setPadding(p, p, p, p);
+			LinearLayout head = new LinearLayout(ctx);
+			head.setGravity(Gravity.CENTER_VERTICAL);
+			head.addView(Dock.circle(ctx, d, IC_BACK, 48, 0xFFFF6B6B, tc[1], 0xFFE24B4A, 1, v -> {
+				barT = null;
+				fl.removeView(root);
+			}));
+			TextView t = new TextView(ctx);
+			t.setText("Podcast");
+			t.setTextSize(24);
+			t.setTypeface(Typeface.DEFAULT_BOLD);
+			t.setTextColor(TEXT);
+			t.setPadding((int) (14 * d), 0, (int) (10 * d), 0);
+			head.addView(t);
+			android.widget.EditText q = new android.widget.EditText(ctx);
+			q.setHint("Podcast ara (ör. Kafa Radyo)");
+			q.setSingleLine(true);
+			q.setTextColor(TEXT);
+			q.setHintTextColor(TEXT_DIM);
+			q.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+			micify(q);
+			head.addView(q, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+			root.addView(head);
+
+			// Çalan bölüm
+			LinearLayout bar = new LinearLayout(ctx);
+			bar.setGravity(Gravity.CENTER_VERTICAL);
+			bar.setPadding((int) (12 * d), (int) (8 * d), (int) (8 * d), (int) (8 * d));
+			bar.setBackground(MsgScreen.card(d, false));
+			barT = new TextView(ctx);
+			barT.setTextColor(TEXT);
+			barT.setTextSize(16);
+			barT.setMaxLines(2);
+			bar.addView(barT, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+			for (String[] bt : new String[][]{{"−15", "-15000"}, {"▶", "0"}, {"+30", "30000"}}) {
+				TextView b = Fuel.smallBtn(ctx, d, bt[0], null);
+				b.setTextSize(18);
+				long ms0 = Long.parseLong(bt[1]);
+				b.setOnClickListener(v -> {
+					if (ms0 == 0) {
+						if (playing) pause();
+						else resume(ctx);
+					} else seekBy(ms0);
+				});
+				if (ms0 == 0) barPlay = b;
+				var lp = new LinearLayout.LayoutParams((int) (64 * d), (int) (48 * d));
+				lp.leftMargin = (int) (6 * d);
+				bar.addView(b, lp);
+			}
+			var blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+			blp.topMargin = (int) (10 * d);
+			root.addView(bar, blp);
+			refreshBar();
+
+			android.widget.ScrollView sv = new android.widget.ScrollView(ctx);
+			LinearLayout col = new LinearLayout(ctx);
+			col.setOrientation(LinearLayout.VERTICAL);
+			sv.addView(col);
+			root.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+			Runnable[] listSubs = new Runnable[1];
+			listSubs[0] = () -> {
+				col.removeAllViews();
+				org.json.JSONArray ss = subs(ctx);
+				col.addView(label(ctx, d, (ss.length() == 0) ? "Abonelik yok. Yukarıdan arayıp \"Abone ol\"a basın. Sesle: \"Jarvis, X podcastini aç\"."
+						: "Abonelikler · basınca bölümler, basılı tutunca abonelikten çık"));
+				for (int i = 0; i < ss.length(); i++) {
+					org.json.JSONObject o = ss.optJSONObject(i);
+					TextView r = row(ctx, d, "🎙  " + o.optString("n"));
+					r.setOnClickListener(v -> listEpisodes(a, ctx, d, col, o, listSubs[0]));
+					r.setOnLongClickListener(v -> {
+						unsubscribe(ctx, o.optString("feed"));
+						listSubs[0].run();
+						return true;
+					});
+					col.addView(r);
+				}
+			};
+			listSubs[0].run();
+			q.setOnEditorActionListener((v, id, ev) -> {
+				String text = q.getText().toString().trim();
+				if (text.isEmpty()) return true;
+				col.removeAllViews();
+				col.addView(label(ctx, d, "Aranıyor: " + text + "…"));
+				new Thread(() -> {
+					java.util.List<String[]> res = search(text);
+					MAPS_H.post(() -> {
+						col.removeAllViews();
+						TextView back = row(ctx, d, "← Aboneliklere dön");
+						back.setOnClickListener(x -> listSubs[0].run());
+						col.addView(back);
+						if (res.isEmpty()) col.addView(label(ctx, d, "Sonuç yok."));
+						for (String[] r0 : res) {
+							TextView r = row(ctx, d, "＋  " + r0[0] + "   (Abone ol)");
+							r.setOnClickListener(x -> {
+								subscribe(ctx, r0[0], r0[1], r0[2]);
+								say(a, "Abone olundu: " + r0[0]);
+								listSubs[0].run();
+							});
+							col.addView(r);
+						}
+					});
+				}, "seyir-pod-ara").start();
+				return true;
+			});
+			fl.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+		}
+
+		private static void listEpisodes(MainActivityDelegate a, Context ctx, float d, LinearLayout col, org.json.JSONObject o, Runnable back) {
+			col.removeAllViews();
+			col.addView(label(ctx, d, o.optString("n") + " · bölümler yükleniyor…"));
+			new Thread(() -> {
+				java.util.List<String[]> eps = episodes(o.optString("feed"));
+				MAPS_H.post(() -> {
+					col.removeAllViews();
+					TextView b = row(ctx, d, "← Aboneliklere dön");
+					b.setOnClickListener(x -> back.run());
+					col.addView(b);
+					if (eps.isEmpty()) col.addView(label(ctx, d, "Bölüm bulunamadı."));
+					SharedPreferences s0 = sp(ctx);
+					for (String[] e : eps) {
+						boolean half = s0.getInt("pos_" + e[1].hashCode(), 0) > 10000;
+						TextView r = row(ctx, d, (half ? "◐  " : "▶  ") + e[0] + (e[2].isEmpty() ? "" : "\n" + e[2]));
+						r.setOnClickListener(x -> play(a, o.optString("n"), e[0], e[1], o.optString("art")));
+						col.addView(r);
+					}
+				});
+			}, "seyir-pod-bolum").start();
+		}
+
+		private static TextView label(Context ctx, float d, String s) {
+			TextView t = new TextView(ctx);
+			t.setText(s);
+			t.setTextColor(TEXT_DIM);
+			t.setTextSize(15);
+			t.setPadding((int) (4 * d), (int) (14 * d), 0, (int) (6 * d));
+			return t;
+		}
+
+		private static TextView row(Context ctx, float d, String s) {
+			TextView r = new TextView(ctx);
+			r.setText(s);
+			r.setTextSize(18);
+			r.setTextColor(TEXT);
+			r.setPadding((int) (14 * d), (int) (12 * d), (int) (10 * d), (int) (12 * d));
+			r.setBackground(MsgScreen.card(d, false));
+			var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+			lp.topMargin = (int) (8 * d);
+			r.setLayoutParams(lp);
+			return r;
+		}
+	}
+
 	// ---- Notlar ve park süresi ----
 	static final class Notes {
 		private static final String P = "seyir_notes";
@@ -2778,7 +3297,24 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		var nbl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
 		nbl.topMargin = dp(8);
 		c.addView(pr);
-		c.addView(nb, nbl);
+		LinearLayout nrow = new LinearLayout(ctx);
+		nrow.addView(nb, new LinearLayout.LayoutParams(0, dp(40), 1f));
+		TextView pb = new TextView(ctx);
+		pb.setText("🎙  Podcast");
+		pb.setTextSize(15);
+		pb.setTypeface(Typeface.DEFAULT_BOLD);
+		pb.setTextColor(TEXT);
+		pb.setGravity(Gravity.CENTER);
+		GradientDrawable pg = new GradientDrawable();
+		pg.setCornerRadius(dp(20));
+		pg.setColor(THEME_COLORS[themeId][0]);
+		pg.setStroke(dp(1), CARD_STROKE);
+		pb.setBackground(pg);
+		pb.setOnClickListener(v -> Podcast.show(a));
+		var pbl = new LinearLayout.LayoutParams(0, dp(40), 1f);
+		pbl.leftMargin = dp(8);
+		nrow.addView(pb, pbl);
+		c.addView(nrow, nbl);
 		java.util.List<String> top = RadioFav.top(ctx, 6);
 		if (top.isEmpty()) {
 			TextView is = new TextView(ctx);
@@ -4366,7 +4902,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	/** Çalan şarkı / videoda saniye ya da dakika kadar ileri-geri gider. */
 	private static boolean seekVoice(MainActivityDelegate a, String s) {
 		var cb = a.getMediaSessionCallback();
-		if (cb == null) return false;
+		if ((cb == null) && !Podcast.playing) return false;
 		String t = " " + s + " ";
 		String[][] big = {{"yirmi bes", "25"}, {"kirk bes", "45"}, {"yirmi", "20"}, {"otuz", "30"}, {"kirk", "40"},
 				{"elli", "50"}, {"altmis", "60"}, {"doksan", "90"}, {"yarim dakika", "30 saniye"}, {"on bes", "15"}, {"bir", "1"}, {"on", "10"}};
@@ -4387,6 +4923,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					pos += (long) ((SystemClock.elapsedRealtime() - st.getLastPositionUpdateTime()) * st.getPlaybackSpeed());
 			}
 		} catch (Throwable ignore) {
+		}
+		if (Podcast.playing) {
+			Podcast.seekBy(back ? -ms : ms);
+			long sec0 = ms / 1000;
+			say(a, (sec0 % 60 == 0 ? (sec0 / 60) + " dakika " : sec0 + " saniye ") + (back ? "geri" : "ileri"));
+			return true;
 		}
 		long np = Math.max(0, back ? pos - ms : pos + ms);
 		YtmDrive.userSeekAt = SystemClock.uptimeMillis();
@@ -4465,6 +5007,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			SeyirAi.speak(a, "Öğrendiğim uyandırma kelimelerini sildim.");
 			return true;
 		}
+		if (Podcast.voice(a, s)) return true;
 		if (YtmDrive.voiceCmd(a, s)) return true;
 		if (SeyirAi.reminderVoice(a, raw) || SeyirAi.memoryVoice(a, raw) || SeyirAi.voiceChange(a, s) || SeyirAi.macroVoice(a, s)) return true;
 		if (has(s, "en sevdigim radyo", "en sevdigim radyoyu ac", "favori radyo", "favori radyomu", "sevdigim radyoyu")) {
@@ -7063,7 +7606,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						me.aap.fermata.media.service.MediaSessionListener.class));
 				android.media.session.MediaController best = null, last = null;
 				for (var c : list) {
-					if (ctx.getPackageName().equals(c.getPackageName()) || (c.getMetadata() == null)) continue;
+					if ((ctx.getPackageName().equals(c.getPackageName()) && !Podcast.isOurs(c)) || (c.getMetadata() == null)) continue;
 					if (isPlaying(c)) {
 						best = c;
 						break;
@@ -7113,7 +7656,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if ((artist == null) || artist.isEmpty())
 					artist = md.getString(android.media.MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE);
 			}
-			String app = labels.get(c.getPackageName());
+			String app = Podcast.isOurs(c) ? "Podcast" : labels.get(c.getPackageName());
 			if (app == null) {
 				app = c.getPackageName();
 				try {
@@ -19215,6 +19758,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		});
 		ai.addBooleanPref(o -> {
 			o.store = store;
+			o.pref = SeyirAi.AI_WX;
+			o.ctitle = "Yolda hava uyarısı";
+			o.csubtitle = "Sürerken önünüzde yağmur, kar, sis ya da buzlanma varsa sesli uyarır";
+		});
+		ai.addBooleanPref(o -> {
+			o.store = store;
 			o.pref = SeyirAi.AI_BREAK;
 			o.ctitle = "Mola hatırlatması";
 			o.csubtitle = "2 saat aralıksız sürünce mola önerir, dinlenme tesisi bulur";
@@ -20834,6 +21383,93 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 		}
 
+		// ---- Yolda hava uyarısı: önümüzdeki yarım saatte yağmur, kar, sis, buzlanma ----
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> AI_WX =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_AI_WX", true);
+		private static long wxAt;
+		private static final java.util.Map<String, Long> wxSaid = new java.util.HashMap<>();
+
+		private static void wxTick(MainActivityDelegate a) {
+			if (!a.getPrefs().getBooleanPref(AI_WX) || (Extra.speedKmh < 20) || Double.isNaN(Extra.lat)) return;
+			long now = System.currentTimeMillis();
+			if (now - wxAt < 10 * 60000L) return;
+			wxAt = now;
+			double la = Extra.lat, lo = Extra.lon;
+			float br = Extra.bearing, sp = Extra.speedKmh;
+			new Thread(() -> {
+				try {
+					// Yaklaşık 20 dakika sonra varacağımız nokta (yön biliniyorsa)
+					double dKm = Math.min(30, sp * 20 / 60.0);
+					double la2 = la, lo2 = lo;
+					if (!Float.isNaN(br)) {
+						double r = dKm / 6371.0, b = Math.toRadians(br), p1 = Math.toRadians(la), l1 = Math.toRadians(lo);
+						double p2 = Math.asin(Math.sin(p1) * Math.cos(r) + Math.cos(p1) * Math.sin(r) * Math.cos(b));
+						double l2 = l1 + Math.atan2(Math.sin(b) * Math.sin(r) * Math.cos(p1), Math.cos(r) - Math.sin(p1) * Math.sin(p2));
+						la2 = Math.toDegrees(p2);
+						lo2 = Math.toDegrees(l2);
+					}
+					String url = String.format(java.util.Locale.ROOT, "https://api.open-meteo.com/v1/forecast?latitude=%.4f,%.4f&longitude=%.4f,%.4f"
+							+ "&current=precipitation,temperature_2m&minutely_15=precipitation,snowfall,visibility,temperature_2m"
+							+ "&forecast_minutely_15=3&timezone=auto", la, la2, lo, lo2);
+					java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+					c.setConnectTimeout(6000);
+					c.setReadTimeout(8000);
+					StringBuilder sb = new StringBuilder();
+					try (java.io.BufferedReader rd = new java.io.BufferedReader(new java.io.InputStreamReader(c.getInputStream()))) {
+						for (String l = rd.readLine(); l != null; l = rd.readLine()) sb.append(l);
+					}
+					org.json.JSONArray arr = new org.json.JSONArray(sb.toString()); // iki nokta → dizi
+					org.json.JSONObject here = arr.getJSONObject(0), ahead = arr.getJSONObject(1);
+					boolean wetNow = here.getJSONObject("current").optDouble("precipitation", 0) > 0.1;
+					String msg = null, kind = null;
+					for (org.json.JSONObject o : new org.json.JSONObject[]{here, ahead}) {
+						org.json.JSONObject m = o.getJSONObject("minutely_15");
+						org.json.JSONArray pr = m.getJSONArray("precipitation"), sn = m.getJSONArray("snowfall"),
+								vis = m.getJSONArray("visibility"), tp = m.getJSONArray("temperature_2m");
+						for (int i = 0; i < pr.length(); i++) {
+							int min = (i + 1) * 15 - 5;
+							boolean isAhead = (o == ahead) && !Float.isNaN(br);
+							String where = isAhead ? "İleride, yaklaşık " + Math.round(dKm) + " kilometre sonra" : "Yaklaşık " + min + " dakika sonra";
+							if (sn.optDouble(i, 0) > 0.05) {
+								kind = "kar";
+								msg = where + " kar yağışı var. Yavaşlayın, takip mesafenizi artırın.";
+								break;
+							}
+							if ((pr.optDouble(i, 0) > 0.2) && (tp.optDouble(i, 5) <= 1)) {
+								kind = "buz";
+								msg = where + " yağış ve buzlanma riski var. Dikkatli sürün.";
+								break;
+							}
+							if (!vis.isNull(i) && (vis.optDouble(i, 99999) < 800)) {
+								kind = "sis";
+								msg = where + " sis var, görüş azalıyor. Farlarınızı açın, yavaşlayın.";
+								break;
+							}
+							if (!wetNow && (pr.optDouble(i, 0) >= 0.3)) {
+								kind = "yagmur";
+								msg = where + " yağmur başlıyor. Takip mesafenizi artırın.";
+								break;
+							}
+						}
+						if (msg != null) break;
+					}
+					if (msg == null) return;
+					Long last = wxSaid.get(kind);
+					if ((last != null) && (System.currentTimeMillis() - last < 90 * 60000L)) return; // aynı uyarı 1,5 saatte bir
+					wxSaid.put(kind, System.currentTimeMillis());
+					String fm = msg;
+					VOICE_H.post(() -> {
+						if (chatting || callAsking) return;
+						HomeFragment.infoCard(a, "Yol havası", fm);
+						Glow.show(a, Glow.TALK);
+						speak(a, fm, Glow::hide);
+					});
+				} catch (Throwable ex) {
+					Guard.log("yol-havasi", ex);
+				}
+			}, "seyir-yolhava").start();
+		}
+
 		// ---- Mola, hatırlatıcı, hafıza, ses seçimi, kısayollar ----
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> AI_BREAK =
 				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_AI_BREAK", true);
@@ -20904,6 +21540,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					Wake.ensure(a); // açılışta kaçtıysa uyandırma dinlemesi yine kurulsun
 				} catch (Throwable ex) {
 					Guard.log("uyandirma", ex);
+				}
+				try {
+					wxTick(a);
+				} catch (Throwable ex) {
+					Guard.log("yol-havasi", ex);
 				}
 				if (Extra.speedKmh > 15) {
 					driveMs += 60000;
