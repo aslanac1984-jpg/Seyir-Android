@@ -19727,8 +19727,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 							}
 							return;
 						}
+						int g0 = Glow.showGen;
 						if (seyirVoice(a, res)) { // komutsa (radyo aç, eve gidelim…) yap
-							Glow.hide();
+							if (Glow.showGen == g0) Glow.hide(); // komut kendi sorusunu sormuyorsa kapat
 							return;
 						}
 						if (!ask(a, q)) {
@@ -19755,8 +19756,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				String cmd = t.substring(k + 6).trim();
 				int nl = cmd.indexOf('\n');
 				if (nl > 0) cmd = cmd.substring(0, nl);
+				int g0 = Glow.showGen;
 				if (seyirVoice(a, java.util.Collections.singletonList(cmd))) {
-					Glow.hide();
+					if (Glow.showGen == g0) Glow.hide();
 					return;
 				}
 				t = cmd;
@@ -20013,7 +20015,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				wasPlaying = false;
 			}
 
+			static volatile int showGen;
+
 			static void show(MainActivityDelegate a, int mode) {
+				showGen++;
 				chatting = true;
 				act = a;
 				duck(a);
@@ -21752,8 +21757,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					else Glow.hide();
 					return;
 				}
+				int g0 = Glow.showGen;
 				if (seyirVoice(a, res)) {
-					Glow.hide();
+					if (Glow.showGen == g0) Glow.hide(); // mesaj gönderme gibi soru soran komutlar sürsün
 					return;
 				}
 				if (!ask(a, q)) {
