@@ -4545,20 +4545,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		// --- Mesajlar ---
 		if (has(s, "cevap ver", "cevapla", "yanitla", "yanit ver", "geri yaz")) return Msgs.replyLast(a);
-		// "Ahmet'e mesaj at, 10 dakikaya oradayım" / "annemize sms gönder"
-		{
-			java.util.regex.Matcher mt = java.util.regex.Pattern.compile(
-					"(?iu)^(.+?)\\s+(?:bir\\s+)?(?:mesaj|sms)\\s+(?:at|atar m[ıi]s[ıi]n|g[öo]nder|yaz|yolla)\\p{L}*[\\s,:]*(.*)$")
-					.matcher(raw.trim());
-			if (mt.find()) {
-				String who = mt.group(1).replaceAll("['’`´]\\p{L}*$", "").trim();
-				String text = mt.group(2).trim();
-				if (!who.isEmpty() && !norm(who).equals("bir") && !norm(who).equals("yeni")) {
-					MsgScreen.smsTo(a, who, text);
-					return true;
-				}
-			}
-		}
+		// "Ahmet'e mesaj at, 10 dakikaya oradayım" / "annemize WhatsApp'tan yaz" / "babama sms gönder": Jarvis sorar, onaylatıp gönderir
+		if (SeyirAi.sendVoice(a, raw)) return true;
 		if (has(s, "mesaj", "mesajlar", "mesajlari", "mesajlarimi")) {
 			if (has(s, "hepsi", "tum", "liste", "goster", "mesajlar", "mesajlari", "mesajlarimi", "ac")) {
 				MsgScreen.show(a);
@@ -20867,6 +20855,148 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				return true;
 			}
 			return false;
+		}
+
+		// ---- Sesle mesaj: "Ahmet'e WhatsApp'tan yaz, geliyorum" / "annemize mesaj at" (Mesajlar ekranı açılmaz) ----
+		private static final String CH_WA = "(?:whats ?app|whatsap|vatsap|vatsapp|watsap|watsapp|wp|wap)";
+		private static final String CH_SMS = "(?:sms|kısa mesaj|kisa mesaj|normal mesaj|mesajlar|mesajlardan)";
+
+		/** Cümle mesaj göndermek mi? Öyleyse akışı başlatır. */
+		static boolean sendVoice(MainActivityDelegate a, String raw) {
+			String r = raw.trim();
+			java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?iu)^(.+?)\\s+(?:(" + CH_WA + "|" + CH_SMS + ")\\p{L}*['’]?\\p{L}*\\s+)?"
+					+ "(?:bir\\s+)?(mesaj\\s+|sms\\s+)?(at|atar m[ıi]s[ıi]n|atsana|g[öo]nder|g[öo]nderir misin|yaz|yazar m[ıi]s[ıi]n|yazsana|yolla)\\b[\\s,:]*(.*)$").matcher(r);
+			if (!m.find()) return false;
+			String chWord = (m.group(2) == null) ? "" : m.group(2).toLowerCase(TR);
+			boolean hasMsgWord = (m.group(3) != null) || !chWord.isEmpty();
+			String who = m.group(1).trim();
+			// "whatsapp'tan Ahmet'e yaz" gibi sıralar: kanal kelimesi kişinin içinde kalmış olabilir
+			java.util.regex.Matcher cm = java.util.regex.Pattern.compile("(?iu)\\b(" + CH_WA + "|" + CH_SMS + ")\\p{L}*['’]?\\p{L}*").matcher(who);
+			if (cm.find()) {
+				chWord = cm.group(1).toLowerCase(TR);
+				who = (who.substring(0, cm.start()) + " " + who.substring(cm.end())).trim();
+				hasMsgWord = true;
+			}
+			if (!hasMsgWord) return false; // "yaz" tek başına: başka komut olabilir
+			who = who.replaceAll("(?iu)^(jarvis|hey|lütfen)\\s+", "").replaceAll("['’`´]\\p{L}*$", "").trim();
+			String n = norm(who);
+			if (n.isEmpty() || n.equals("bir") || n.equals("yeni") || n.equals("ona") || n.equals("not")) return false;
+			int ch = chWord.matches("(?iu)" + CH_WA) ? 1 : chWord.isEmpty() ? 0 : 2;
+			String text = m.group(5).trim().replaceAll("(?iu)^(ki|diye|şunu|sunu)\\s+", "").trim();
+			sendFlow(a, who, ch, text);
+			return true;
+		}
+
+		static void sendFlow(MainActivityDelegate a, String who, int ch, String text) {
+			Context ctx = a.getContext();
+			if (!Phone.granted(ctx)) {
+				Phone.ensurePerms(a, () -> sendFlow(a, who, ch, text));
+				return;
+			}
+			String[] c0 = Phone.find(ctx, who);
+			// Türkçe ekler: "annemize", "babama", "Ahmet'e" → "annem", "baba", "Ahmet"
+			for (int k = 1; (c0 == null) && (k <= 4) && (who.length() - k >= 3); k++) c0 = Phone.find(ctx, who.substring(0, who.length() - k));
+			final String[] c = c0;
+			Glow.show(a, Glow.TALK);
+			if (c == null) {
+				speak(a, "Rehberde " + who + " adında birini bulamadım.", Glow::hide);
+				return;
+			}
+			if (ch == 0) {
+				speak(a, c[0] + " kişisine WhatsApp'tan mı, SMS ile mi göndereyim?", () -> askChannel(a, c, text, 0));
+				return;
+			}
+			withText(a, c, ch, text);
+		}
+
+		private static void askChannel(MainActivityDelegate a, String[] c, String text, int tryNo) {
+			if (!chatting) return;
+			Glow.show(a, Glow.LISTEN);
+			beep(a);
+			Ear.listen(a, res -> VOICE_H.post(() -> {
+				if (!chatting) return;
+				String q = ((res == null) || res.isEmpty()) ? "" : res.get(0);
+				String n = norm(q);
+				Glow.mode(Glow.TALK);
+				if (n.matches(".*\\b(whatsapp|whats app|vatsap|watsap|wp|whatsap|vatsapp)\\b.*") || n.contains("whats")) withText(a, c, 1, text);
+				else if (has(n, "sms", "mesaj", "mesajla", "mesajdan", "kisa mesaj", "normal", "mesajlardan")) withText(a, c, 2, text);
+				else if (isNo(n)) speak(a, "Peki, göndermedim.", Glow::hide);
+				else if (tryNo < 1) speak(a, "WhatsApp mı, SMS mi?", () -> askChannel(a, c, text, tryNo + 1));
+				else speak(a, "Anlayamadım, göndermedim.", Glow::hide);
+			}));
+		}
+
+		private static void withText(MainActivityDelegate a, String[] c, int ch, String text) {
+			if ((text != null) && !text.isEmpty()) {
+				confirmSend(a, c, ch, text);
+				return;
+			}
+			speak(a, "Ne yazayım?", () -> {
+				if (!chatting) return;
+				Glow.show(a, Glow.LISTEN);
+				beep(a);
+				Ear.listen(a, res -> VOICE_H.post(() -> {
+					if (!chatting) return;
+					String q = ((res == null) || res.isEmpty()) ? "" : res.get(0).trim();
+					if (q.isEmpty()) {
+						speak(a, "Duyamadım, göndermedim.", Glow::hide);
+						return;
+					}
+					confirmSend(a, c, ch, q);
+				}));
+			});
+		}
+
+		private static void confirmSend(MainActivityDelegate a, String[] c, int ch, String text) {
+			Glow.mode(Glow.TALK);
+			Glow.text("“" + text + "”");
+			speak(a, c[0] + " kişisine " + ((ch == 1) ? "WhatsApp'tan" : "SMS ile") + " şunu gönderiyorum: " + text + ". Onaylıyor musunuz?",
+					() -> askYes(a, 0, ok -> {
+						if (!ok) {
+							speak(a, "Göndermedim.", Glow::hide);
+							return;
+						}
+						boolean sent = doSend(a, c, ch, text);
+						speak(a, sent ? "Gönderildi." : "Gönderemedim.", Glow::hide);
+					}, null));
+		}
+
+		/** SMS doğrudan; WhatsApp: o kişiden gelmiş bir bildirimin "cevapla"sı varsa sessizce, yoksa WhatsApp açılıp gönderilir. */
+		private static boolean doSend(MainActivityDelegate a, String[] c, int ch, String text) {
+			Msgs.M m = new Msgs.M();
+			m.who = c[0];
+			m.text = "";
+			m.at = System.currentTimeMillis();
+			m.seen = true;
+			if (ch == 2) {
+				m.pkg = "seyir.sms";
+				m.app = "SMS";
+				m.smsTo = c[1];
+				boolean ok = MsgScreen.sendSms(c[1], text);
+				if (ok) Msgs.addMine(m, text);
+				return ok;
+			}
+			Msgs.M rep = null;
+			synchronized (Msgs.list) {
+				for (Msgs.M x : Msgs.list)
+					if (x.pkg.startsWith("com.whatsapp") && (x.reply != null) && norm(x.who).equals(norm(c[0]))) {
+						rep = x;
+						break;
+					}
+			}
+			boolean ok;
+			if (rep != null) {
+				ok = Msgs.send(rep, text);
+				if (ok) Msgs.addMine(rep, text);
+			} else {
+				m.pkg = "com.whatsapp";
+				m.app = "WhatsApp";
+				m.waNum = c[1];
+				ok = MsgScreen.waSend(a.getContext(), c[1], text);
+				if (ok) Msgs.addMine(m, text);
+			}
+			MAPS_H.post(MsgScreen::refresh);
+			return ok;
 		}
 
 		// ---- Gelen arama: "Ahmet arıyor, açayım mı?" ----
