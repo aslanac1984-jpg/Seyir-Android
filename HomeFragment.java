@@ -2117,6 +2117,456 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		});
 	}
 
+	/**
+	 * "Müzik (YouTube)": görünüşü müzik çalar gibi, arkada normal YouTube sayfası çalar. Arama YouTube'da yapılır,
+	 * sonuçlardan müzik olanlar seçilir (resmi "Topic" kanalları, Official Audio…), video gösterilmez.
+	 */
+	static final class YtTune {
+		private static final String TAG = "seyir_tune";
+		static volatile boolean on;
+		static String title = "", channel = "", vid = "";
+		private static final java.util.List<String[]> queue = new java.util.ArrayList<>(); // [v, başlık, kanal, süre]
+		private static int qi = -1;
+		private static java.lang.ref.WeakReference<android.webkit.WebView> webRef;
+		private static boolean ticking;
+		private static double pos, dur;
+		private static boolean playing;
+
+		private static final String SEARCH_JS = "(function(q,rid){window.__ytt=window.__ytt||{};"
+				+ "function tx(x){if(!x)return '';if(x.simpleText)return x.simpleText;if(x.runs)return x.runs.map(function(r){return r.text}).join('');"
+				+ "if(x.content)return x.content;return ''}"
+				+ "try{var cfg=window.ytcfg&&ytcfg.get?ytcfg:null;if(!cfg||!cfg.get('INNERTUBE_API_KEY')){window.__ytt[rid]='E';return;}"
+				+ "fetch('/youtubei/v1/search?prettyPrint=false&key='+cfg.get('INNERTUBE_API_KEY'),{method:'POST',credentials:'include',"
+				+ "headers:{'Content-Type':'application/json'},body:JSON.stringify({context:cfg.get('INNERTUBE_CONTEXT'),query:q})})"
+				+ ".then(function(r){return r.json()}).then(function(j){var out=[],seen={};"
+				+ "(function walk(o){if(!o||typeof o!=='object'||out.length>=40)return;if(Array.isArray(o)){for(var i=0;i<o.length;i++)walk(o[i]);return;}"
+				+ "if(o.videoId&&(o.headline||o.title)&&(o.lengthText||o.thumbnail||o.shortBylineText)){var t=tx(o.headline||o.title);"
+				+ "if(t&&!seen[o.videoId]){seen[o.videoId]=1;out.push({v:o.videoId,t:t,c:tx(o.shortBylineText||o.ownerText||o.longBylineText),"
+				+ "l:tx(o.lengthText)});}return;}for(var k in o)walk(o[k]);})(j);window.__ytt[rid]=JSON.stringify(out);})"
+				+ ".catch(function(){window.__ytt[rid]='E';});}catch(e){window.__ytt[rid]='E';}})";
+
+		private static android.webkit.WebView web(MainActivityDelegate a) {
+			android.webkit.WebView w = (webRef == null) ? null : webRef.get();
+			if (w != null) return w;
+			View v = findYoutubeWeb(a);
+			if (v instanceof android.webkit.WebView wv) {
+				webRef = new java.lang.ref.WeakReference<>(wv);
+				return wv;
+			}
+			return null;
+		}
+
+		/** Sesle ya da ekrandan: ara, en uygun şarkıyı çal, kalanları sıraya koy. */
+		static void play(MainActivityDelegate a, String q) {
+			on = true;
+			show(a);
+			setStatus("Aranıyor: " + q + "…");
+			if (web(a) == null) a.showFragment(R.id.youtube_fragment); // YouTube sayfası açılsın (arkada)
+			search(a, q, 0);
+		}
+
+		private static void search(MainActivityDelegate a, String q, int tryNo) {
+			MAPS_H.postDelayed(() -> {
+				android.webkit.WebView w = web(a);
+				if (w == null) {
+					if (tryNo < 15) search(a, q, tryNo + 1);
+					else setStatus("YouTube açılamadı.");
+					return;
+				}
+				// Sayfa YouTube değilse önce ana sayfayı yükle
+				String u = w.getUrl();
+				if ((u == null) || !u.contains("youtube.com")) {
+					w.loadUrl("https://m.youtube.com/");
+					if (tryNo < 15) search(a, q, tryNo + 3);
+					return;
+				}
+				String rid = "r" + SystemClock.uptimeMillis();
+				w.evaluateJavascript(SEARCH_JS + "(" + org.json.JSONObject.quote(q) + ",'" + rid + "')", null);
+				poll(a, q, rid, 0, tryNo);
+			}, (tryNo == 0) ? 300 : 1000);
+		}
+
+		private static void poll(MainActivityDelegate a, String q, String rid, int n, int tryNo) {
+			MAPS_H.postDelayed(() -> {
+				android.webkit.WebView w = web(a);
+				if (w == null) return;
+				w.evaluateJavascript("(function(){var s=window.__ytt&&window.__ytt['" + rid + "'];if(s){delete window.__ytt['" + rid
+						+ "'];return s;}return '';})()", res -> {
+					String s = YtmDrive.unqS(res);
+					if (s.isEmpty()) {
+						if (n < 30) poll(a, q, rid, n + 1, tryNo);
+						else setStatus("Yanıt gelmedi, tekrar deneyin.");
+						return;
+					}
+					if (s.equals("E")) { // sayfa daha hazır değil
+						if (tryNo < 15) search(a, q, tryNo + 1);
+						else setStatus("YouTube hazır değil, biraz sonra tekrar deneyin.");
+						return;
+					}
+					try {
+						got(a, q, new org.json.JSONArray(s));
+					} catch (Throwable ex) {
+						setStatus("Sonuç okunamadı.");
+					}
+				});
+			}, 300);
+		}
+
+		/** Müzik olma puanı: resmi kanal, ses kaydı, şarkı uzunluğu; canlı / cover / karaoke eksi. Sözlerin uyması artı. */
+		private static int score(String q, String t, String c, String l) {
+			String nt = norm(t), nc = norm(c), hay = " " + nt + " " + nc + " ";
+			int sc = 0;
+			for (String w : q.split(" ")) if ((w.length() >= 2) && hay.contains(w)) sc += hay.contains(" " + w + " ") ? 6 : 4;
+			if (c.endsWith(" - Topic") || nc.endsWith(" topic")) sc += 8;
+			if (nt.contains("official audio") || nt.contains("audio") || nt.contains("lyric") || nt.contains("sozleri")) sc += 3;
+			if (nt.contains("official") || nt.contains("resmi") || nc.contains("vevo")) sc += 2;
+			for (String bad : new String[]{"canli", "live", "cover", "karaoke", "remix", "slowed", "speed up", "reaction", "1 saat", "1 hour", "mix 20", "full album", "konser"})
+				if (nt.contains(bad) && !q.contains(bad)) sc -= 5;
+			int secs = parseLen(l);
+			if ((secs >= 90) && (secs <= 9 * 60)) sc += 3;
+			else if (secs > 15 * 60) sc -= 6;
+			return sc;
+		}
+
+		private static int parseLen(String l) {
+			try {
+				String[] p = l.trim().split(":");
+				int s = 0;
+				for (String x : p) s = s * 60 + Integer.parseInt(x.trim());
+				return s;
+			} catch (Throwable ex) {
+				return 0;
+			}
+		}
+
+		private static void got(MainActivityDelegate a, String q, org.json.JSONArray arr) {
+			String nq = norm(q);
+			java.util.List<Object[]> l = new java.util.ArrayList<>();
+			for (int i = 0; i < arr.length(); i++) {
+				org.json.JSONObject o = arr.optJSONObject(i);
+				if (o == null) continue;
+				String t = o.optString("t"), c = o.optString("c"), ln = o.optString("l");
+				if (ln.isEmpty()) continue; // canlı yayın / kısa video
+				int sc = score(nq, t, c, ln) * 10 - i; // eşitlikte üstteki
+				l.add(new Object[]{sc, new String[]{o.optString("v"), t, c, ln}});
+			}
+			l.sort((x, y) -> Integer.compare((int) y[0], (int) x[0]));
+			synchronized (queue) {
+				queue.clear();
+				for (int i = 0; (i < l.size()) && (i < 15); i++) queue.add((String[]) l.get(i)[1]);
+			}
+			if (queue.isEmpty()) {
+				setStatus("Müzik bulunamadı: " + q);
+				return;
+			}
+			playAt(a, 0);
+			renderQueue(a);
+		}
+
+		static void playAt(MainActivityDelegate a, int i) {
+			String[] it;
+			synchronized (queue) {
+				if ((i < 0) || (i >= queue.size())) return;
+				qi = i;
+				it = queue.get(i);
+			}
+			vid = it[0];
+			title = it[1];
+			channel = it[2].replace(" - Topic", "");
+			android.webkit.WebView w = web(a);
+			if (w == null) return;
+			YtmDrive.extPauseAt = SystemClock.uptimeMillis(); // YT Müzik çalıyorsa sussun, bekçisi başlatmasın
+			android.webkit.WebView m = (YtmDrive.lastWeb == null) ? null : YtmDrive.lastWeb.get();
+			if ((m != null) && (m != w)) m.evaluateJavascript(PAUSE_ALL_JS, null);
+			w.loadUrl("https://m.youtube.com/watch?v=" + vid);
+			setStatus("");
+			refresh(a);
+			loadCover(vid);
+			startTick(a);
+		}
+
+		static void next(MainActivityDelegate a) {
+			synchronized (queue) {
+				if (qi + 1 < queue.size()) {
+					playAt(a, qi + 1);
+					return;
+				}
+			}
+			// Liste bitti: YouTube'un bu şarkıya göre hazırladığı karışık listeyle devam
+			android.webkit.WebView w = web(a);
+			if ((w != null) && !vid.isEmpty()) w.loadUrl("https://m.youtube.com/watch?v=" + vid + "&list=RD" + vid + "&index=2");
+		}
+
+		static void prev(MainActivityDelegate a) {
+			if (pos > 5) {
+				js(a, "v.currentTime=0;");
+				return;
+			}
+			if (qi > 0) playAt(a, qi - 1);
+		}
+
+		static void toggle(MainActivityDelegate a) {
+			js(a, "if(v.paused){var p=v.play();if(p&&p.catch)p.catch(function(){})}else{window.__seyirAllowPause=Date.now()+3000;v.pause();}");
+		}
+
+		static void seekBy(MainActivityDelegate a, int secs) {
+			js(a, "v.currentTime=Math.max(0,v.currentTime+(" + secs + "));");
+		}
+
+		private static void js(MainActivityDelegate a, String body) {
+			android.webkit.WebView w = web(a);
+			if (w != null) w.evaluateJavascript("(function(){var v=document.querySelector('video');if(!v)return;" + body + "})()", null);
+		}
+
+		/** Saniyede bir: süre, çalıyor mu, bitti mi (bitince sıradaki). */
+		private static void startTick(MainActivityDelegate a) {
+			if (ticking) return;
+			ticking = true;
+			MAPS_H.postDelayed(new Runnable() {
+				@Override
+				public void run() {
+					if (!on) {
+						ticking = false;
+						return;
+					}
+					MAPS_H.postDelayed(this, 1000);
+					android.webkit.WebView w = web(a);
+					if (w == null) return;
+					w.evaluateJavascript("(function(){var v=document.querySelector('video');var u='';try{u=new URLSearchParams(location.search).get('v')||''}catch(e){}"
+							+ "if(!v)return JSON.stringify({u:u});return JSON.stringify({p:!v.paused,c:v.currentTime,d:isFinite(v.duration)?v.duration:0,e:v.ended,u:u,"
+							+ "t:document.title})})()", res -> {
+						try {
+							org.json.JSONObject o = new org.json.JSONObject(YtmDrive.unqS(res));
+							playing = o.optBoolean("p");
+							pos = o.optDouble("c", 0);
+							dur = o.optDouble("d", 0);
+							String u = o.optString("u");
+							if (!u.isEmpty() && !u.equals(vid)) { // YouTube kendi sıradakine geçti
+								vid = u;
+								String t = o.optString("t").replaceFirst("\\s*-\\s*YouTube\\s*$", "").trim();
+								if (!t.isEmpty()) title = t;
+								channel = "YouTube";
+								loadCover(vid);
+							}
+							if (o.optBoolean("e")) next(a);
+							refresh(a);
+						} catch (Throwable ignore) {
+						}
+					});
+				}
+			}, 1000);
+		}
+
+		// -------- Ekran --------
+		private static ImageView cover;
+		private static TextView tTitle, tSub, tStatus, tTime, bPlay;
+		private static android.widget.SeekBar seek;
+		private static LinearLayout qList;
+
+		private static void setStatus(String s) {
+			MAPS_H.post(() -> {
+				if (tStatus != null) {
+					tStatus.setText(s);
+					tStatus.setVisibility(s.isEmpty() ? View.GONE : View.VISIBLE);
+				}
+			});
+		}
+
+		private static void loadCover(String v) {
+			String u = "https://i.ytimg.com/vi/" + v + "/hqdefault.jpg";
+			new Thread(() -> {
+				android.graphics.Bitmap b = YtmDrive.fetchBitmap(u);
+				MAPS_H.post(() -> {
+					if ((cover != null) && (b != null) && v.equals(vid)) cover.setImageBitmap(b);
+				});
+			}, "seyir-tune-art").start();
+		}
+
+		private static void refresh(MainActivityDelegate a) {
+			MAPS_H.post(() -> {
+				if (tTitle == null) return;
+				tTitle.setText(title.isEmpty() ? "Şarkı ya da sanatçı arayın" : title);
+				tSub.setText(channel);
+				bPlay.setText(playing ? "⏸" : "▶");
+				if (dur > 0) {
+					seek.setProgress((int) (pos * 1000 / dur));
+					tTime.setText(fmt(pos) + " / " + fmt(dur));
+				} else tTime.setText("");
+			});
+		}
+
+		private static String fmt(double s) {
+			int t = (int) s;
+			return (t / 60) + ":" + String.format(java.util.Locale.ROOT, "%02d", t % 60);
+		}
+
+		static void show(MainActivityDelegate a) {
+			View cv = a.findViewById(android.R.id.content);
+			if (!(cv instanceof FrameLayout fl)) return;
+			if (fl.findViewWithTag(TAG) != null) return;
+			Context ctx = fl.getContext();
+			float d = ctx.getResources().getDisplayMetrics().density;
+			int[] tc = THEME_COLORS[themeId];
+			LinearLayout root = new LinearLayout(ctx);
+			root.setTag(TAG);
+			root.setOrientation(LinearLayout.VERTICAL);
+			root.setClickable(true);
+			root.setBackgroundColor(0xFF0E0F12);
+			root.setElevation(24 * d);
+			int p = (int) (14 * d);
+			root.setPadding(p, p, p, p);
+			LinearLayout head = new LinearLayout(ctx);
+			head.setGravity(Gravity.CENTER_VERTICAL);
+			head.addView(Dock.circle(ctx, d, IC_BACK, 48, 0xFFFF6B6B, tc[1], 0xFFE24B4A, 1, v -> {
+				fl.removeView(root);
+				tTitle = null;
+				cover = null;
+				Dock.home(a); // çalmaya arkada devam eder
+			}));
+			TextView ht = new TextView(ctx);
+			ht.setText("Müzik · YouTube");
+			ht.setTextSize(20);
+			ht.setTypeface(Typeface.DEFAULT_BOLD);
+			ht.setTextColor(0xFFFF4E45);
+			ht.setPadding((int) (12 * d), 0, (int) (10 * d), 0);
+			head.addView(ht);
+			android.widget.EditText q = new android.widget.EditText(ctx);
+			q.setHint("Şarkı ya da sanatçı ara");
+			q.setSingleLine(true);
+			q.setTextColor(TEXT);
+			q.setHintTextColor(TEXT_DIM);
+			q.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+			micify(q);
+			q.setOnEditorActionListener((v, id, ev) -> {
+				String text = q.getText().toString().trim();
+				if (!text.isEmpty()) play(a, text);
+				return true;
+			});
+			head.addView(q, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+			root.addView(head);
+
+			LinearLayout body = new LinearLayout(ctx);
+			boolean land = fl.getWidth() > fl.getHeight();
+			body.setOrientation(land ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+			root.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+			LinearLayout left = new LinearLayout(ctx);
+			left.setOrientation(LinearLayout.VERTICAL);
+			left.setGravity(Gravity.CENTER_HORIZONTAL);
+			left.setPadding(0, (int) (10 * d), 0, 0);
+			cover = new ImageView(ctx);
+			cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+			GradientDrawable cg = new GradientDrawable();
+			cg.setCornerRadius(16 * d);
+			cg.setColor(0xFF1E1F24);
+			cover.setBackground(cg);
+			cover.setClipToOutline(true);
+			int cs = (int) ((land ? 200 : 240) * d);
+			left.addView(cover, new LinearLayout.LayoutParams(cs, (int) (cs * 0.75f)));
+			tStatus = new TextView(ctx);
+			tStatus.setTextColor(AMBER);
+			tStatus.setTextSize(15);
+			tStatus.setVisibility(View.GONE);
+			left.addView(tStatus);
+			tTitle = new TextView(ctx);
+			tTitle.setTextColor(TEXT);
+			tTitle.setTextSize(22);
+			tTitle.setTypeface(Typeface.DEFAULT_BOLD);
+			tTitle.setGravity(Gravity.CENTER);
+			tTitle.setMaxLines(2);
+			tTitle.setPadding(0, (int) (10 * d), 0, 0);
+			left.addView(tTitle);
+			tSub = new TextView(ctx);
+			tSub.setTextColor(TEXT_DIM);
+			tSub.setTextSize(16);
+			tSub.setGravity(Gravity.CENTER);
+			left.addView(tSub);
+			seek = new android.widget.SeekBar(ctx);
+			seek.setMax(1000);
+			seek.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+				@Override public void onProgressChanged(android.widget.SeekBar sb, int v, boolean user) {}
+				@Override public void onStartTrackingTouch(android.widget.SeekBar sb) {}
+				@Override public void onStopTrackingTouch(android.widget.SeekBar sb) {
+					if (dur > 0) js(a, "v.currentTime=" + String.format(java.util.Locale.ROOT, "%.1f", dur * sb.getProgress() / 1000.0) + ";");
+				}
+			});
+			left.addView(seek, new LinearLayout.LayoutParams((int) (300 * d), ViewGroup.LayoutParams.WRAP_CONTENT));
+			tTime = new TextView(ctx);
+			tTime.setTextColor(TEXT_DIM);
+			tTime.setTextSize(13);
+			left.addView(tTime);
+			LinearLayout ctl = new LinearLayout(ctx);
+			ctl.setGravity(Gravity.CENTER);
+			ctl.setPadding(0, (int) (8 * d), 0, 0);
+			String[][] bs = {{"⏮", "p"}, {"▶", "t"}, {"⏭", "n"}};
+			for (String[] b : bs) {
+				TextView bt = Fuel.smallBtn(ctx, d, b[0], null);
+				bt.setTextSize(24);
+				bt.setOnClickListener(v -> {
+					if (b[1].equals("p")) prev(a);
+					else if (b[1].equals("n")) next(a);
+					else toggle(a);
+				});
+				if (b[1].equals("t")) bPlay = bt;
+				var lp = new LinearLayout.LayoutParams((int) (78 * d), (int) (60 * d));
+				lp.setMargins((int) (8 * d), 0, (int) (8 * d), 0);
+				ctl.addView(bt, lp);
+			}
+			left.addView(ctl);
+			body.addView(left, land ? new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+					: new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+			android.widget.ScrollView sv = new android.widget.ScrollView(ctx);
+			qList = new LinearLayout(ctx);
+			qList.setOrientation(LinearLayout.VERTICAL);
+			sv.addView(qList);
+			body.addView(sv, land ? new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+					: new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+			fl.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+			refresh(a);
+			renderQueue(a);
+			if (!vid.isEmpty()) loadCover(vid);
+		}
+
+		private static void renderQueue(MainActivityDelegate a) {
+			MAPS_H.post(() -> {
+				if (qList == null) return;
+				qList.removeAllViews();
+				Context ctx = qList.getContext();
+				float d = ctx.getResources().getDisplayMetrics().density;
+				java.util.List<String[]> l;
+				synchronized (queue) {
+					l = new java.util.ArrayList<>(queue);
+				}
+				if (l.isEmpty()) {
+					TextView h = new TextView(ctx);
+					h.setText("Yukarıdan arayın ya da sesle söyleyin: \"YouTube'dan Tarkan Şımarık aç\". Video değil, yalnız ses çalar.");
+					h.setTextColor(TEXT_DIM);
+					h.setTextSize(15);
+					h.setPadding((int) (8 * d), (int) (14 * d), (int) (8 * d), 0);
+					qList.addView(h);
+					return;
+				}
+				for (int i = 0; i < l.size(); i++) {
+					String[] it = l.get(i);
+					final int idx = i;
+					TextView r = new TextView(ctx);
+					r.setText(((i == qi) ? "♪  " : "") + it[1] + "\n" + it[2].replace(" - Topic", "") + "  ·  " + it[3]);
+					r.setTextSize(16);
+					r.setTextColor((i == qi) ? AMBER : TEXT);
+					r.setMaxLines(3);
+					r.setPadding((int) (12 * d), (int) (10 * d), (int) (10 * d), (int) (10 * d));
+					r.setBackground(MsgScreen.card(d, false));
+					r.setOnClickListener(v -> {
+						playAt(a, idx);
+						renderQueue(a);
+					});
+					var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+					lp.topMargin = (int) (6 * d);
+					qList.addView(r, lp);
+				}
+			});
+		}
+	}
+
 	// ---- Podcast ve sesli kitap: abone ol, bölümleri dinle, kaldığın yeri hatırla ----
 	static final class Podcast {
 		private static final String P = "seyir_pod", TAG = "seyir_podcast", STAG = "seyir_pod_scr";
@@ -3314,6 +3764,21 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		var pbl = new LinearLayout.LayoutParams(0, dp(40), 1f);
 		pbl.leftMargin = dp(8);
 		nrow.addView(pb, pbl);
+		TextView mb = new TextView(ctx);
+		mb.setText("♫  Müzik");
+		mb.setTextSize(15);
+		mb.setTypeface(Typeface.DEFAULT_BOLD);
+		mb.setTextColor(TEXT);
+		mb.setGravity(Gravity.CENTER);
+		GradientDrawable mg = new GradientDrawable();
+		mg.setCornerRadius(dp(20));
+		mg.setColor(THEME_COLORS[themeId][0]);
+		mg.setStroke(dp(1), CARD_STROKE);
+		mb.setBackground(mg);
+		mb.setOnClickListener(v -> YtTune.show(a));
+		var mbl = new LinearLayout.LayoutParams(0, dp(40), 1f);
+		mbl.leftMargin = dp(8);
+		nrow.addView(mb, mbl);
 		c.addView(nrow, nbl);
 		java.util.List<String> top = RadioFav.top(ctx, 6);
 		if (top.isEmpty()) {
@@ -13916,6 +14381,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		/** Sesli komut: YouTube Müzik'te arar ve ilk şarkıyı çalar. */
 		static void voicePlay(MainActivityDelegate a, String q) {
+			try {
+				if (a.getPrefs().getBooleanPref(SeyirAi.MUSIC_VIA_YT)) {
+					YtTune.play(a, q);
+					return;
+				}
+			} catch (Throwable ignore) {
+			}
 			closedAt = 0;
 			pendingQuery = q;
 			pendingV = null;
@@ -19804,6 +20276,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		});
 		ai.addBooleanPref(o -> {
 			o.store = store;
+			o.pref = SeyirAi.MUSIC_VIA_YT;
+			o.ctitle = "Şarkıları YouTube üzerinden çal (deneme)";
+			o.csubtitle = "Sesle istenen şarkılar YT Müzik yerine \"Müzik · YouTube\" ekranında çalar (arkada normal YouTube, video gösterilmez)";
+		});
+		ai.addBooleanPref(o -> {
+			o.store = store;
 			o.pref = SeyirAi.YT_TO_YTM;
 			o.ctitle = "\"YouTube'dan aç\" şarkıları YT Müzik'te çalsın";
 			o.csubtitle = "Sesle \"YouTube'dan X aç\" deyince YT Müzik'te çalar; \"video\", \"klip\" ya da \"izle\" derseniz YouTube'da açar";
@@ -21513,6 +21991,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		// ---- Mola, hatırlatıcı, hafıza, ses seçimi, kısayollar ----
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> AI_BREAK =
 				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_AI_BREAK", true);
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> MUSIC_VIA_YT =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_MUSIC_VIA_YT", false);
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> YT_TO_YTM =
 				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_YT_TO_YTM", true);
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> AI_MALE =
