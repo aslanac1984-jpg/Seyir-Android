@@ -3666,7 +3666,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		private static void tick() {
-			MAPS_H.postDelayed(Solo::tick, 1000);
+			MAPS_H.postDelayed(Solo::tick, 1500);
 			MainActivityDelegate a = Extra.act;
 			if (a == null) return;
 			try {
@@ -7041,7 +7041,20 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 		}
 
+		private static android.media.session.MediaController cache;
+		private static long cacheAt;
+		private static final java.util.Map<String, String> labels = new java.util.HashMap<>();
+
+		/** Saniyede birkaç kez çağrılıyor: 1,5 sn önbellek (araçta takılmayı azaltır). */
 		static android.media.session.MediaController pick(Context ctx) {
+			long now = SystemClock.uptimeMillis();
+			if (now - cacheAt < 1500) return cache;
+			cacheAt = now;
+			cache = pick0(ctx);
+			return cache;
+		}
+
+		private static android.media.session.MediaController pick0(Context ctx) {
 			if ((ctx == null) || !granted(ctx)) return null;
 			try {
 				var m = (android.media.session.MediaSessionManager) ctx.getSystemService(Context.MEDIA_SESSION_SERVICE);
@@ -7100,11 +7113,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if ((artist == null) || artist.isEmpty())
 					artist = md.getString(android.media.MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE);
 			}
-			String app = c.getPackageName();
-			try {
-				var pm = ctx.getPackageManager();
-				app = String.valueOf(pm.getApplicationLabel(pm.getApplicationInfo(app, 0)));
-			} catch (Throwable ignore) {
+			String app = labels.get(c.getPackageName());
+			if (app == null) {
+				app = c.getPackageName();
+				try {
+					var pm = ctx.getPackageManager();
+					app = String.valueOf(pm.getApplicationLabel(pm.getApplicationInfo(app, 0)));
+				} catch (Throwable ignore) {
+				}
+				labels.put(c.getPackageName(), app);
 			}
 			if ((title == null) || title.isEmpty()) title = app;
 			String sub = ((artist == null) || artist.isEmpty()) ? app : (artist + " · " + app);
@@ -20377,7 +20394,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> AI_WAKE_OFFLINE =
 				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_AI_WAKE_OFFLINE", true);
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> AI_WAKE_DEBUG =
-				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_AI_WAKE_DEBUG", true);
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_AI_WAKE_DEBUG", false);
 
 		static final class VWake {
 			private static final String URL = "https://alphacephei.com/vosk/models/vosk-model-small-tr-0.3.zip";
@@ -20618,11 +20635,46 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				}
 			}
 
+			private static org.vosk.Recognizer recGram;
+			private static String gramKey = "";
+
+			/**
+			 * Öğrenilmiş kelimeler varsa yalnız onları arayan dar tanıyıcı: tüm Türkçeyi çözmekten çok daha az işlemci
+			 * harcar (araçta takılmayı azaltır) ve yanlış uyanmayı da azaltır. Öğrenirken tam tanıyıcı kullanılır.
+			 */
+			private static org.vosk.Recognizer pickRec() {
+				if (learnLeft > 0) return rec;
+				try {
+					java.util.List<String> l = learned(act.getContext());
+					if (l.isEmpty()) return rec;
+					String key = String.join(",", l);
+					if (!key.equals(gramKey) || (recGram == null)) {
+						org.json.JSONArray g = new org.json.JSONArray();
+						for (String w : l) {
+							g.put(w);
+							g.put("hey " + w);
+						}
+						g.put("[unk]");
+						org.vosk.Recognizer old = recGram;
+						recGram = new org.vosk.Recognizer(model, 16000.0f, g.toString());
+						gramKey = key;
+						if (old != null) try {
+							old.close();
+						} catch (Throwable ignore) {
+						}
+					}
+					return recGram;
+				} catch (Throwable ex) {
+					return rec;
+				}
+			}
+
 			private static void start() throws java.io.IOException {
 				if (androidx.core.content.ContextCompat.checkSelfPermission(act.getContext(), android.Manifest.permission.RECORD_AUDIO)
 						!= android.content.pm.PackageManager.PERMISSION_GRANTED) return;
-				rec.reset();
-				svc = new org.vosk.android.SpeechService(rec, 16000.0f);
+				org.vosk.Recognizer r = pickRec();
+				r.reset();
+				svc = new org.vosk.android.SpeechService(r, 16000.0f);
 				svc.startListening(new org.vosk.android.RecognitionListener() {
 					@Override public void onPartialResult(String h) { check(h, "partial"); }
 					@Override public void onResult(String h) { check(h, "text"); }
@@ -20665,6 +20717,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				infoCard(a, "Jarvis öğreniyor", "Bip sesinden sonra değil, konuşmam bitince 5 kez \"Hey " + name(a)
 						+ "\" deyin. Her seferinde 2 saniye bekleyin. Üstte kaçıncısı olduğunu göreceksiniz.");
 				speak(a, "Tamam. Konuşmam bitince beş kez, aralarında biraz bekleyerek, hey " + name(a) + " deyin.", () -> {
+					stop(); // tam tanıyıcıyla yeniden başlasın
 					learnLeft = 5;
 					cool = 0;
 					status("Öğreniliyor: 0/5 — şimdi \"Hey " + name(a) + "\" deyin");
@@ -20694,6 +20747,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				while (l.size() > 30) l.remove(0);
 				xp(a.getContext()).edit().putString("wake_words", new org.json.JSONArray(l).toString()).apply();
 				cool = SystemClock.uptimeMillis() + 6000;
+				VOICE_H.post(VWake::stop); // dar tanıyıcıyla yeniden başlasın
 				String said = String.join(", ", keep);
 				VOICE_H.post(() -> {
 					infoCard(a, "Öğrendim", "Sizi şöyle duyuyorum: " + said + ". Artık \"Hey " + name(a) + "\" deyince uyanacağım.");
@@ -21839,7 +21893,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						cb.got(null);
 						return;
 					}
-					rec = android.speech.SpeechRecognizer.createSpeechRecognizer(ctx);
+					rec = createRec(ctx);
 					partial = "";
 					final boolean[] done = {false};
 					java.util.function.Consumer<java.util.List<String>> fin = r -> {
@@ -21881,8 +21935,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					Intent i = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
 					i.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
 					i.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "tr-TR");
-					i.putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS, 3);
+					i.putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS, 5);
 					i.putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+					i.putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE, false); // internetli tanıma daha isabetli
 					// Cümle arasında kısa duraklayınca hemen kesmesin
 					i.putExtra(android.speech.RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L);
 					i.putExtra(android.speech.RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L);
@@ -21891,6 +21946,18 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				} catch (Throwable ex) {
 					stop();
 					cb.got(null);
+				}
+			}
+
+			/** Google'ın tanıyıcısı (telefonun kendi tanıyıcısından Türkçede çok daha iyi); yoksa varsayılan. */
+			private static android.speech.SpeechRecognizer createRec(Context ctx) {
+				try {
+					android.content.ComponentName g = new android.content.ComponentName("com.google.android.googlequicksearchbox",
+							"com.google.android.voicesearch.serviceapi.GoogleRecognitionService");
+					ctx.getPackageManager().getServiceInfo(g, 0);
+					return android.speech.SpeechRecognizer.createSpeechRecognizer(ctx, g);
+				} catch (Throwable ignore) {
+					return android.speech.SpeechRecognizer.createSpeechRecognizer(ctx);
 				}
 			}
 
