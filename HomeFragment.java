@@ -4232,6 +4232,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				}
 			}
 		}
+		if (has(s, "uyandirmayi ogret", "uyanmayi ogret", "adini ogret", "ismini ogret", "seni ogreteyim", "uyandirma ogren", "sesimi ogren")) {
+			SeyirAi.VWake.startLearn(a);
+			return true;
+		}
+		if (has(s, "uyandirmayi sifirla", "ogrendiklerini sil", "uyandirma sifirla")) {
+			SeyirAi.xp(a.getContext()).edit().remove("wake_words").apply();
+			SeyirAi.speak(a, "Öğrendiğim uyandırma kelimelerini sildim.");
+			return true;
+		}
 		if (SeyirAi.reminderVoice(a, raw) || SeyirAi.memoryVoice(a, raw) || SeyirAi.voiceChange(a, s) || SeyirAi.macroVoice(a, s)) return true;
 		if (has(s, "en sevdigim radyo", "en sevdigim radyoyu ac", "favori radyo", "favori radyomu", "sevdigim radyoyu")) {
 			java.util.List<String> top = RadioFav.top(a.getContext(), 1);
@@ -20300,10 +20309,82 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				}
 			}
 
+			// ---- Öğrenme: kullanıcı 5 kez "Hey Jarvis" der, modelin bunu hangi kelimelerle duyduğu kaydedilir ----
+			private static volatile int learnLeft;
+			private static final java.util.Map<String, Integer> learnCounts = new java.util.HashMap<>();
+			private static final java.util.Set<String> STOP = new java.util.HashSet<>(java.util.Arrays.asList(
+					"hey", "ey", "hay", "he", "bir", "ve", "bu", "su", "o", "ne", "da", "de", "mi", "ben", "sen", "biz", "var", "yok",
+					"evet", "hayir", "tamam", "ama", "ile", "icin", "gibi", "cok", "en", "ki", "ya", "ah", "oh", "hi", "a", "e", "i"));
+
+			static void startLearn(MainActivityDelegate a) {
+				act = a;
+				if (!ready(a.getContext()) || (model == null)) {
+					speak(a, "İnternetsiz dinleyici henüz hazır değil. Model indikten sonra tekrar deneyin.");
+					return;
+				}
+				synchronized (learnCounts) {
+					learnCounts.clear();
+				}
+				infoCard(a, "Jarvis öğreniyor", "Bip sesinden sonra değil, konuşmam bitince 5 kez \"Hey " + name(a)
+						+ "\" deyin. Her seferinde 2 saniye bekleyin. Üstte kaçıncısı olduğunu göreceksiniz.");
+				speak(a, "Tamam. Konuşmam bitince beş kez, aralarında biraz bekleyerek, hey " + name(a) + " deyin.", () -> {
+					learnLeft = 5;
+					cool = 0;
+					status("Öğreniliyor: 0/5 — şimdi \"Hey " + name(a) + "\" deyin");
+				});
+			}
+
+			private static void learnAdd(String t) {
+				String n = norm(t);
+				if (n.isEmpty()) return;
+				synchronized (learnCounts) {
+					for (String w : new java.util.HashSet<>(java.util.Arrays.asList(n.split(" "))))
+						if ((w.length() >= 3) && !STOP.contains(w)) learnCounts.merge(w, 1, Integer::sum);
+				}
+				learnLeft--;
+				status("Öğreniliyor: " + (5 - learnLeft) + "/5 — duyulan: " + t);
+				if (learnLeft > 0) return;
+				java.util.List<String> keep = new java.util.ArrayList<>();
+				synchronized (learnCounts) {
+					for (var e : learnCounts.entrySet()) if (e.getValue() >= 2) keep.add(e.getKey());
+					if (keep.isEmpty()) keep.addAll(learnCounts.keySet()); // hep farklı duyduysa hepsini al
+				}
+				MainActivityDelegate a = act;
+				if (a == null) return;
+				java.util.Set<String> all = new java.util.LinkedHashSet<>(learned(a.getContext()));
+				all.addAll(keep);
+				java.util.List<String> l = new java.util.ArrayList<>(all);
+				while (l.size() > 30) l.remove(0);
+				xp(a.getContext()).edit().putString("wake_words", new org.json.JSONArray(l).toString()).apply();
+				cool = SystemClock.uptimeMillis() + 6000;
+				String said = String.join(", ", keep);
+				VOICE_H.post(() -> {
+					infoCard(a, "Öğrendim", "Sizi şöyle duyuyorum: " + said + ". Artık \"Hey " + name(a) + "\" deyince uyanacağım.");
+					speak(a, "Tamam, öğrendim. Artık hey " + name(a) + " deyince uyanacağım.");
+				});
+			}
+
+			static java.util.List<String> learned(Context ctx) {
+				java.util.List<String> l = new java.util.ArrayList<>();
+				try {
+					org.json.JSONArray ja = new org.json.JSONArray(xp(ctx).getString("wake_words", "[]"));
+					for (int i = 0; i < ja.length(); i++) l.add(ja.getString(i));
+				} catch (Throwable ignore) {
+				}
+				return l;
+			}
+
 			private static void check(String json, String key) {
 				try {
 					String t = new org.json.JSONObject(json).optString(key, "");
 					if (t.isEmpty()) return;
+					if (learnLeft > 0) { // öğrenirken uyanma, yalnız kaydet
+						if ("text".equals(key)) {
+							rec.reset();
+							learnAdd(t);
+						} else status("Öğreniliyor: " + (5 - learnLeft) + "/5 — duyulan: " + t);
+						return;
+					}
 					status("duyulan: " + t);
 					String n = norm(t);
 					MainActivityDelegate a = act;
@@ -20325,8 +20406,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if (t.contains(" " + an + " ")) return true;
 				String w = norm(a.getPrefs().getStringPref(WAKE_WORD));
 				if (!w.isEmpty() && t.contains(" " + w + " ")) return true;
+				for (String v : learned(a.getContext())) if (t.contains(" " + v + " ")) return true;
 				if (an.equals("jarvis")) {
-					for (String v : new String[]{"carvis", "cervis", "jervis", "jarvis", "carviz", "cerviz", "harvis", "garvis"})
+					for (String v : new String[]{"carvis", "cervis", "jervis", "jarvis", "carviz", "cerviz", "harvis", "garvis", "oscar"})
 						if (t.contains(" " + v)) return true;
 					return n.matches(".*\\b(hey|ey|hay|he) (servis|cervis|carvis|jarvis|sevgi|serbest|berbat|carsi)\\b.*");
 				}
