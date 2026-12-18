@@ -8169,6 +8169,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}, 400);
 		}
 
+		static void hideForHome(MainActivityDelegate a) {
+			if (!split) hide(a);
+		}
+
 		/** Haritayı gizler; navigasyon sürüyorsa arkada sesli yönlendirmeye devam eder. */
 		static boolean hide(MainActivityDelegate a) {
 			if ((root == null) || !(root.getParent() instanceof ViewGroup g)) return false;
@@ -12328,6 +12332,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		static void home(MainActivityDelegate a) {
 			a.hideActiveMenu();
 			exitWebFullScreen(a);
+			// Seyir haritası üstte açıksa kapansın (navigasyon arkada sesli devam eder); bölünmüş ekran / yan panelde kalır
+			try {
+				if (!SidePanel.on) SeyirMap.hideForHome(a);
+			} catch (Throwable ignore) {
+			}
 			a.showFragment(R.id.home_fragment);
 		}
 
