@@ -2127,6 +2127,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		static String title = "", channel = "", vid = "";
 		private static final java.util.List<String[]> queue = new java.util.ArrayList<>(); // [v, başlık, kanal, süre]
 		private static int qi = -1;
+		private static boolean fromYtm;
 		private static java.lang.ref.WeakReference<android.webkit.WebView> webRef;
 		private static boolean ticking;
 		private static double pos, dur;
@@ -2260,6 +2261,18 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				return;
 			}
 			playAt(a, 0);
+			renderQueue(a);
+		}
+
+		/** Hazır bir listeden çal (ör. YT Müzik sayfasında seçilen şarkı ve aynı sayfadaki diğerleri). */
+		static void playList(MainActivityDelegate a, java.util.List<String[]> list, int start) {
+			fromYtm = true;
+			synchronized (queue) {
+				queue.clear();
+				queue.addAll(list);
+			}
+			show(a);
+			playAt(a, Math.max(0, Math.min(start, list.size() - 1)));
 			renderQueue(a);
 		}
 
@@ -2430,7 +2443,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				fl.removeView(root);
 				tTitle = null;
 				cover = null;
-				Dock.home(a); // çalmaya arkada devam eder
+				if (fromYtm) fromYtm = false; // YT Müzik sayfasına geri dön
+				else Dock.home(a); // çalmaya arkada devam eder
 			}));
 			TextView ht = new TextView(ctx);
 			ht.setText("Müzik · YouTube");
@@ -15742,6 +15756,27 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				}
 			}
 			if (v.isEmpty() && l.isEmpty()) return;
+			// YT Müzik sayfasından seçilen şarkıyı normal YouTube'dan çal (reklam / kesilme derdi yok)
+			if (!queue && !v.isEmpty() && viaYt()) {
+				java.util.List<String[]> list = new java.util.ArrayList<>();
+				int start = 0;
+				for (int i = 0; i < items.length(); i++) {
+					org.json.JSONObject o = items.optJSONObject(i);
+					if ((o == null) || o.has("h")) continue;
+					String ov = id(o.optString("v", ""));
+					if (ov.isEmpty() || o.optString("t", "").isEmpty()) continue;
+					if (ov.equals(v)) start = list.size();
+					String ar = o.optString("s", "");
+					int dot = ar.indexOf(" • ");
+					if (dot > 0) ar = ar.substring(0, dot);
+					list.add(new String[]{ov, o.optString("t"), ar, ""});
+				}
+				if (list.isEmpty()) list.add(new String[]{v, x.optString("t"), "", ""});
+				js(PAUSE_ALL_JS);
+				extPauseAt = SystemClock.uptimeMillis();
+				YtTune.playList(a, list, start);
+				return;
+			}
 			int idx = x.has("x") ? x.optInt("x", -1) : -1;
 			play(v, l, idx);
 			if (queue) {
@@ -15749,6 +15784,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			} else {
 				hasSong = true;
 				setMode(M_FULL);
+			}
+		}
+
+		private boolean viaYt() {
+			try {
+				return a.getPrefs().getBooleanPref(SeyirAi.YTM_VIA_YT);
+			} catch (Throwable e) {
+				return false;
 			}
 		}
 
@@ -20285,6 +20328,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		});
 		ai.addBooleanPref(o -> {
 			o.store = store;
+			o.pref = SeyirAi.YTM_VIA_YT;
+			o.ctitle = "YT Müzik'te seçilen şarkı YouTube'dan çalsın";
+			o.csubtitle = "YT Müzik sayfalarında gezinirsiniz; bastığınız şarkı \"Müzik · YouTube\" ekranında, normal YouTube'dan çalar";
+		});
+		ai.addBooleanPref(o -> {
+			o.store = store;
 			o.pref = SeyirAi.MUSIC_VIA_YT;
 			o.ctitle = "Şarkıları YouTube üzerinden çal (deneme)";
 			o.csubtitle = "Sesle istenen şarkılar YT Müzik yerine \"Müzik · YouTube\" ekranında çalar (arkada normal YouTube, video gösterilmez)";
@@ -22000,6 +22049,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		// ---- Mola, hatırlatıcı, hafıza, ses seçimi, kısayollar ----
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> AI_BREAK =
 				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_AI_BREAK", true);
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> YTM_VIA_YT =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_YTM_VIA_YT", true);
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> MUSIC_VIA_YT =
 				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_MUSIC_VIA_YT", false);
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> YT_TO_YTM =
