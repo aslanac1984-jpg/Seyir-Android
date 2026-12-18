@@ -19374,6 +19374,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					ttsReady = (st == android.speech.tts.TextToSpeech.SUCCESS);
 					if (!ttsReady) return;
 					int lr = tts.setLanguage(TR);
+					try { // Araç ekranında (Android Auto) da duyulsun: navigasyon sesi gibi çalsın, müzik kısılsın
+						tts.setAudioAttributes(new android.media.AudioAttributes.Builder()
+								.setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+								.setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build());
+					} catch (Throwable ignore) {
+					}
 					if (lr < 0) {
 						// Türkçe ses verisi yok: Türkçe bir ses varsa onu seç, yoksa kullanıcıya söyle (İngilizce sesle bozuk okumasın)
 						boolean ok = false;
@@ -19983,7 +19989,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					android.media.AudioManager am = (android.media.AudioManager) a.getContext().getSystemService(Context.AUDIO_SERVICE);
 					android.media.AudioFocusRequest r = new android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
 							.setAudioAttributes(new android.media.AudioAttributes.Builder()
-									.setUsage(android.media.AudioAttributes.USAGE_ASSISTANT)
+									.setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
 									.setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
 							.setWillPauseWhenDucked(false)
 							.setOnAudioFocusChangeListener(f -> {})
@@ -20525,8 +20531,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					if (t.isEmpty()) return;
 					if (learnLeft > 0) { // öğrenirken uyanma, yalnız kaydet
 						if ("text".equals(key)) {
-							rec.reset();
-							learnAdd(t);
+							learnAdd(t); // (rec.reset burada yok: dinleme iş parçacığıyla aynı anda çağrılınca uygulama çöküyordu)
 						} else status("Öğreniliyor: " + (5 - learnLeft) + "/5 — duyulan: " + t);
 						return;
 					}
@@ -20534,7 +20539,6 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					String n = norm(t);
 					MainActivityDelegate a = act;
 					if ((a == null) || !hit(a, n)) {
-						if ("text".equals(key)) rec.reset();
 						return;
 					}
 					cool = SystemClock.uptimeMillis() + 4000;
