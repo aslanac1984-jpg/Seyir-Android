@@ -2151,6 +2151,68 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				+ "l:tx(o.lengthText)});}return;}for(var k in o)walk(o[k]);})(j);window.__ytt[rid]=JSON.stringify(out);})"
 				+ ".catch(function(){window.__ytt[rid]='E';});}catch(e){window.__ytt[rid]='E';}})";
 
+		/** Şarkıya göre YouTube'un karışık listesi (sıradaki şarkılar). */
+		private static final String MIX_JS = "(function(vid,rid){window.__ytt=window.__ytt||{};"
+				+ "function tx(x){if(!x)return '';if(x.simpleText)return x.simpleText;if(x.runs)return x.runs.map(function(r){return r.text}).join('');return ''}"
+				+ "try{var cfg=window.ytcfg&&ytcfg.get?ytcfg:null;if(!cfg||!cfg.get('INNERTUBE_API_KEY')){window.__ytt[rid]='E';return;}"
+				+ "fetch('/youtubei/v1/next?prettyPrint=false&key='+cfg.get('INNERTUBE_API_KEY'),{method:'POST',credentials:'include',"
+				+ "headers:{'Content-Type':'application/json'},body:JSON.stringify({context:cfg.get('INNERTUBE_CONTEXT'),videoId:vid,playlistId:'RD'+vid})})"
+				+ ".then(function(r){return r.json()}).then(function(j){var out=[],seen={};"
+				+ "(function walk(o){if(!o||typeof o!=='object'||out.length>=40)return;if(Array.isArray(o)){for(var i=0;i<o.length;i++)walk(o[i]);return;}"
+				+ "var r=o.playlistPanelVideoRenderer;if(r&&r.videoId&&!seen[r.videoId]){seen[r.videoId]=1;"
+				+ "out.push({v:r.videoId,t:tx(r.title),c:tx(r.shortBylineText||r.longBylineText),l:tx(r.lengthText)});return;}"
+				+ "for(var k in o)walk(o[k]);})(j);window.__ytt[rid]=JSON.stringify(out);})"
+				+ ".catch(function(){window.__ytt[rid]='E';});}catch(e){window.__ytt[rid]='E';}})";
+		private static String mixFor = "";
+
+		/** Sıra bitmek üzere: bu şarkının karışık listesini sıranın sonuna ekle (then: eklenince çalışır). */
+		private static void extend(MainActivityDelegate a, String forVid, Runnable then) {
+			android.webkit.WebView w = web(a);
+			if ((w == null) || forVid.isEmpty() || forVid.equals(mixFor)) {
+				if (then != null) then.run();
+				return;
+			}
+			mixFor = forVid;
+			String rid = "m" + SystemClock.uptimeMillis();
+			w.evaluateJavascript(MIX_JS + "(" + org.json.JSONObject.quote(forVid) + ",'" + rid + "')", null);
+			pollMix(a, rid, 0, then);
+		}
+
+		private static void pollMix(MainActivityDelegate a, String rid, int n, Runnable then) {
+			MAPS_H.postDelayed(() -> {
+				android.webkit.WebView w = web(a);
+				if (w == null) return;
+				w.evaluateJavascript("(function(){var s=window.__ytt&&window.__ytt['" + rid + "'];if(s){delete window.__ytt['" + rid
+						+ "'];return s;}return '';})()", res -> {
+					String s = YtmDrive.unqS(res);
+					if (s.isEmpty() && (n < 25)) {
+						pollMix(a, rid, n + 1, then);
+						return;
+					}
+					try {
+						if (!s.isEmpty() && !s.equals("E")) {
+							org.json.JSONArray arr = new org.json.JSONArray(s);
+							synchronized (queue) {
+								java.util.HashSet<String> have = new java.util.HashSet<>();
+								for (String[] q : queue) have.add(q[0]);
+								for (int i = 0; (i < arr.length()) && (queue.size() < 60); i++) {
+									org.json.JSONObject o = arr.optJSONObject(i);
+									if (o == null) continue;
+									String v = o.optString("v"), t = o.optString("t");
+									if (v.isEmpty() || t.isEmpty() || have.contains(v)) continue;
+									have.add(v);
+									queue.add(new String[]{v, t, o.optString("c"), o.optString("l")});
+								}
+							}
+							renderQueue(a);
+						}
+					} catch (Throwable ignore) {
+					}
+					if (then != null) then.run();
+				});
+			}, 400);
+		}
+
 		private static android.webkit.WebView web(MainActivityDelegate a) {
 			android.webkit.WebView w = (webRef == null) ? null : webRef.get();
 			if (w != null) return w;
@@ -2280,6 +2342,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			} catch (Throwable e) {
 				backFrag = 0;
 			}
+			mixFor = "";
 			synchronized (queue) {
 				queue.clear();
 				queue.addAll(list);
@@ -2327,6 +2390,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			refresh(a);
 			loadCover(vid);
 			startTick(a);
+			boolean nearEnd;
+			synchronized (queue) {
+				nearEnd = qi + 2 >= queue.size();
+			}
+			final String forV = vid;
+			if (nearEnd) MAPS_H.postDelayed(() -> {
+				if (forV.equals(vid)) extend(a, forV, null);
+			}, 5000);
 		}
 
 		static void next(MainActivityDelegate a) {
@@ -2336,6 +2407,22 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					return;
 				}
 			}
+			if (!vid.equals(mixFor)) { // sıra bitti: benzer şarkıları getir, sonra geç
+				final int at = qi;
+				extend(a, vid, () -> {
+					boolean more;
+					synchronized (queue) {
+						more = at + 1 < queue.size();
+					}
+					if (more) playAt(a, at + 1);
+					else nextRd(a);
+				});
+				return;
+			}
+			nextRd(a);
+		}
+
+		private static void nextRd(MainActivityDelegate a) {
 			// Liste bitti: YouTube'un bu şarkıya göre hazırladığı karışık listeyle devam
 			android.webkit.WebView w = web(a);
 			if ((w != null) && !vid.isEmpty()) {
