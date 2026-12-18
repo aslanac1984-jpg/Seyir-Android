@@ -2136,6 +2136,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		/** YT Müzik ekranı içinde çalıyor (kendi ekranı açılmadan, YT Müzik oynatıcısı gösteriyor). */
 		static volatile boolean inYtm;
 		private static long loadAt;
+		private static boolean mix;
 
 		private static final String SEARCH_JS = "(function(q,rid){window.__ytt=window.__ytt||{};"
 				+ "function tx(x){if(!x)return '';if(x.simpleText)return x.simpleText;if(x.runs)return x.runs.map(function(r){return r.text}).join('');"
@@ -2314,6 +2315,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			android.webkit.WebView m = (YtmDrive.lastWeb == null) ? null : YtmDrive.lastWeb.get();
 			if ((m != null) && (m != w)) m.evaluateJavascript(PAUSE_ALL_JS, null);
 			loadAt = SystemClock.uptimeMillis();
+			mix = false;
 			ad = false;
 			pos = 0;
 			dur = 0;
@@ -2338,8 +2340,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			android.webkit.WebView w = web(a);
 			if ((w != null) && !vid.isEmpty()) {
 				loadAt = SystemClock.uptimeMillis() - 4000; // yeni şarkıyı benimsesin
+				mix = true;
 				w.loadUrl("https://m.youtube.com/watch?v=" + vid + "&list=RD" + vid + "&index=2");
 			}
+		}
+
+		/** Durdur ve YT Müzik modundan çık (küçük ekrandaki X). */
+		static void stop(MainActivityDelegate a) {
+			js(a, "window.__seyirAllowPause=Date.now()+5000;v.pause();");
+			playing = false;
+			inYtm = false;
+			on = false;
 		}
 
 		static boolean webOk() {
@@ -2432,6 +2443,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 										title = queue.get(found)[1];
 										channel = queue.get(found)[2].replace(" - Topic", "");
 									}
+								}
+								if ((found < 0) && inYtm && !mix) {
+									// YouTube'da başka bir video açıldı (kullanıcı ya da YouTube): YT Müzik bunu şarkı sanmasın
+									inYtm = false;
+									on = false;
+									return;
 								}
 								if (found < 0) {
 									String t = o.optString("t").replaceFirst("\\s*-\\s*YouTube\\s*$", "").trim();
@@ -4390,6 +4407,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		prev.setOnClickListener(v -> {
+			if (YtTune.on && YtTune.inYtm) {
+				YtTune.prev(MainActivityDelegate.get(v.getContext()));
+				v.postDelayed(this::updateNowPlaying, 600);
+				return;
+			}
 			if (npExt != null) {
 				Ext.cmd(npExt, -1);
 				v.postDelayed(this::updateNowPlaying, 400);
@@ -4400,6 +4422,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			v.postDelayed(this::updateNowPlaying, 400);
 		});
 		next.setOnClickListener(v -> {
+			if (YtTune.on && YtTune.inYtm) {
+				YtTune.next(MainActivityDelegate.get(v.getContext()));
+				v.postDelayed(this::updateNowPlaying, 600);
+				return;
+			}
 			if (npExt != null) {
 				Ext.cmd(npExt, 1);
 				v.postDelayed(this::updateNowPlaying, 400);
@@ -4410,6 +4437,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			v.postDelayed(this::updateNowPlaying, 400);
 		});
 		npPlay.setOnClickListener(v -> {
+			if (YtTune.on && YtTune.inYtm) { // YT Müzik şarkısı YouTube'dan çalıyor: YouTube videosunu açma
+				YtTune.toggle(MainActivityDelegate.get(v.getContext()));
+				v.postDelayed(this::updateNowPlaying, 500);
+				v.postDelayed(this::updateNowPlaying, 1200);
+				return;
+			}
 			if (npExt != null) {
 				Ext.cmd(npExt, 0);
 				v.postDelayed(this::updateNowPlaying, 400);
@@ -4510,6 +4543,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		String t = (p == null) ? "Çalan bir şey yok" : String.valueOf(p.getName());
 		if (ytClosed && playing) ytClosed = false; // yeniden oynatıldı
 		boolean yt = isYoutubePlaying(a) && !ytClosed;
+		boolean tuneM = YtTune.on && YtTune.inYtm;
+		if (tuneM) { // YouTube arkada YT Müzik şarkısını çalıyor: küçük ekranda YT Müzik gibi görünsün
+			yt = false;
+			p = null;
+			t = "Çalan bir şey yok";
+			playing = YtTune.playing;
+		}
 		if (yt && t.startsWith("http")) {
 			// YouTube öğesinin adı adres oluyor: sayfanın başlığını göster
 			View w = findYoutubeWeb(a);
@@ -4519,7 +4559,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 		String sub = (p == null) ? "Kanal ya da radyo seçin"
 				: (playing ? (p.isStream() ? "Canlı yayın" : "Çalıyor") : "Duraklatıldı");
-		if ((p == null) && !yt && ytmPlaying) {
+		if (tuneM) {
+			t = YtTune.title.isEmpty() ? "YouTube Müzik" : YtTune.title;
+			sub = YtTune.playing ? (YtTune.channel.isEmpty() ? "Çalıyor" : YtTune.channel) : "Duraklatıldı";
+		} else if ((p == null) && !yt && ytmPlaying) {
 			// YouTube Müzik kendi sayfasında çalıyor: şarkının adı ve sanatçısı
 			t = ytmTitle.isEmpty() ? "YouTube Müzik" : ytmTitle;
 			sub = ytmArtist.isEmpty() ? "YouTube Müzik" : ytmArtist;
@@ -4527,7 +4570,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 		// Seyir'de bir şey çalmıyorsa başka uygulamanın (YouTube, Spotify, YT Music...) çalanı
 		npExt = null;
-		boolean own = yt || ytmPlaying || ((p != null) && hasPlayback(cb));
+		boolean own = tuneM || yt || ytmPlaying || ((p != null) && hasPlayback(cb));
 		if (!own) {
 			android.media.session.MediaController ec = Ext.pick(getContext());
 			if (ec != null) {
@@ -4548,7 +4591,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		boolean visible = !isHidden() && isVisible() && (getView() != null) && getView().isShown();
 		boolean tvItem = (p != null) && p.getClass().getName().contains(".addon.tv.");
 		if (!yt && !hasPlayback(cb)) p = null; // durdurulduysa küçük ekran kapansın
-		if (npExt == null) updateNpArt((p != null) ? p : (ytmPlaying && !yt) ? ("ytm:" + ytmArtUrl) : null, p); // başka uygulamanınki aşağıda
+		if (tuneM) updateNpArt("ytm:https://i.ytimg.com/vi/" + YtTune.vid + "/hqdefault.jpg", null);
+		else if (npExt == null) updateNpArt((p != null) ? p : (ytmPlaying && !yt) ? ("ytm:" + ytmArtUrl) : null, p); // başka uygulamanınki aşağıda
 		boolean vid = visible && !yt && (p != null) && (tvItem || (p.isVideo() && !isRadioItem(p)));
 		// Radyo (görüntüsü olmayan yayın): küçük ekrana oynatıcı yüzeyi (VideoView) KONMAZ, yalnızca
 		// animasyon. Önceden radyo için de yüzey açılıyordu; ana sayfadan çıkınca oynatıcı o yüzeye
@@ -4557,7 +4601,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		if (visible) pollYtMusic(a);
 		// YT Müzik Fermata'nın oynatıcısında değil, kendi sayfasında çalıyor: Fermata'da çalan yoksa
 		// küçük ekranda onun kartı (dokununca YT Müzik'e döner, X ile durur)
-		boolean ytm = visible && !yt && (p == null) && ytmPlaying;
+		boolean ytm = visible && !yt && (p == null) && (ytmPlaying || tuneM);
 		updateMiniYtm(a, ytm);
 		updateMiniRadioOnly(a, radioOnly, p);
 		updateMiniYoutube(a, yt && visible);
@@ -5012,6 +5056,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				xb.setOnClickListener(v -> {
 					android.webkit.WebView w = webBrowserView(a);
 					if (w != null) w.evaluateJavascript(PAUSE_ALL_JS, null);
+					if (YtTune.on && YtTune.inYtm) YtTune.stop(a);
 					ytmPlaying = false;
 					updateMiniYtm(a, false);
 				});
