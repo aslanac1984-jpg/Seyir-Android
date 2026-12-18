@@ -792,3 +792,25 @@ patch("proguard-rules.pro",
       "-keep class org.vosk.** { *; }\n"
       "-dontwarn java.awt.**\n",
       "seyirVoskKeep")
+
+# Seyir: Fermata'nin kendi alt menusu (klasor, favori, liste...) hic gorunmesin. Acilista bir an
+# gorunup bazen altta kalici kaliyordu; Seyir'in kendi alt cubugu var. (seyirNoNavBar)
+patch("fermata/src/main/java/me/aap/fermata/ui/view/FermataNavBarView.java",
+      "\tprotected boolean interceptTouchEvent(MotionEvent e) {\n",
+      "\t@Override\n"
+      "\tpublic void setVisibility(int visibility) { // seyirNoNavBar\n"
+      "\t\tsuper.setVisibility(GONE);\n"
+      "\t}\n\n"
+      "\t@Override\n"
+      "\tprotected void onMeasure(int w, int h) {\n"
+      "\t\tsuper.setVisibility(GONE);\n"
+      "\t\tsetMeasuredDimension(0, 0);\n"
+      "\t}\n\n"
+      "\tprotected boolean interceptTouchEvent(MotionEvent e) {\n",
+      "seyirNoNavBar")
+# Acilista eski oynatici paneli de gizli baslasin (Seyir kendi oynaticisini kurana kadar gorunuyordu)
+patch(MAD,
+      "\t\tcontrolPanel.bind(getMediaServiceBinder());\n",
+      "\t\tcontrolPanel.bind(getMediaServiceBinder());\n"
+      "\t\tme.aap.fermata.ui.fragment.HomeFragment.seyirEarly(this); // seyirEarlyHide\n",
+      "seyirEarlyHide")

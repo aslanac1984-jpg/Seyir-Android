@@ -3687,6 +3687,22 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	}
 
 	/** Fermata'da son yayın başlatma zamanı (direksiyon düğmeleri kimi kontrol etsin). */
+	/** Fermata ekranı kurulur kurulmaz: eski alt menü ve oynatıcı paneli gizli başlasın (açılışta görünmesin). */
+	public static void seyirEarly(MainActivityDelegate a) {
+		Runnable hide = () -> {
+			try {
+				View nb = a.getNavBar();
+				if (nb != null) nb.setVisibility(View.GONE);
+				if (!(a.getActiveFragment() instanceof HomeFragment) && a.isVideoMode()) return; // tam ekran TV paneli
+				View cp = a.getControlPanel();
+				if ((cp != null) && !a.isVideoMode()) cp.setVisibility(View.GONE);
+			} catch (Throwable ignore) {
+			}
+		};
+		hide.run();
+		for (long ms : new long[]{200, 600, 1500, 3000}) MAPS_H.postDelayed(hide, ms);
+	}
+
 	static volatile long seyirFermataPlayAt;
 
 	/**
