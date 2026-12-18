@@ -19219,6 +19219,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			o.ctitle = "Mola hatırlatması";
 			o.csubtitle = "2 saat aralıksız sürünce mola önerir, dinlenme tesisi bulur";
 		});
+		ai.addBooleanPref(o -> {
+			o.store = store;
+			o.pref = SeyirAi.AI_MALE;
+			o.ctitle = "Erkek sesi";
+			o.csubtitle = "Kapalıysa kadın sesi. Sesle de: \"Jarvis, erkek sesine geç\" / \"kadın sesine geç\"";
+		});
 		ai.addIntPref(o -> {
 			o.store = store;
 			o.pref = SeyirAi.AI_RATE;
@@ -19669,6 +19675,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (flush) try {
 				MainActivityDelegate ra = Extra.act;
 				if (ra != null) tts.setSpeechRate(Math.max(50, Math.min(160, ra.getPrefs().getIntPref(AI_RATE))) / 100f);
+				if (ra != null) { // Ayarlar'dan erkek / kadın sesi değiştiyse uygula
+					boolean m = ra.getPrefs().getBooleanPref(AI_MALE);
+					if ((lastMale == null) || (lastMale != m)) {
+						lastMale = m;
+						if (xp(ra.getContext()).getString("voice", "").isEmpty()) applyGender(ra);
+					}
+				}
 			} catch (Throwable ignore) {
 			}
 			tts.speak(part, flush ? android.speech.tts.TextToSpeech.QUEUE_FLUSH : android.speech.tts.TextToSpeech.QUEUE_ADD, null, id);
@@ -19767,11 +19780,21 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 			sb.append(" Maç sonucu, haber, fiyat, trafik gibi güncel bilgi istenirse internette arayıp güncel ve doğru cevap ver; emin değilsen söyle.");
 			String n = norm(q);
+			if (isMatchQ(a, n)) {
+				String tc = MatchWatch.teamContext(a);
+				if (!tc.isEmpty()) sb.append(" Takımın fikstür verisi (maç sorularında bunu kullan, internette arama): ").append(tc);
+			}
 			if (has(n, "hava", "yagmur", "kar yag", "sicaklik", "derece", "soguk", "sicak", "ruzgar", "buzlanma", "semsiye")) {
 				String w = weather();
 				if (!w.isEmpty()) sb.append(" Hava tahmini verisi (bunu kullan): ").append(w);
 			}
 			return sb.toString();
+		}
+
+		static boolean isMatchQ(MainActivityDelegate a, String n) {
+			String team = norm(a.getPrefs().getStringPref(AI_TEAM));
+			return has(n, "mac", "maci", "macimiz", "macini", "macimizi", "skor", "kac kac", "son mac", "ne zaman oynuyor", "fikstur")
+					|| (!team.isEmpty() && n.contains(team));
 		}
 
 		/** Open-Meteo: şimdiki hava ve sonraki 24 saat (3 saatte bir). */
@@ -19839,6 +19862,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					boolean need = search && has(nq, "mac", "skor", "kac kac", "gol", "lig", "puan durumu", "galatasaray", "fenerbahce",
 							"besiktas", "trabzon", "haber", "son dakika", "gundem", "fiyat", "zam", "kur", "dolar", "euro", "altin", "borsa",
 							"benzin", "mazot", "trafik", "bugun", "dun", "yarin", "kim kazandi", "secim", "deprem", "nobetci");
+					// Maç ne zaman / son maç: fikstür verisi elimizde, internette aramaya gerek yok (çok daha hızlı)
+					if (need && isMatchQ(a, nq) && !has(nq, "puan durumu", "transfer", "haber", "kim kazandi", "sakat", "kadro")
+							&& !MatchWatch.ctxText.isEmpty()) need = false;
+					if (need && talk) VOICE_H.post(() -> { // internette arama birkaç saniye sürüyor: beklediğini bilsin
+						if (!streamed) speak(a, "Bir saniye, bakıyorum.");
+					});
 					ans = null;
 					// 1) hızlı deneme (az düşünme, gerekirse arama) 2) olmazsa en sade istek
 					// 1) seçili model (gerekirse arama) 2) aynı model sade 3) en hızlı model (flash-lite) sade
@@ -20808,6 +20837,44 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		// ---- Mola, hatırlatıcı, hafıza, ses seçimi, kısayollar ----
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> AI_BREAK =
 				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_AI_BREAK", true);
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> AI_MALE =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_AI_MALE", false);
+		// Google'ın Türkçe sesleri: erkek mfm, tmc; kadın cfs, efu, ama
+		private static final String[] MALE_V = {"mfm", "tmc"}, FEMALE_V = {"cfs", "efu", "ama"};
+		private static Boolean lastMale;
+
+		/** Kadın / erkek sesi seç; telefonda o ses yoksa erkek için sesi kalınlaştır. true: tam uyan ses bulundu */
+		static boolean applyGender(MainActivityDelegate a) {
+			if ((tts == null) || !ttsReady) return false;
+			boolean male = a.getPrefs().getBooleanPref(AI_MALE);
+			try {
+				android.speech.tts.Voice best = null;
+				int bestScore = -1;
+				for (android.speech.tts.Voice v : tts.getVoices()) {
+					if (!"tr".equals(v.getLocale().getLanguage())) continue;
+					String nm = v.getName().toLowerCase(java.util.Locale.ROOT);
+					boolean isM = false, isF = false;
+					for (String k : MALE_V) if (nm.contains("-" + k)) isM = true;
+					for (String k : FEMALE_V) if (nm.contains("-" + k)) isF = true;
+					if (male ? !isM : !isF) continue;
+					boolean local = !v.isNetworkConnectionRequired() && !v.getFeatures().contains("notInstalled");
+					int sc = (local ? 2 : 0) + (nm.contains("local") ? 1 : 0);
+					if (sc > bestScore) {
+						bestScore = sc;
+						best = v;
+					}
+				}
+				if (best != null) {
+					tts.setVoice(best);
+					tts.setPitch(1f);
+					return true;
+				}
+				tts.setPitch(male ? 0.78f : 1f); // uygun ses yok: kalınlaştır
+			} catch (Throwable ignore) {
+			}
+			return false;
+		}
+
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.IntSupplier> AI_RATE =
 				me.aap.utils.pref.PreferenceStore.Pref.i("SEYIR_AI_RATE", 92);
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.Supplier<String>> AI_MACROS =
@@ -21032,7 +21099,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if (a != null) rate = a.getPrefs().getIntPref(AI_RATE);
 				tts.setSpeechRate(Math.max(50, Math.min(160, rate)) / 100f);
 				String vn = xp(ctx).getString("voice", "");
-				if (vn.isEmpty()) return;
+				if (vn.isEmpty()) {
+					if (a != null) applyGender(a);
+					return;
+				}
 				for (android.speech.tts.Voice v : tts.getVoices())
 					if (v.getName().equals(vn)) {
 						tts.setVoice(v);
@@ -21050,6 +21120,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				} catch (Throwable ignore) {
 				}
 				speak(a, "Varsayılan sesime döndüm.");
+				return true;
+			}
+			boolean wantM = has(s, "erkek sesi", "erkek sesine", "erkek sesiyle", "erkek gibi konus", "erkek ol");
+			boolean wantF = has(s, "kadin sesi", "kadin sesine", "kadin sesiyle", "kadin gibi konus", "bayan sesi", "kiz sesi");
+			if (wantM || wantF) {
+				a.getPrefs().applyBooleanPref(AI_MALE, wantM);
+				xp(a.getContext()).edit().remove("voice").apply();
+				if ((tts == null) || !ttsReady) warm(a);
+				boolean exact = applyGender(a);
+				speak(a, (wantM ? "Erkek sesine geçtim." : "Kadın sesine geçtim.")
+						+ (exact ? "" : " Telefonda bu ses yüklü değil; Google ses ayarlarından Türkçe sesleri indirirseniz daha doğal olur."));
 				return true;
 			}
 			if (!has(s, "sesini degistir", "baska ses", "baska bir ses", "sesin degissin", "farkli ses", "sesini degistirir misin")) return false;
@@ -21734,6 +21815,106 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					}
 				}
 				return res;
+			}
+
+			// ---- Takımın fikstürü: "maç ne zaman / son maç kaç kaç" internette aramadan, hızlı ----
+			private static String ctxText = "";
+			private static long ctxAt;
+
+			private static org.json.JSONObject getJson(String url) throws Exception {
+				java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+				c.setConnectTimeout(6000);
+				c.setReadTimeout(8000);
+				StringBuilder sb = new StringBuilder();
+				try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(c.getInputStream(),
+						java.nio.charset.StandardCharsets.UTF_8))) {
+					for (String l = r.readLine(); l != null; l = r.readLine()) sb.append(l);
+				}
+				return new org.json.JSONObject(sb.toString());
+			}
+
+			/** Gemini'ye bağlam: sıradaki maçlar, son maç sonucu ve şu an oynanıyorsa skor (10 dk önbellek). */
+			static String teamContext(MainActivityDelegate a) {
+				try {
+					String team = a.getPrefs().getStringPref(AI_TEAM);
+					if ((team == null) || team.trim().isEmpty()) return "";
+					if (System.currentTimeMillis() - ctxAt < 10 * 60000L) return ctxText;
+					SharedPreferences sp = xp(a.getContext());
+					String tn = norm(team);
+					String id = tn.equals(sp.getString("team_for", "")) ? sp.getString("team_id", "") : "";
+					String lg = sp.getString("team_lg", "tur.1");
+					if (id.isEmpty()) {
+						org.json.JSONArray ts = getJson("https://site.api.espn.com/apis/site/v2/sports/soccer/tur.1/teams")
+								.getJSONArray("sports").getJSONObject(0).getJSONArray("leagues").getJSONObject(0).getJSONArray("teams");
+						for (int i = 0; i < ts.length(); i++) {
+							org.json.JSONObject t = ts.getJSONObject(i).getJSONObject("team");
+							if (norm(t.optString("displayName")).contains(tn) || tn.contains(norm(t.optString("shortDisplayName")))) {
+								id = t.optString("id");
+								break;
+							}
+						}
+						if (id.isEmpty()) return "";
+						sp.edit().putString("team_for", tn).putString("team_id", id).putString("team_lg", lg).apply();
+					}
+					java.text.SimpleDateFormat in = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm'Z'", java.util.Locale.ROOT);
+					in.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+					java.text.SimpleDateFormat out = new java.text.SimpleDateFormat("d MMMM EEEE HH:mm", TR);
+					StringBuilder b = new StringBuilder();
+					// Sıradaki maçlar
+					org.json.JSONArray fx = getJson("https://site.api.espn.com/apis/site/v2/sports/soccer/" + lg + "/teams/" + id + "/schedule?fixture=true")
+							.optJSONArray("events");
+					int n = 0;
+					for (int i = 0; (fx != null) && (i < fx.length()) && (n < 2); i++) {
+						org.json.JSONObject ev = fx.getJSONObject(i);
+						long at = in.parse(ev.optString("date")).getTime();
+						if (at < System.currentTimeMillis() - 3 * 3600000L) continue;
+						String[] hv = sides(ev);
+						b.append(n == 0 ? "Sıradaki maç: " : "Ondan sonraki: ").append(out.format(new java.util.Date(at))).append(", ")
+								.append(hv[0]).append(" - ").append(hv[1]).append(" (ev sahibi ").append(hv[0]).append("). ");
+						n++;
+					}
+					// Son oynanan maç
+					org.json.JSONArray rs = getJson("https://site.api.espn.com/apis/site/v2/sports/soccer/" + lg + "/teams/" + id + "/schedule")
+							.optJSONArray("events");
+					for (int i = (rs == null) ? -1 : rs.length() - 1; i >= 0; i--) {
+						org.json.JSONObject ev = rs.getJSONObject(i);
+						org.json.JSONObject cp = ev.getJSONArray("competitions").getJSONObject(0);
+						String st = cp.optJSONObject("status") != null ? cp.getJSONObject("status").getJSONObject("type").optString("state") : "";
+						if (!"post".equals(st) && !"in".equals(st)) continue;
+						String[] hv = sides(ev);
+						long at = in.parse(ev.optString("date")).getTime();
+						b.append("in".equals(st) ? "Şu an oynanıyor: " : "Son maç (" + out.format(new java.util.Date(at)) + "): ")
+								.append(hv[0]).append(" ").append(hv[2]).append(" - ").append(hv[3]).append(" ").append(hv[1]).append(". ");
+						break;
+					}
+					ctxText = b.toString();
+					ctxAt = System.currentTimeMillis();
+					return ctxText;
+				} catch (Throwable ex) {
+					Guard.log("fikstur", ex);
+					return "";
+				}
+			}
+
+			/** {ev sahibi, deplasman, ev skoru, deplasman skoru} */
+			private static String[] sides(org.json.JSONObject ev) throws Exception {
+				org.json.JSONArray cs = ev.getJSONArray("competitions").getJSONObject(0).getJSONArray("competitors");
+				String h = "", v = "", hs = "", vs = "";
+				for (int k = 0; k < cs.length(); k++) {
+					org.json.JSONObject t = cs.getJSONObject(k);
+					String nm = t.getJSONObject("team").optString("displayName");
+					Object sc = t.opt("score");
+					String s = (sc instanceof org.json.JSONObject so) ? so.optString("displayValue", so.optString("value")) : (sc == null ? "" : String.valueOf(sc));
+					if (s.endsWith(".0")) s = s.substring(0, s.length() - 2);
+					if ("home".equals(t.optString("homeAway"))) {
+						h = nm;
+						hs = s;
+					} else {
+						v = nm;
+						vs = s;
+					}
+				}
+				return new String[]{h, v, hs, vs};
 			}
 
 			static volatile String today = "";
