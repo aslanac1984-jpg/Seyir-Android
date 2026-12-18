@@ -4545,6 +4545,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		boolean yt = isYoutubePlaying(a) && !ytClosed;
 		boolean tuneM = YtTune.on && YtTune.inYtm;
 		if (tuneM) { // YouTube arkada YT Müzik şarkısını çalıyor: küçük ekranda YT Müzik gibi görünsün
+			ytmTitle = YtTune.title;
+			ytmArtist = YtTune.channel;
+			if (!YtTune.vid.isEmpty()) ytmArtUrl = "https://i.ytimg.com/vi/" + YtTune.vid + "/hqdefault.jpg";
 			yt = false;
 			p = null;
 			t = "Çalan bir şey yok";
@@ -4591,7 +4594,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		boolean visible = !isHidden() && isVisible() && (getView() != null) && getView().isShown();
 		boolean tvItem = (p != null) && p.getClass().getName().contains(".addon.tv.");
 		if (!yt && !hasPlayback(cb)) p = null; // durdurulduysa küçük ekran kapansın
-		if (tuneM) updateNpArt("ytm:https://i.ytimg.com/vi/" + YtTune.vid + "/hqdefault.jpg", null);
+		if (tuneM) updateNpArt("ytm:" + ytmArtUrl, null);
 		else if (npExt == null) updateNpArt((p != null) ? p : (ytmPlaying && !yt) ? ("ytm:" + ytmArtUrl) : null, p); // başka uygulamanınki aşağıda
 		boolean vid = visible && !yt && (p != null) && (tvItem || (p.isVideo() && !isRadioItem(p)));
 		// Radyo (görüntüsü olmayan yayın): küçük ekrana oynatıcı yüzeyi (VideoView) KONMAZ, yalnızca
@@ -5001,7 +5004,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			return;
 		}
 		String t = wv.getTitle();
-		ytmTitle = (t == null) ? "" : t.replaceFirst("\\s*-\\s*YouTube Music\\s*$", "").trim();
+		if (!(YtTune.on && YtTune.inYtm)) ytmTitle = (t == null) ? "" : t.replaceFirst("\\s*-\\s*YouTube Music\\s*$", "").trim();
 		wv.evaluateJavascript("(function(){var p='0',l=document.querySelectorAll('video,audio');" +
 				"for(var i=0;i<l.length;i++){if(!l[i].paused&&!l[i].ended)p='1';}" +
 				"var m=navigator.mediaSession&&navigator.mediaSession.metadata,a='',t='',ar='';" +
@@ -5018,7 +5021,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					YtmDrive.sPlaying = ytmPlaying;
 					YtmDrive.lastWeb = new java.lang.ref.WeakReference<>(wv);
 					if (ytmPlaying) YtmDrive.lastPlayingAt = SystemClock.uptimeMillis();
-					if (f.length >= 4) {
+					if ((f.length >= 4) && !(YtTune.on && YtTune.inYtm)) {
 						String au = f[1];
 						if (au.startsWith("data:") || au.startsWith("blob:")) au = "";
 						ytmArtUrl = au.replaceAll("=w\\d+-h\\d+", "=w400-h400");
@@ -16489,7 +16492,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				con.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 "
 						+ "(KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36");
 				try (var in = con.getInputStream()) {
-					return android.graphics.BitmapFactory.decodeStream(in);
+					android.graphics.Bitmap b = android.graphics.BitmapFactory.decodeStream(in);
+					// YouTube video resmi (4:3, üstü altı siyah şerit): ortadaki kare kısmı kapak olarak al
+					if ((b != null) && url.contains("i.ytimg.com/vi/") && (b.getWidth() * 3 == b.getHeight() * 4)) {
+						int w = b.getWidth(), h = b.getHeight(), inner = w * 9 / 16, top = (h - inner) / 2;
+						b = android.graphics.Bitmap.createBitmap(b, (w - inner) / 2, top, inner, inner);
+					}
+					return b;
 				}
 			} catch (Throwable ex) {
 				return null;
