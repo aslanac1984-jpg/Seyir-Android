@@ -2279,6 +2279,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			android.webkit.WebView m = (YtmDrive.lastWeb == null) ? null : YtmDrive.lastWeb.get();
 			if ((m != null) && (m != w)) m.evaluateJavascript(PAUSE_ALL_JS, null);
 			w.loadUrl("https://m.youtube.com/watch?v=" + vid);
+			for (long ms : new long[]{1500, 2500, 4000}) MAPS_H.postDelayed(() -> js(a, "var ad=!!document.querySelector('.ad-showing,.ad-interrupting');"
+					+ "if(!ad){try{var mp=document.getElementById('movie_player');if(mp&&mp.unMute)mp.unMute();}catch(e){}v.muted=false;v.volume=1;"
+					+ "if(v.paused){var p=v.play();if(p&&p.catch)p.catch(function(){})}}"), ms);
 			setStatus("");
 			refresh(a);
 			loadCover(vid);
@@ -2332,8 +2335,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					MAPS_H.postDelayed(this, 1000);
 					android.webkit.WebView w = web(a);
 					if (w == null) return;
+					// YouTube'un mobil sayfası yeni videoyu sessiz başlatıyor ("dokununca ses açılır"): reklam yoksa sesi aç
 					w.evaluateJavascript("(function(){var v=document.querySelector('video');var u='';try{u=new URLSearchParams(location.search).get('v')||''}catch(e){}"
-							+ "if(!v)return JSON.stringify({u:u});return JSON.stringify({p:!v.paused,c:v.currentTime,d:isFinite(v.duration)?v.duration:0,e:v.ended,u:u,"
+							+ "if(!v)return JSON.stringify({u:u});"
+							+ "var ad=!!document.querySelector('.ad-showing,.ad-interrupting');"
+							+ "if(!ad&&!v.paused&&(v.muted||v.volume<0.05)){try{var mp=document.getElementById('movie_player');if(mp&&mp.unMute)mp.unMute();"
+							+ "if(mp&&mp.setVolume)mp.setVolume(100);}catch(e){}v.muted=false;v.volume=1;"
+							+ "var b=document.querySelector('.ytp-unmute,.ytm-unmute,button[aria-label*=\"sesi\" i],.unmute-button');if(b)try{b.click()}catch(e){}}"
+							+ "return JSON.stringify({p:!v.paused,c:v.currentTime,d:isFinite(v.duration)?v.duration:0,e:v.ended,u:u,m:v.muted,"
 							+ "t:document.title})})()", res -> {
 						try {
 							org.json.JSONObject o = new org.json.JSONObject(YtmDrive.unqS(res));
