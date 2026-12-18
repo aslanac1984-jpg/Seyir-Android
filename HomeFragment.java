@@ -13942,6 +13942,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			} else if ((q != null) && !q.isEmpty()) {
 				search.setText(q);
 				autoPlayFirst = true;
+				// Sayfada eski şarkı kendiliğinden başladıysa sussun, aranan şarkı gelsin
+				android.webkit.WebView w0 = web();
+				if (w0 != null) w0.evaluateJavascript(PAUSE_ALL_JS, null);
 				doSearch(q);
 			}
 		}
@@ -14804,6 +14807,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			backTitle.setText(r.title);
 			org.json.JSONArray c = cache.get(r.key());
 			if (c != null) {
+				if (autoPlayFirst && "search".equals(r.ep)) autoPick(r, c); // aynı arama daha önce yapıldıysa da çalsın
 				items = c;
 				cols = -1;
 				applyLayout();
@@ -14815,6 +14819,39 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			render();
 			message("Yükleniyor…", false);
 			request(r);
+		}
+
+		/**
+		 * Sesle istenen şarkı: ilk sonuç değil, sözlerin en çok uyduğu sonuç (şarkı adı + sanatçı). Önceden ilk "video"
+		 * sonucu çalınıyordu; YouTube'un üstte gösterdiği başka bir şarkı açılabiliyordu.
+		 */
+		private void autoPick(Req r, org.json.JSONArray out) {
+			autoPlayFirst = false;
+			String q = "";
+			try {
+				q = norm(new org.json.JSONObject(r.body).optString("query"));
+			} catch (Throwable ignore) {
+			}
+			String[] words = q.split(" ");
+			org.json.JSONObject best = null;
+			int bestScore = -1, seen = 0;
+			for (int i = 0; (i < out.length()) && (seen < 12); i++) {
+				org.json.JSONObject x = out.optJSONObject(i);
+				if ((x == null) || !x.has("v") || x.has("h")) continue;
+				seen++;
+				String hay = " " + norm(x.optString("t") + " " + x.optString("s") + " " + x.optString("a")) + " ";
+				int sc = 0;
+				for (String w : words) if ((w.length() >= 2) && hay.contains(w)) sc += (hay.contains(" " + w + " ") ? 3 : 2);
+				sc = sc * 10 - seen; // eşitlikte üstteki
+				if (sc > bestScore) {
+					bestScore = sc;
+					best = x;
+				}
+			}
+			if (best != null) {
+				org.json.JSONObject fx = best;
+				root.post(() -> onItem(fx, false));
+			}
 		}
 
 		private void request(Req r) {
@@ -14905,17 +14942,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					else message("Burada gösterilecek bir şey yok.", false);
 					return;
 				}
-				if (autoPlayFirst && "search".equals(r.ep)) {
-					autoPlayFirst = false;
-					for (int i = 0; i < out.length(); i++) {
-						org.json.JSONObject x = out.optJSONObject(i);
-						if ((x != null) && x.has("v") && !x.has("h")) {
-							org.json.JSONObject fx = x;
-							root.post(() -> onItem(fx, false));
-							break;
-						}
-					}
-				}
+				if (autoPlayFirst && "search".equals(r.ep)) autoPick(r, out);
 				cache.put(r.key(), out);
 				if (!prefetched) {
 					prefetched = true;
