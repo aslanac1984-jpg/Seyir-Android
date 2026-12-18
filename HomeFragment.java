@@ -4241,6 +4241,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			SeyirAi.speak(a, "Öğrendiğim uyandırma kelimelerini sildim.");
 			return true;
 		}
+		if (YtmDrive.voiceCmd(a, s)) return true;
 		if (SeyirAi.reminderVoice(a, raw) || SeyirAi.memoryVoice(a, raw) || SeyirAi.voiceChange(a, s) || SeyirAi.macroVoice(a, s)) return true;
 		if (has(s, "en sevdigim radyo", "en sevdigim radyoyu ac", "favori radyo", "favori radyomu", "sevdigim radyoyu")) {
 			java.util.List<String> top = RadioFav.top(a.getContext(), 1);
@@ -13029,6 +13030,70 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 		}
 
+		/** YT Müzik sesli komutları: bu şarkı ne, beğen, beğenme, benzerlerini çal, bu sanatçıdan çal. */
+		static boolean voiceCmd(MainActivityDelegate a, String s) {
+			boolean ytmOn = sHasSong && (lastWeb != null) && (lastWeb.get() != null)
+					&& (sPlaying || (SystemClock.uptimeMillis() - lastPlayingAt < 10 * 60000L));
+			// "Bu şarkı ne?" — YT Müzik değilse çalan yayının adını söyler
+			if (has(s, "bu sarki ne", "bu ne sarkisi", "bu hangi sarki", "hangi sarki caliyor", "ne caliyor", "bu sarkinin adi ne",
+					"sarkinin adi ne", "bu kimin sarkisi", "kim soyluyor", "bu sarkiyi kim soyluyor", "calan ne", "ne dinliyoruz")) {
+				String t = null;
+				if (ytmOn && !sTitle.isEmpty()) t = sTitle + (sArtist.isEmpty() ? "" : ", " + sArtist);
+				else try {
+					var md = a.getMediaSessionCallback().getSession().getController().getMetadata();
+					if (md != null) {
+						String tt = String.valueOf(md.getString(android.media.MediaMetadata.METADATA_KEY_TITLE));
+						String ar = md.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST);
+						if (!"null".equals(tt)) t = tt + ((ar == null || ar.isEmpty()) ? "" : ", " + ar);
+					}
+				} catch (Throwable ignore) {
+				}
+				SeyirAi.speak(a, (t == null) ? "Şu an çalan bir şarkı bulamadım." : "Çalan şarkı: " + t);
+				return true;
+			}
+			if (!ytmOn) {
+				if (has(s, "bu sarkiyi begen", "sarkiyi begen", "begendim", "begen bunu", "bunu begen", "benzer sarkilar", "buna benzer",
+						"bu sanatcidan", "sanatcinin sarkilari", "begenmedim", "bunu sevmedim")) {
+					SeyirAi.speak(a, "Bunun için YouTube Müzik'te bir şarkı çalıyor olmalı.");
+					return true;
+				}
+				return false;
+			}
+			android.webkit.WebView w = lastWeb.get();
+			if (has(s, "bu sarkiyi begen", "sarkiyi begen", "begendim", "begen bunu", "bunu begen", "begenilenlere ekle", "favorilere ekle bu sarkiyi",
+					"bu sarkiyi sevdim", "sevdim bunu", "bunu sevdim")) {
+				w.evaluateJavascript(click("ytmusic-player-bar ytmusic-like-button-renderer #button-shape-like button, "
+						+ "ytmusic-player-bar ytmusic-like-button-renderer .like"), null);
+				SeyirAi.speak(a, "Beğendim. " + (sTitle.isEmpty() ? "" : sTitle + " beğenilenlere eklendi."));
+				return true;
+			}
+			if (has(s, "begenmedim", "bunu sevmedim", "bunu begenmedim", "bu sarkiyi sevmedim", "bunu bir daha calma", "bunu calma")) {
+				w.evaluateJavascript(click("ytmusic-player-bar ytmusic-like-button-renderer #button-shape-dislike button, "
+						+ "ytmusic-player-bar ytmusic-like-button-renderer .dislike"), null);
+				w.postDelayed(() -> w.evaluateJavascript(click("ytmusic-player-bar .next-button"), null), 600);
+				SeyirAi.speak(a, "Tamam, bunu bir daha önermem. Sıradakine geçiyorum.");
+				return true;
+			}
+			if (has(s, "benzer sarkilar", "buna benzer", "benzerlerini cal", "bunun gibi", "bu tarz sarkilar", "radyosunu ac", "bu sarkinin radyosu")) {
+				closedAt = 0;
+				w.evaluateJavascript("(function(){try{var v=new URLSearchParams(location.search).get('v');"
+						+ "if(v){location.href='https://music.youtube.com/watch?v='+v+'&list=RDAMVM'+v;return v;}}catch(e){}return '';})()", null);
+				SeyirAi.speak(a, "Buna benzer şarkılar çalıyorum.");
+				return true;
+			}
+			if (has(s, "bu sanatcidan", "bu sanatcinin", "sanatcinin sarkilari", "ayni sanatcidan", "bu sarkicidan", "bu sarkicinin")) {
+				if (sArtist.isEmpty()) {
+					SeyirAi.speak(a, "Sanatçının adını bulamadım.");
+					return true;
+				}
+				closedAt = 0;
+				voicePlay(a, sArtist);
+				SeyirAi.speak(a, sArtist + " şarkıları çalıyorum.");
+				return true;
+			}
+			return false;
+		}
+
 		/** Sesli komut: YouTube Müzik'te arar ve ilk şarkıyı çalar. */
 		static void voicePlay(MainActivityDelegate a, String q) {
 			closedAt = 0;
@@ -18874,6 +18939,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		});
 		ai.addBooleanPref(o -> {
 			o.store = store;
+			o.pref = SeyirAi.AI_BEEP;
+			o.ctitle = "Dinlerken bip sesi";
+			o.csubtitle = "Jarvis sizi dinlemeye başlayınca kısa bir bip çalar";
+		});
+		ai.addBooleanPref(o -> {
+			o.store = store;
 			o.pref = SeyirAi.AI_BREAK;
 			o.ctitle = "Mola hatırlatması";
 			o.csubtitle = "2 saat aralıksız sürünce mola önerir, dinlenme tesisi bulur";
@@ -19560,6 +19631,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				try {
 					if (!chatting) return; // ışığa dokunup kapattıysa
 					Glow.show(a, Glow.LISTEN);
+					beep(a);
 					Ear.listen(a, res -> VOICE_H.post(() -> {
 						if (!chatting) return;
 						String q = ((res == null) || res.isEmpty()) ? "" : res.get(0).trim();
@@ -21443,11 +21515,26 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 			quiet = 0;
 			Glow.show(a, Glow.LISTEN);
+			beep(a);
 			listenFirst(a, 0);
 		}
 
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> AI_BEEP =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_AI_BEEP", true);
+		private static android.media.ToneGenerator tone;
+
+		/** Dinlemeye başlarken kısa "bip": küreye bakmadan konuşma sırasının geldiği anlaşılsın. */
+		static void beep(MainActivityDelegate a) {
+			try {
+				if (!a.getPrefs().getBooleanPref(AI_BEEP)) return;
+				if (tone == null) tone = new android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 70);
+				tone.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 140);
+			} catch (Throwable ignore) {
+			}
+		}
+
 		private static void listenFirst(MainActivityDelegate a, int tryNo) {
-			// Müziğin sesi kısılsın, sonra dinlemeye başla (ilk söyleyişte anlamama buydu)
+			// Müziğin sesi kısılsın, bip bitsin, sonra dinlemeye başla (ilk söyleyişte anlamama buydu)
 			VOICE_H.postDelayed(() -> Ear.listen(a, res -> VOICE_H.post(() -> {
 				String q = ((res == null) || res.isEmpty()) ? "" : res.get(0).trim();
 				if (q.isEmpty()) {
