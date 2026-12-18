@@ -2128,6 +2128,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private static final java.util.List<String[]> queue = new java.util.ArrayList<>(); // [v, başlık, kanal, süre]
 		private static int qi = -1;
 		private static boolean fromYtm;
+		private static int backFrag;
 		private static java.lang.ref.WeakReference<android.webkit.WebView> webRef;
 		private static boolean ticking;
 		private static double pos, dur;
@@ -2267,13 +2268,25 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		/** Hazır bir listeden çal (ör. YT Müzik sayfasında seçilen şarkı ve aynı sayfadaki diğerleri). */
 		static void playList(MainActivityDelegate a, java.util.List<String[]> list, int start) {
 			fromYtm = true;
+			on = true;
+			try {
+				ActivityFragment f = a.getActiveFragment();
+				backFrag = (f == null) ? 0 : f.getFragmentId();
+			} catch (Throwable e) {
+				backFrag = 0;
+			}
 			synchronized (queue) {
 				queue.clear();
 				queue.addAll(list);
 			}
+			int st = Math.max(0, Math.min(start, list.size() - 1));
+			boolean need = web(a) == null;
+			if (need) a.showFragment(R.id.youtube_fragment); // YouTube sayfası arkada açılsın
 			show(a);
-			playAt(a, Math.max(0, Math.min(start, list.size() - 1)));
-			renderQueue(a);
+			MAPS_H.postDelayed(() -> {
+				playAt(a, st);
+				renderQueue(a);
+			}, need ? 1500 : 0);
 		}
 
 		static void playAt(MainActivityDelegate a, int i) {
@@ -2443,8 +2456,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				fl.removeView(root);
 				tTitle = null;
 				cover = null;
-				if (fromYtm) fromYtm = false; // YT Müzik sayfasına geri dön
-				else Dock.home(a); // çalmaya arkada devam eder
+				if (fromYtm) { // YT Müzik sayfasına geri dön
+					fromYtm = false;
+					try {
+						ActivityFragment f = a.getActiveFragment();
+						if ((backFrag != 0) && ((f == null) || (f.getFragmentId() != backFrag))) a.showFragment(backFrag);
+					} catch (Throwable ignore) {
+					}
+				} else Dock.home(a); // çalmaya arkada devam eder
 			}));
 			TextView ht = new TextView(ctx);
 			ht.setText("Müzik · YouTube");
@@ -15758,8 +15777,29 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (v.isEmpty() && l.isEmpty()) return;
 			// YT Müzik sayfasından seçilen şarkıyı normal YouTube'dan çal (reklam / kesilme derdi yok)
 			if (!queue && !v.isEmpty() && viaYt()) {
+				handOff(v, x.optString("t"), "");
+				return;
+			}
+			int idx = x.has("x") ? x.optInt("x", -1) : -1;
+			play(v, l, idx);
+			if (queue) {
+				queueList.postDelayed(this::loadQueue, 1500);
+			} else {
+				hasSong = true;
+				setMode(M_FULL);
+			}
+		}
+
+		private String handedVid = "";
+		private long handedAt;
+
+		/** Şarkıyı YT Müzik yerine normal YouTube'dan çal; aynı sayfadaki şarkılar sıraya girer. */
+		private void handOff(String v, String t, String ar0) {
+			{
+				handedVid = v;
+				handedAt = SystemClock.uptimeMillis();
 				java.util.List<String[]> list = new java.util.ArrayList<>();
-				int start = 0;
+				int start = -1;
 				for (int i = 0; i < items.length(); i++) {
 					org.json.JSONObject o = items.optJSONObject(i);
 					if ((o == null) || o.has("h")) continue;
@@ -15771,19 +15811,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					if (dot > 0) ar = ar.substring(0, dot);
 					list.add(new String[]{ov, o.optString("t"), ar, ""});
 				}
-				if (list.isEmpty()) list.add(new String[]{v, x.optString("t"), "", ""});
+				if (start < 0) {
+					list.clear();
+					list.add(new String[]{v, t, ar0, ""});
+					start = 0;
+				}
 				js(PAUSE_ALL_JS);
 				extPauseAt = SystemClock.uptimeMillis();
+				userPaused = true;
 				YtTune.playList(a, list, start);
-				return;
-			}
-			int idx = x.has("x") ? x.optInt("x", -1) : -1;
-			play(v, l, idx);
-			if (queue) {
-				queueList.postDelayed(this::loadQueue, 1500);
-			} else {
-				hasSong = true;
-				setMode(M_FULL);
 			}
 		}
 
@@ -15947,6 +15983,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				String vid = o.optString("vid", "");
 				curList = o.optString("ls", "");
 				boolean song = !t.isEmpty() || !vid.isEmpty() || (pendV != null);
+				// YT Müzik kendisi bir şarkı başlattıysa (oynatıcı ekranı, sıradaki, kaldığı yerden…): YouTube'a devret
+				if (viaYt() && !vid.isEmpty() && (playing || o.optBoolean("ad", false))) {
+					boolean recent = vid.equals(handedVid) && (SystemClock.uptimeMillis() - handedAt < 8000);
+					boolean ytOwns = YtTune.on && vid.equals(YtTune.vid);
+					if (recent || ytOwns) js(PAUSE_ALL_JS); // YouTube çalıyor: YT Müzik sussun
+					else handOff(vid, t, ar);
+					return;
+				}
 				if (!vid.equals(curVid)) {
 					curVid = vid;
 					songAt = SystemClock.uptimeMillis();
