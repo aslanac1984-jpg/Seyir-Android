@@ -3620,7 +3620,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	 * Tek ses: radyo/TV (Fermata) ile YouTube Müzik / YouTube üst üste çalmasın. En son başlayan çalar, öncekini durdurur.
 	 */
 	static final class Solo {
-		private static boolean on, wasRadio, wasWeb;
+		private static boolean on, wasRadio, wasWeb, wasExt;
 
 		static void start() {
 			if (on) return;
@@ -3657,6 +3657,31 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (a == null) return;
 			try {
 				boolean r = radioPlaying(a), w = webPlaying(a);
+				android.media.session.MediaController ec = Ext.pick(a.getContext());
+				boolean e = (ec != null) && Ext.isPlaying(ec);
+				if (e) Ext.lastPlayAt = SystemClock.uptimeMillis();
+				if (e && !wasExt && (r || w)) {
+					// Başka müzik uygulaması (ör. Spotify, Mola) yeni başladı: Seyir'deki radyo / YT Müzik dursun
+					if (r) try {
+						a.getMediaSessionCallback().onPause();
+					} catch (Throwable ignore) {
+					}
+					if (w) {
+						YtmDrive.extPauseAt = SystemClock.uptimeMillis();
+						YtmDrive.sPlaying = false;
+						android.webkit.WebView m0 = (YtmDrive.lastWeb == null) ? null : YtmDrive.lastWeb.get();
+						if (m0 != null) m0.evaluateJavascript(PAUSE_ALL_JS, null);
+					}
+					wasRadio = false;
+					wasWeb = false;
+					wasExt = true;
+					return;
+				}
+				if (e && ((r && !wasRadio) || (w && !wasWeb))) { // Seyir'de yeni bir şey başladı: diğer uygulama dursun
+					Ext.cmd(ec, 0);
+					e = false;
+				}
+				wasExt = e;
 				if (r && !wasRadio) {
 					// Radyo / TV yeni başladı: YouTube Müzik ve YouTube dursun (bekçiler de geri başlatmasın)
 					seyirFermataPlayAt = SystemClock.uptimeMillis();
@@ -4365,13 +4390,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		if (starts(s, "durdur", "duraklat", "dur", "beklet", "sustur") || s.equals("pause")) {
 			SeyirAi.resumeMusic = false;
 			YtmDrive.extPauseAt = SystemClock.uptimeMillis();
+			var ecP = Ext.forVoice(a);
+			if ((ecP != null) && Ext.isPlaying(ecP)) Ext.cmd(ecP, 0);
 			ytKeep(findYoutubeWeb(a), 0);
 			if (cb != null) cb.onPause();
 			return true;
 		}
 		if (s.equals("devam") || s.equals("devam et") || s.equals("oynat") || s.equals("baslat")
 				|| s.equals("cal") || s.equals("play")) {
-			if (cb != null) cb.onPlay();
+			var ecR = Ext.forVoice(a);
+			if ((ecR != null) && !Ext.isPlaying(ecR)) Ext.cmd(ecR, 0); // en son başka uygulama çalıyordu: onu sürdür
+			else if (cb != null) cb.onPlay();
 			return true;
 		}
 		// "10 saniye ileri sar", "30 saniye geri al", "bir dakika ileri", "ileri sar"
@@ -4388,15 +4417,21 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			YtmDrive.extPauseAt = SystemClock.uptimeMillis();
 			ytKeep(findYoutubeWeb(a), 0);
 			if (cb != null) cb.onPause();
+			var ecK = Ext.forVoice(a);
+			if ((ecK != null) && Ext.isPlaying(ecK)) Ext.cmd(ecK, 0);
 			say(a, "Durduruldu");
 			return true;
 		}
 		if (has(s, "sonraki", "siradaki", "ileri", "sonraki kanal", "kanali degistir", "atla", "gec")) {
-			if (cb != null) cb.onSkipToNext();
+			var ecN = Ext.forVoice(a);
+			if (ecN != null) Ext.cmd(ecN, 1);
+			else if (cb != null) cb.onSkipToNext();
 			return true;
 		}
 		if (has(s, "onceki", "onceki kanal", "geri al", "bir onceki")) {
-			if (cb != null) cb.onSkipToPrevious();
+			var ecB = Ext.forVoice(a);
+			if (ecB != null) Ext.cmd(ecB, -1);
+			else if (cb != null) cb.onSkipToPrevious();
 			return true;
 		}
 
@@ -6912,6 +6947,24 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if (best == null) best = last;
 				if (best != null) lastPkg = best.getPackageName();
 				return best;
+			} catch (Throwable ex) {
+				return null;
+			}
+		}
+
+		static volatile long lastPlayAt; // başka uygulama en son ne zaman çalıyordu (Solo günceller)
+
+		/** Sesli komutlar için: Seyir'de bir şey çalmıyorsa ve başka uygulama son çalan ise onun denetleyicisi. */
+		static android.media.session.MediaController forVoice(MainActivityDelegate a) {
+			try {
+				var cb = a.getMediaSessionCallback();
+				boolean own = ((cb != null) && cb.isPlaying()) || YtmDrive.sPlaying || isYoutubePlaying(a);
+				if (own) return null;
+				var c = pick(a.getContext());
+				if (c == null) return null;
+				if (isPlaying(c)) return c;
+				// duraklatılmışsa: en son o çalıyorduysa
+				return ((lastPlayAt > seyirFermataPlayAt) && (lastPlayAt > YtmDrive.lastPlayingAt)) ? c : null;
 			} catch (Throwable ex) {
 				return null;
 			}
@@ -13121,7 +13174,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (has(s, "bu sarki ne", "bu ne sarkisi", "bu hangi sarki", "hangi sarki caliyor", "ne caliyor", "bu sarkinin adi ne",
 					"sarkinin adi ne", "bu kimin sarkisi", "kim soyluyor", "bu sarkiyi kim soyluyor", "calan ne", "ne dinliyoruz")) {
 				String t = null;
-				if (ytmOn && !sTitle.isEmpty()) t = sTitle + (sArtist.isEmpty() ? "" : ", " + sArtist);
+				var ec = Ext.forVoice(a);
+				if (ec != null) {
+					String[] in = Ext.info(a.getContext(), ec);
+					t = in[0] + ", " + in[1].replace(" · ", ", ").replace("Duraklatıldı, ", "");
+				} else if (ytmOn && !sTitle.isEmpty()) t = sTitle + (sArtist.isEmpty() ? "" : ", " + sArtist);
 				else try {
 					var md = a.getMediaSessionCallback().getSession().getController().getMetadata();
 					if (md != null) {
