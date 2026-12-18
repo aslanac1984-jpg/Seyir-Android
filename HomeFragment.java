@@ -2136,6 +2136,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		/** YT Müzik ekranı içinde çalıyor (kendi ekranı açılmadan, YT Müzik oynatıcısı gösteriyor). */
 		static volatile boolean inYtm;
 		private static long loadAt;
+		private static int fails;
 		private static boolean mix;
 
 		private static final String SEARCH_JS = "(function(q,rid){window.__ytt=window.__ytt||{};"
@@ -2513,6 +2514,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						try {
 							org.json.JSONObject o = new org.json.JSONObject(YtmDrive.unqS(res));
 							String u = o.optString("u");
+							// Sayfa yüklenemedi (bağlantı koptu: "Web sayfası mevcut değil"): biraz bekleyip yeniden dene
+							long since = SystemClock.uptimeMillis() - loadAt;
+							if (!o.has("p") && !vid.isEmpty() && (since > 8000)) {
+								if (fails < 20) {
+									fails++;
+									loadAt = SystemClock.uptimeMillis() + Math.min(fails, 4) * 3000L; // giderek seyrek
+									w.loadUrl("https://m.youtube.com/watch?v=" + vid);
+								}
+								return;
+							}
+							if (o.has("p")) fails = 0;
 							boolean fresh = SystemClock.uptimeMillis() - loadAt < 6000;
 							// Yeni şarkı yüklenirken sayfa birkaç saniye eski şarkıyı gösteriyor: karıştırma
 							if (fresh && !u.isEmpty() && !u.equals(vid)) return;
