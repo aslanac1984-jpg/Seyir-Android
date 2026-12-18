@@ -7774,8 +7774,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		try {
 			MainActivityDelegate ma = MainActivityDelegate.get(requireContext());
 			if (ma.isCarActivity()) seyirWarmMaps(ma); // her araç bağlantısında Haritalar'ı hazırla
-			SeyirAi.greetOnce(ma);
-			SeyirAi.Wake.ensure(ma);
+			try {
+				SeyirAi.greetOnce(ma);
+			} catch (Throwable ex) {
+				Guard.log("selam", ex);
+			}
+			try {
+				SeyirAi.Wake.ensure(ma);
+			} catch (Throwable ex) { // hata olursa görünsün (sessizce dinlememek yerine)
+				Guard.log("uyandirma", ex);
+				Toast.makeText(ma.getContext().getApplicationContext(), "Jarvis uyandırma hatası: " + ex, Toast.LENGTH_LONG).show();
+			}
 		} catch (Exception ignore) {
 		}
 		startGps();
@@ -20095,9 +20104,22 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				}
 			}
 
+			private static boolean reported;
+
 			/** true: Vosk devrede (Google ile sürekli dinleme gerekmez). */
 			static boolean ensure(MainActivityDelegate a) {
 				act = a;
+				if (!reported) {
+					reported = true;
+					Context c0 = a.getContext();
+					String st = !wanted(a) ? "kapalı (ayar)" : broken ? "bu telefonda çalışmadı" : ready(c0) ? ((model != null) ? "hazır" : "model açılıyor…")
+							: busy ? "model iniyor…" : "model indirilecek";
+					try {
+						if (a.getPrefs().getBooleanPref(AI_WAKE_DEBUG))
+							Toast.makeText(c0.getApplicationContext(), "Jarvis internetsiz uyandırma: " + st, Toast.LENGTH_LONG).show();
+					} catch (Throwable ignore) {
+					}
+				}
 				if (!wanted(a)) {
 					stop();
 					return false;
@@ -20340,6 +20362,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			try {
 				MainActivityDelegate a = Extra.act;
 				if (a == null) return;
+				try {
+					Wake.ensure(a); // açılışta kaçtıysa uyandırma dinlemesi yine kurulsun
+				} catch (Throwable ex) {
+					Guard.log("uyandirma", ex);
+				}
 				if (Extra.speedKmh > 15) {
 					driveMs += 60000;
 					stopMs = 0;
