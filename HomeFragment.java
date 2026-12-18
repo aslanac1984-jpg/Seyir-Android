@@ -4881,7 +4881,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		return t.replaceAll("\\s+", " ").trim();
 	}
 
-	private static final String[] VERBS = {"ac", "acar misin", "acsana", "cal", "calar misin", "calsana",
+	private static final String[] VERBS = {"ac", "acik", "acin", "acarmisin", "acar misin", "acsana", "cal", "calar misin", "calsana", "calin",
 			"oynat", "baslat", "izle", "izlet", "dinle", "dinlet", "goster", "getir", "koy", "lutfen",
 			"bana", "bi", "bir", "biraz", "hadi", "ara", "bul", "kanalini", "kanali", "kanal", "da", "de",
 			"ta", "te", "yi", "yu", "i", "u"};
@@ -5346,6 +5346,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			String q = strip(s, "youtube", "youtubeda", "youtubedan", "yutup", "yutubda", "video", "videosu",
 					"videosunu", "sarkisi", "sarkisini");
 			q = strip(q, VERBS);
+			// "YouTube'dan şarkı aç": video / klip / izle denmediyse şarkıyı YT Müzik'te çal (ses odaklı, araçta daha uygun)
+			boolean wantVideo = has(s, "video", "videosu", "videosunu", "klip", "klibi", "klibini", "izle", "izlet", "film", "dizi", "haber", "mac ozeti");
+			if (!q.isEmpty() && !wantVideo && a.getPrefs().getBooleanPref(SeyirAi.YT_TO_YTM) && !(MusicApp.enabled(a) && !a.isCarActivity())) {
+				YtmDrive.voicePlay(a, destFrom(raw, q));
+				say(a, "YouTube Müzik: " + q);
+				return true;
+			}
 			if (q.isEmpty()) {
 				a.showFragment(R.id.youtube_fragment);
 			} else {
@@ -19797,6 +19804,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		});
 		ai.addBooleanPref(o -> {
 			o.store = store;
+			o.pref = SeyirAi.YT_TO_YTM;
+			o.ctitle = "\"YouTube'dan aç\" şarkıları YT Müzik'te çalsın";
+			o.csubtitle = "Sesle \"YouTube'dan X aç\" deyince YT Müzik'te çalar; \"video\", \"klip\" ya da \"izle\" derseniz YouTube'da açar";
+		});
+		ai.addBooleanPref(o -> {
+			o.store = store;
 			o.pref = SeyirAi.AI_MALE;
 			o.ctitle = "Erkek sesi";
 			o.csubtitle = "Kapalıysa kadın sesi. Sesle de: \"Jarvis, erkek sesine geç\" / \"kadın sesine geç\"";
@@ -21500,6 +21513,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		// ---- Mola, hatırlatıcı, hafıza, ses seçimi, kısayollar ----
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> AI_BREAK =
 				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_AI_BREAK", true);
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> YT_TO_YTM =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_YT_TO_YTM", true);
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> AI_MALE =
 				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_AI_MALE", false);
 		// Google'ın Türkçe sesleri: erkek mfm, tmc; kadın cfs, efu, ama
