@@ -3447,7 +3447,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		boolean visible = !isHidden() && isVisible() && (getView() != null) && getView().isShown();
 		boolean tvItem = (p != null) && p.getClass().getName().contains(".addon.tv.");
 		if (!yt && !hasPlayback(cb)) p = null; // durdurulduysa küçük ekran kapansın
-		updateNpArt((npExt != null) ? null : (p != null) ? p : (ytmPlaying && !yt) ? ("ytm:" + ytmArtUrl) : null, p);
+		if (npExt == null) updateNpArt((p != null) ? p : (ytmPlaying && !yt) ? ("ytm:" + ytmArtUrl) : null, p); // başka uygulamanınki aşağıda
 		boolean vid = visible && !yt && (p != null) && (tvItem || (p.isVideo() && !isRadioItem(p)));
 		// Radyo (görüntüsü olmayan yayın): küçük ekrana oynatıcı yüzeyi (VideoView) KONMAZ, yalnızca
 		// animasyon. Önceden radyo için de yüzey açılıyordu; ana sayfadan çıkınca oynatıcı o yüzeye
@@ -3462,6 +3462,20 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		updateMiniYoutube(a, yt && visible);
 		updateMiniVideo(a, vid);
 		updateMiniRadio(a, p);
+		// Seyir'de bir şey yoksa başka uygulamanın çalanı küçük ekranda (X ile kapatıldıysa yeniden çalana kadar gizli)
+		android.media.session.MediaController ecm = npExt;
+		boolean extOk = visible && !yt && (p == null) && !ytm && (ecm != null)
+				&& (Ext.isPlaying(ecm) || !extKey(ecm).equals(extClosedKey));
+		if ((ecm != null) && Ext.isPlaying(ecm) && extKey(ecm).equals(extClosedKey)) extClosedKey = ""; // yeniden çaldı
+		updateMiniExt(a, extOk ? ecm : null);
+		if ((npExt != null) && (npArt != null)) { // alttaki oynatıcıda da kapak
+			android.graphics.Bitmap eb = extArt(npExt);
+			String ek = "ext:" + extKey(npExt);
+			if (!ek.equals(npArtKey)) {
+				npArtKey = ek;
+				setNpArt(eb, false);
+			}
+		}
 	}
 
 	/**
@@ -3904,6 +3918,105 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		} else if (ytmShown) {
 			ytmShown = false;
 			if (videoSlot.findViewWithTag(YTM_TAG) != null) {
+				videoSlot.removeAllViews();
+				videoSlot.setVisibility(slotKeepsSpace ? View.INVISIBLE : View.GONE);
+				if (headerView != null) headerView.setVisibility(View.VISIBLE);
+			}
+		}
+	}
+
+	private static final String EXT_TAG = "seyir_extmini";
+	private boolean extShown;
+	private static String extClosedKey = "";
+
+	static String extKey(android.media.session.MediaController c) {
+		String t = "";
+		try {
+			var md = c.getMetadata();
+			if (md != null) t = String.valueOf(md.getString(android.media.MediaMetadata.METADATA_KEY_TITLE));
+		} catch (Throwable ignore) {
+		}
+		return c.getPackageName() + "|" + t;
+	}
+
+	/** Başka uygulamanın şarkı kapağı (bildirimdeki resim). */
+	static android.graphics.Bitmap extArt(android.media.session.MediaController c) {
+		try {
+			var md = c.getMetadata();
+			if (md == null) return null;
+			for (String k : new String[]{android.media.MediaMetadata.METADATA_KEY_ART, android.media.MediaMetadata.METADATA_KEY_ALBUM_ART,
+					android.media.MediaMetadata.METADATA_KEY_DISPLAY_ICON}) {
+				android.graphics.Bitmap b = md.getBitmap(k);
+				if (b != null) return b;
+			}
+		} catch (Throwable ignore) {
+		}
+		return null;
+	}
+
+	/** Küçük ekran: başka uygulamada (YouTube, Spotify, Mola…) çalan şarkı; dokununca o uygulama, X ile durur. */
+	private void updateMiniExt(MainActivityDelegate a, android.media.session.MediaController ec) {
+		if (videoSlot == null) return;
+		if (ec != null) {
+			View ov = videoSlot.findViewWithTag(EXT_TAG);
+			if (ov == null) {
+				Context ctx = videoSlot.getContext();
+				videoSlot.removeAllViews();
+				RadioVisual rv = new RadioVisual(ctx);
+				rv.setTag(EXT_TAG);
+				videoSlot.addView(rv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+						ViewGroup.LayoutParams.MATCH_PARENT));
+				FrameLayout touch = new FrameLayout(ctx);
+				touch.setClickable(true);
+				touch.setContentDescription("Uygulamaya dön");
+				touch.setOnClickListener(x -> {
+					if (npExt != null) Ext.openApp(ctx, npExt);
+				});
+				ImageView xb = new ImageView(ctx);
+				xb.setImageDrawable(new LineIcon(IC_CLOSE, 0xFFE6E6E8, dp(2)));
+				int fp = dp(9);
+				xb.setPadding(fp, fp, fp, fp);
+				GradientDrawable bg = new GradientDrawable();
+				bg.setShape(GradientDrawable.OVAL);
+				bg.setColor(0xB3111214);
+				xb.setBackground(bg);
+				xb.setClickable(true);
+				xb.setContentDescription("Kapat");
+				xb.setOnClickListener(v -> {
+					android.media.session.MediaController c = npExt;
+					if (c != null) {
+						extClosedKey = extKey(c);
+						try {
+							c.getTransportControls().pause();
+							c.getTransportControls().stop();
+						} catch (Throwable ignore) {
+						}
+					}
+					updateMiniExt(a, null);
+				});
+				var lp = new FrameLayout.LayoutParams(dp(38), dp(38), Gravity.TOP | Gravity.START);
+				lp.setMargins(dp(8), dp(8), 0, 0);
+				touch.addView(xb, lp);
+				videoSlot.addView(touch, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+						ViewGroup.LayoutParams.MATCH_PARENT));
+				ov = rv;
+			}
+			if (ov instanceof RadioVisual rv) {
+				String[] in = Ext.info(videoSlot.getContext(), ec);
+				rv.setStation(in[0]);
+				rv.setLabel(in[1].toUpperCase(new java.util.Locale("tr")));
+				String k = extKey(ec);
+				if (!k.equals(rv.artKey)) {
+					rv.artKey = k;
+					rv.setArt(extArt(ec), false);
+				}
+			}
+			extShown = true;
+			videoSlot.setVisibility(View.VISIBLE);
+			if (slotKeepsSpace && (headerView != null)) headerView.setVisibility(View.GONE);
+		} else if (extShown) {
+			extShown = false;
+			if (videoSlot.findViewWithTag(EXT_TAG) != null) {
 				videoSlot.removeAllViews();
 				videoSlot.setVisibility(slotKeepsSpace ? View.INVISIBLE : View.GONE);
 				if (headerView != null) headerView.setVisibility(View.VISIBLE);
