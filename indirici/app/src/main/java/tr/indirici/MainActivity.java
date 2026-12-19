@@ -110,6 +110,20 @@ public class MainActivity extends Activity {
 		}
 		if (pending) DownloadService.kick(this);
 		handleOpen(getIntent());
+		// Önceki çökme kaydı: göster (hata bulmak için), sonra sil
+		java.io.File cf = new java.io.File(getFilesDir(), "crash.txt");
+		if (cf.exists()) {
+			try {
+				String txt = new String(java.nio.file.Files.readAllBytes(cf.toPath()));
+				cf.delete();
+				if (txt.length() > 1500) txt = txt.substring(0, 1500);
+				TextView ct = Ui.text(this, "Son çökme kaydı (ekran görüntüsü alıp gönderin):\n" + txt, 11, Ui.AMBER, false);
+				ct.setTextIsSelectable(true);
+				ct.setPadding(0, Ui.dp(this, 12), 0, 0);
+				col.addView(ct, 3);
+			} catch (Exception ignore) {
+			}
+		}
 	}
 
 	@Override

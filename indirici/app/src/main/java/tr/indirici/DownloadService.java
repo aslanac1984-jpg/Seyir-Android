@@ -28,9 +28,12 @@ public class DownloadService extends Service {
 	private long lastSave;
 
 	static void kick(Context c) {
-		Intent i = new Intent(c, DownloadService.class);
-		if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i);
-		else c.startService(i);
+		try {
+			Intent i = new Intent(c, DownloadService.class);
+			if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i);
+			else c.startService(i);
+		} catch (Throwable ignore) { // arka plandan başlatılamadı: uygulama açılınca sürer
+		}
 	}
 
 	static void add(Context c, Job j) {
@@ -112,7 +115,7 @@ public class DownloadService extends Service {
 			boolean any = false;
 			synchronized (Job.ALL) {
 				for (Job j : Job.ALL) {
-					if (j.state == Job.RUNNING || j.state == Job.QUEUED) any = true;
+					if (j.state == Job.RUNNING || j.state == Job.QUEUED || waiting(j)) any = true;
 					if (j.state == Job.RUNNING) sum += j.done;
 				}
 			}
@@ -193,10 +196,7 @@ public class DownloadService extends Service {
 					j.state = Job.PAUSED;
 					j.err = "Bağlantı bekleniyor… (" + fe + ")";
 					h.postDelayed(() -> {
-						if (j.state == Job.PAUSED && j.err.startsWith("Bağlantı bekleniyor")) {
-							j.state = Job.QUEUED;
-							kick(this);
-						}
+						if (waiting(j)) j.state = Job.QUEUED; // servis açık kalıyor, sıradaki turda başlar
 					}, Math.min(60000, 5000L * j.tries));
 				} else {
 					j.state = Job.ERROR;
@@ -205,6 +205,10 @@ public class DownloadService extends Service {
 				Job.save(this);
 			});
 		}, "indir-" + j.id).start();
+	}
+
+	static boolean waiting(Job j) {
+		return j.state == Job.PAUSED && j.err != null && j.err.startsWith("Bağlantı bekleniyor");
 	}
 
 	private Notification progressNote() {

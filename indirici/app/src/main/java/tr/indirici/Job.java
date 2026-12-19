@@ -102,6 +102,15 @@ final class Job {
 	static synchronized void load(Context c) {
 		if (loaded) return;
 		loaded = true;
+		final Context app = c.getApplicationContext();
+		final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
+		Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
+			try (java.io.PrintWriter w = new java.io.PrintWriter(new File(app.getFilesDir(), "crash.txt"))) {
+				e.printStackTrace(w);
+			} catch (Exception ignore) {
+			}
+			if (prev != null) prev.uncaughtException(t, e);
+		});
 		try {
 			File f = new File(c.getFilesDir(), "jobs.json");
 			if (!f.exists()) return;
