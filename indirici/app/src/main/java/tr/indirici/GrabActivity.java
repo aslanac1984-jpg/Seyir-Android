@@ -129,6 +129,17 @@ public class GrabActivity extends Activity {
 		web.setBackgroundColor(Color.WHITE);
 		col.addView(web, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
+		// İnen videolar: tarayıcıdan çıkmadan ilerleme görünsün (dokununca İndirilenler açılır)
+		dlBox = new LinearLayout(this);
+		dlBox.setOrientation(LinearLayout.VERTICAL);
+		dlBox.setBackgroundColor(Ui.SOFT_BLUE);
+		dlBox.setPadding(Ui.dp(this, 14), Ui.dp(this, 6), Ui.dp(this, 14), Ui.dp(this, 6));
+		dlBox.setVisibility(View.GONE);
+		dlBox.setOnClickListener(v -> startActivity(new Intent(this, MainActivity.class)
+				.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)));
+		col.addView(dlBox);
+		h.post(dlTick);
+
 		// Alt: bulunan videolar
 		bar = Ui.text(this, "Videoyu oynatın, burada \"İndir\" çıkacak", 15, Ui.TEXT, true);
 		bar.setGravity(Gravity.CENTER);
@@ -562,6 +573,70 @@ public class GrabActivity extends Activity {
 			}
 		}
 		return super.onKeyDown(code, e);
+	}
+
+	private LinearLayout dlBox;
+
+	/** Saniyede bir: inen / sıradaki videoları başlık, yüzde ve hızla göster. */
+	private final Runnable dlTick = new Runnable() {
+		@Override
+		public void run() {
+			if (dlBox == null) return;
+			List<Job> act = new ArrayList<>();
+			synchronized (Job.ALL) {
+				for (Job j : Job.ALL)
+					if (!j.sub && (j.state == Job.RUNNING || j.state == Job.QUEUED)) act.add(j);
+			}
+			if (act.isEmpty()) {
+				dlBox.setVisibility(View.GONE);
+			} else {
+				while (dlBox.getChildCount() > act.size()) dlBox.removeViewAt(dlBox.getChildCount() - 1);
+				for (int i = 0; i < act.size(); i++) {
+					if (i >= 3) break; // en çok 3 satır
+					View r = (i < dlBox.getChildCount()) ? dlBox.getChildAt(i) : null;
+					if (r == null) {
+						r = dlRow();
+						dlBox.addView(r);
+					}
+					Job j = act.get(i);
+					long tot = Math.max(j.total, j.done);
+					int pm = (j.hls && j.segs > 0) ? j.segsDone * 1000 / j.segs : (tot > 0 ? (int) (j.done * 1000 / tot) : 0);
+					((TextView) r.findViewWithTag("t")).setText(j.title);
+					((TextView) r.findViewWithTag("p")).setText((j.state == Job.QUEUED) ? "Sırada"
+							: (pm / 10) + "% · " + Net.size(j.speed) + "/sn");
+					((android.widget.ProgressBar) r.findViewWithTag("b")).setProgress(pm);
+				}
+				dlBox.setVisibility(View.VISIBLE);
+			}
+			h.postDelayed(this, 1000);
+		}
+	};
+
+	private View dlRow() {
+		LinearLayout r = new LinearLayout(this);
+		r.setOrientation(LinearLayout.VERTICAL);
+		r.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
+		LinearLayout top = new LinearLayout(this);
+		top.setGravity(Gravity.CENTER_VERTICAL);
+		TextView t = Ui.text(this, "", 13, Ui.TEXT, true);
+		t.setTag("t");
+		t.setSingleLine(true);
+		t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+		top.addView(Ui.text(this, "⬇ ", 13, Ui.ACCENT, true));
+		top.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		TextView pc = Ui.text(this, "", 12, Ui.ACCENT, true);
+		pc.setTag("p");
+		pc.setPadding(Ui.dp(this, 8), 0, 0, 0);
+		top.addView(pc);
+		r.addView(top);
+		android.widget.ProgressBar pb = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+		pb.setMax(1000);
+		pb.setTag("b");
+		pb.setProgressDrawable(Ui.bar(this, Ui.ACCENT));
+		LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 5));
+		lp.topMargin = Ui.dp(this, 4);
+		r.addView(pb, lp);
+		return r;
 	}
 
 	@Override
