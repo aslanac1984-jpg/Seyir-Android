@@ -9062,7 +9062,24 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			case 13 -> Park.show(a);
 			case 14 -> Phone.show(a);
 			case 15 -> MsgScreen.show(a);
-			case 16 -> openWeb("https://www.tabii.com/tr", a); // TRT'nin resmi sitesi (üyelikle)
+			case 16 -> {
+				// tabii videoları kopya korumalı: tarayıcıda oynamıyor, yalnız kendi uygulamasında oynuyor
+				Context c = a.getContext();
+				Intent ti = c.getPackageManager().getLaunchIntentForPackage("com.trt.tabii.android");
+				if (a.isCarActivity()) {
+					Toast.makeText(c, "tabii videoları araç ekranında oynatılamıyor. Park halindeyken telefondaki tabii uygulamasından izleyin.",
+							Toast.LENGTH_LONG).show();
+				} else if (ti != null) {
+					c.startActivity(ti.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+				} else {
+					try {
+						c.startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=com.trt.tabii.android"))
+								.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+					} catch (Throwable ex) {
+						openWeb("https://www.tabii.com/tr", a);
+					}
+				}
+			}
 			default -> a.showFragment(R.id.settings_fragment);
 		}
 	}
@@ -14197,8 +14214,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			chips.setOrientation(LinearLayout.HORIZONTAL);
 			chips.setGravity(Gravity.CENTER);
 			chips.setPadding(0, 0, 0, (int) (8 * d));
-			String[][] sc = {{"tabii", "https://www.tabii.com/tr"},
-					{"Hava durumu", "https://www.google.com/search?q=hava+durumu"},
+			String[][] sc = {{"Hava durumu", "https://www.google.com/search?q=hava+durumu"},
 					{"Haberler", "https://news.google.com/?hl=tr&gl=TR&ceid=TR:tr"},
 					{"Akaryakıt", "https://www.google.com/search?q=akaryak%C4%B1t+fiyatlar%C4%B1"},
 					{"Maç sonuçları", "https://www.google.com/search?q=ma%C3%A7+sonu%C3%A7lar%C4%B1"},
@@ -21342,8 +21358,65 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				return pendingCount > 0;
 			}
 
+			// Az istek = kota daha geç dolar, robot sesine daha az düşülür: ilk cümle hemen,
+			// sonra gelen cümleler birleştirilip tek seferde seslendirilir.
+			private static final StringBuilder buf = new StringBuilder();
+			private static final java.util.List<String> bufIds = new java.util.ArrayList<>();
+			private static volatile boolean playing;
+			// Kilit sırası hep SeyirAi → Nat (kilitlenme olmasın)
+			private static final Runnable FLUSH = () -> {
+				synchronized (SeyirAi.class) {
+					flushBuf();
+				}
+			};
+
 			static synchronized void add(String id, String text, boolean flush) {
-				if (flush) stop();
+				if (flush) {
+					stop();
+					buf.setLength(0);
+					bufIds.clear();
+				}
+				if (text == null) { // sıra sonu işareti: önce bekleyen cümleler
+					flushBuf();
+					enqueue(id, null);
+					return;
+				}
+				if (flush || (Q.isEmpty() && !playing && bufIds.isEmpty())) {
+					enqueue(id, text);
+					return;
+				}
+				if (buf.length() > 0) buf.append(' ');
+				buf.append(text);
+				bufIds.add(id);
+				VOICE_H.removeCallbacks(FLUSH);
+				VOICE_H.postDelayed(FLUSH, 500);
+			}
+
+			private static synchronized void flushBuf() {
+				VOICE_H.removeCallbacks(FLUSH);
+				if (bufIds.isEmpty()) return;
+				String last = bufIds.get(bufIds.size() - 1);
+				java.util.List<Runnable> dones = new java.util.ArrayList<>();
+				for (String i : bufIds) {
+					Runnable r = doneFor(i);
+					if (r != null) dones.add(r);
+					textFor(i);
+				}
+				if (!dones.isEmpty()) synchronized (SeyirAi.class) {
+					doneMap.put(last, () -> {
+						for (Runnable r : dones) r.run();
+					});
+				}
+				String text = buf.toString();
+				synchronized (SeyirAi.class) {
+					textMap.put(last, text);
+				}
+				buf.setLength(0);
+				bufIds.clear();
+				enqueue(last, text);
+			}
+
+			private static synchronized void enqueue(String id, String text) {
 				MainActivityDelegate a = Extra.act;
 				String key = (a == null) ? "" : a.getPrefs().getStringPref(GEMINI_KEY).trim();
 				boolean male = (a != null) && a.getPrefs().getBooleanPref(AI_MALE);
@@ -21413,7 +21486,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 							Glow.text(tx);
 						});
 						focus(true);
+						playing = true;
 						play(pcm, (Integer) it[4], g);
+						playing = false;
 					}
 					synchronized (Nat.class) {
 						pendingCount = Math.max(0, pendingCount - 1);
@@ -21429,6 +21504,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			private static void fallback(String id, String text) {
 				VOICE_H.post(() -> {
 					try {
+						// Telefonun sesi de seçili cinsiyette olsun (tek ses)
+						if (Extra.act != null) applyGender(Extra.act);
 						if ((tts != null) && ttsReady)
 							tts.speak(text, android.speech.tts.TextToSpeech.QUEUE_ADD, null, id);
 						else {
