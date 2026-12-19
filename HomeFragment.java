@@ -20770,6 +20770,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			o.ctitle = "Erkek sesi";
 			o.csubtitle = "Kapalıysa kadın sesi. Sesle de: \"Jarvis, erkek sesine geç\" / \"kadın sesine geç\"";
 		});
+		ai.addBooleanPref(o -> {
+			o.store = store;
+			o.pref = SeyirAi.AI_NATURAL;
+			o.ctitle = "Doğal ses (Gemini)";
+			o.csubtitle = "Asistan insan gibi, sıcak ve akıcı bir sesle konuşur (internet ve Gemini anahtarı gerekir). "
+					+ "Olmazsa kendiliğinden telefonun sesine döner. Kapalıysa her zaman telefonun sesi";
+		});
 		ai.addIntPref(o -> {
 			o.store = store;
 			o.pref = SeyirAi.AI_RATE;
@@ -21218,6 +21225,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (done != null) doneMap.put(id, done);
 			textMap.put(id, part);
 			speaking = true;
+			if (Nat.use()) {
+				Nat.add(id, part, flush);
+				return;
+			}
 			if (flush) try {
 				MainActivityDelegate ra = Extra.act;
 				if (ra != null) tts.setSpeechRate(Math.max(50, Math.min(160, ra.getPrefs().getIntPref(AI_RATE))) / 100f);
@@ -21237,7 +21248,268 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private static synchronized void sayEnd(Runnable done) {
 			String id = "seyir" + (++uttId);
 			doneMap.put(id, done);
+			if (Nat.busy()) {
+				Nat.add(id, null, false);
+				return;
+			}
 			tts.playSilentUtterance(1, android.speech.tts.TextToSpeech.QUEUE_ADD, id);
+		}
+
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> AI_NATURAL =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_AI_NATURAL", true);
+
+		/** Konuşmayı hemen kes (telefon sesi + doğal ses). */
+		static void hush() {
+			Nat.stop();
+			try {
+				if (tts != null) tts.stop();
+			} catch (Throwable ignore) {
+			}
+		}
+
+		/**
+		 * Doğal ses: cümleler Gemini'nin konuşma modeliyle insan gibi seslendirilir (sıcak, akıcı).
+		 * Bir sonraki cümle, önceki okunurken hazırlanır. Hata / yavaşlıkta 5 dk telefonun sesine döner.
+		 */
+		static final class Nat {
+			private static final String[] MODELS = {"gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts"};
+			private static final java.util.concurrent.ExecutorService NET = java.util.concurrent.Executors.newFixedThreadPool(2);
+			private static final java.util.concurrent.LinkedBlockingQueue<Object[]> Q = new java.util.concurrent.LinkedBlockingQueue<>();
+			private static volatile int gen;
+			private static volatile long failUntil;
+			private static volatile int modelIx;
+			private static volatile int pendingCount;
+			private static volatile android.media.AudioTrack track;
+			private static Thread player;
+			private static Object focusReq;
+
+			static boolean use() {
+				if (System.currentTimeMillis() < failUntil) return false;
+				MainActivityDelegate a = Extra.act;
+				if (a == null) return false;
+				try {
+					if (!a.getPrefs().getBooleanPref(AI_NATURAL)) return false;
+					String k = a.getPrefs().getStringPref(GEMINI_KEY);
+					return (k != null) && !k.trim().isEmpty();
+				} catch (Throwable ex) {
+					return false;
+				}
+			}
+
+			static boolean busy() {
+				return pendingCount > 0;
+			}
+
+			static synchronized void add(String id, String text, boolean flush) {
+				if (flush) stop();
+				MainActivityDelegate a = Extra.act;
+				String key = (a == null) ? "" : a.getPrefs().getStringPref(GEMINI_KEY).trim();
+				boolean male = (a != null) && a.getPrefs().getBooleanPref(AI_MALE);
+				int rate = (a == null) ? 92 : a.getPrefs().getIntPref(AI_RATE);
+				final int g = gen;
+				java.util.concurrent.Future<byte[]> f = (text == null) ? null : NET.submit(() -> (g == gen) ? synth(key, text, male) : null);
+				pendingCount++;
+				Q.add(new Object[]{id, text, f, g, rate});
+				if (player == null) {
+					player = new Thread(Nat::loop, "seyir-natural-voice");
+					player.setDaemon(true);
+					player.start();
+				}
+			}
+
+			static synchronized void stop() {
+				gen++;
+				for (Object[] it; (it = Q.poll()) != null; ) {
+					if (it[2] instanceof java.util.concurrent.Future<?> f) f.cancel(true);
+				}
+				pendingCount = 0;
+				android.media.AudioTrack t = track;
+				if (t != null) try {
+					t.pause();
+					t.flush();
+				} catch (Throwable ignore) {
+				}
+				speaking = false;
+			}
+
+			@SuppressWarnings("unchecked")
+			private static void loop() {
+				for (; ; ) {
+					Object[] it;
+					try {
+						it = Q.poll(20, java.util.concurrent.TimeUnit.SECONDS);
+					} catch (InterruptedException ex) {
+						continue;
+					}
+					if (it == null) {
+						focus(false);
+						continue;
+					}
+					String id = (String) it[0];
+					String text = (String) it[1];
+					int g = (Integer) it[3];
+					if (g != gen) continue;
+					byte[] pcm = null;
+					if (text != null) {
+						try {
+							pcm = ((java.util.concurrent.Future<byte[]>) it[2]).get(9, java.util.concurrent.TimeUnit.SECONDS);
+						} catch (Throwable ignore) {
+						}
+						if (g != gen) continue;
+						if (pcm == null) { // olmadı: bu ve sonraki cümleler telefonun sesiyle
+							failUntil = System.currentTimeMillis() + 5 * 60000;
+							fallback(id, text);
+							synchronized (Nat.class) {
+								pendingCount = Math.max(0, pendingCount - 1);
+							}
+							continue;
+						}
+						speaking = true;
+						String tx = textFor(id);
+						if (tx != null) VOICE_H.post(() -> {
+							Glow.mode(Glow.TALK);
+							Glow.text(tx);
+						});
+						focus(true);
+						play(pcm, (Integer) it[4], g);
+					}
+					synchronized (Nat.class) {
+						pendingCount = Math.max(0, pendingCount - 1);
+						if (pendingCount == 0) speaking = false;
+					}
+					if (g != gen) continue;
+					Runnable r = doneFor(id);
+					if (r != null) VOICE_H.post(r);
+					if (Q.isEmpty()) focus(false);
+				}
+			}
+
+			private static void fallback(String id, String text) {
+				VOICE_H.post(() -> {
+					try {
+						if ((tts != null) && ttsReady)
+							tts.speak(text, android.speech.tts.TextToSpeech.QUEUE_ADD, null, id);
+						else {
+							Runnable r = doneFor(id);
+							if (r != null) r.run();
+						}
+					} catch (Throwable ex) {
+						Runnable r = doneFor(id);
+						if (r != null) r.run();
+					}
+				});
+			}
+
+			private static void focus(boolean on) {
+				try {
+					var am = (android.media.AudioManager) me.aap.fermata.FermataApplication.get().getSystemService(Context.AUDIO_SERVICE);
+					if (android.os.Build.VERSION.SDK_INT < 26) return;
+					if (on) {
+						if (focusReq != null) return;
+						var fr = new android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+								.setAudioAttributes(attrs()).build();
+						am.requestAudioFocus(fr);
+						focusReq = fr;
+					} else if (focusReq != null) {
+						am.abandonAudioFocusRequest((android.media.AudioFocusRequest) focusReq);
+						focusReq = null;
+					}
+				} catch (Throwable ignore) {
+				}
+			}
+
+			private static android.media.AudioAttributes attrs() {
+				// Araç ekranında da duyulsun: navigasyon sesi gibi (müzik kısılır)
+				return new android.media.AudioAttributes.Builder()
+						.setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+						.setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build();
+			}
+
+			private static void play(byte[] pcm, int rate, int g) {
+				int sr = 24000;
+				android.media.AudioTrack t = null;
+				try {
+					int min = android.media.AudioTrack.getMinBufferSize(sr, android.media.AudioFormat.CHANNEL_OUT_MONO,
+							android.media.AudioFormat.ENCODING_PCM_16BIT);
+					t = new android.media.AudioTrack(attrs(), new android.media.AudioFormat.Builder().setSampleRate(sr)
+							.setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO)
+							.setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).build(),
+							Math.max(min, 8192), android.media.AudioTrack.MODE_STREAM, android.media.AudioManager.AUDIO_SESSION_ID_GENERATE);
+					// Ayarlardaki konuşma hızı (92 = doğal sesin normali)
+					float sp = Math.max(0.7f, Math.min(1.5f, rate / 92f));
+					if (Math.abs(sp - 1f) > 0.02f) t.setPlaybackParams(new android.media.PlaybackParams().setSpeed(sp).setPitch(1f));
+					track = t;
+					t.play();
+					int off = 0;
+					while ((off < pcm.length) && (g == gen)) {
+						int w = t.write(pcm, off, Math.min(4096, pcm.length - off));
+						if (w <= 0) break;
+						off += w;
+					}
+					int frames = pcm.length / 2;
+					long end = System.currentTimeMillis() + (long) (frames * 1000L / sr / sp) + 1500;
+					while ((g == gen) && (t.getPlaybackHeadPosition() < frames) && (System.currentTimeMillis() < end))
+						Thread.sleep(40);
+				} catch (Throwable ignore) {
+				} finally {
+					track = null;
+					if (t != null) try {
+						t.stop();
+						t.release();
+					} catch (Throwable ignore) {
+					}
+				}
+			}
+
+			private static byte[] synth(String key, String text, boolean male) throws Exception {
+				String clean = text.replace("*", "").trim();
+				if (clean.isEmpty()) return new byte[0];
+				for (int tries = 0; tries < MODELS.length; tries++) {
+					String model = MODELS[modelIx];
+					java.net.URL u = new java.net.URL("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent");
+					java.net.HttpURLConnection c = (java.net.HttpURLConnection) u.openConnection();
+					c.setRequestMethod("POST");
+					c.setRequestProperty("x-goog-api-key", key);
+					c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+					c.setConnectTimeout(5000);
+					c.setReadTimeout(9000);
+					c.setDoOutput(true);
+					String prompt = "Aşağıdaki Türkçe metni sıcak, samimi, kibar ve hafif gülümseyen bir sesle, "
+							+ "yol arkadaşıyla sohbet eder gibi doğal ve akıcı oku. Yalnızca metni oku:\n" + clean;
+					org.json.JSONObject body = new org.json.JSONObject()
+							.put("contents", new org.json.JSONArray().put(new org.json.JSONObject().put("parts",
+									new org.json.JSONArray().put(new org.json.JSONObject().put("text", prompt)))))
+							.put("generationConfig", new org.json.JSONObject()
+									.put("responseModalities", new org.json.JSONArray().put("AUDIO"))
+									.put("speechConfig", new org.json.JSONObject().put("voiceConfig", new org.json.JSONObject()
+											.put("prebuiltVoiceConfig", new org.json.JSONObject()
+													.put("voiceName", male ? "Achird" : "Sulafat")))));
+					try (java.io.OutputStream os = c.getOutputStream()) {
+						os.write(body.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+					}
+					int code = c.getResponseCode();
+					if ((code == 404) || (code == 400)) { // bu model yok: diğerini dene
+						modelIx = (modelIx + 1) % MODELS.length;
+						continue;
+					}
+					if ((code < 200) || (code >= 300)) return null;
+					StringBuilder sb = new StringBuilder();
+					try (java.io.BufferedReader r = new java.io.BufferedReader(
+							new java.io.InputStreamReader(c.getInputStream(), java.nio.charset.StandardCharsets.UTF_8))) {
+						char[] buf = new char[16384];
+						for (int n; (n = r.read(buf)) > 0; ) sb.append(buf, 0, n);
+					}
+					var parts = new org.json.JSONObject(sb.toString()).getJSONArray("candidates").getJSONObject(0)
+							.getJSONObject("content").getJSONArray("parts");
+					java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+					for (int i = 0; i < parts.length(); i++) {
+						var d = parts.getJSONObject(i).optJSONObject("inlineData");
+						if (d != null) out.write(android.util.Base64.decode(d.getString("data"), android.util.Base64.DEFAULT));
+					}
+					return (out.size() > 0) ? out.toByteArray() : null;
+				}
+				return null;
+			}
 		}
 
 		// ---- Karşılama ----
@@ -21304,6 +21576,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					.append("nazik, samimi ve hafif esprili konuş, gerekirse 'efendim' de. Kendini Gemini ya da Google olarak değil ")
 					.append(nm).append(" olarak tanıt. Bu karşılıklı bir sohbet: önceki mesajları hatırla, kullanıcı hal hatır sorarsa ")
 					.append("sen de ona sor ve cevabını bekle; sohbete doğal ve kısa devam et. ");
+			sb.append("Konuşma tarzın: akıcı, doğal ve sıcak bir sohbet Türkçesi kullan; yanındaki yol arkadaşıyla konuşur gibi. ")
+					.append("Kalıp, robot gibi cümlelerden ('Elbette, işte bilgiler', 'Size nasıl yardımcı olabilirim') kaçın; her seferinde ")
+					.append("aynı girişi yapma, cümlelerini çeşitlendir. Kibarlığı hiç bırakma. Yeri gelince ince, zararsız bir espri ya da ")
+					.append("tatlı bir takılma yap, ama ciddi, üzücü ya da güvenlikle ilgili konularda espri yapma, ciddi ve net ol. ")
+					.append("Cevapların sesli okunacak: sembol, parantez, liste, kısaltma kullanma; sayıları ve saatleri konuşur gibi yaz. ");
 			sb.append(SYSTEM.replace("Sen 'Seyir' adlı araç içi sesli asistansın. ", ""));
 			java.util.Calendar c = java.util.Calendar.getInstance();
 			sb.append(" Şu an: ").append(new java.text.SimpleDateFormat("d MMMM yyyy EEEE, HH:mm", TR).format(c.getTime())).append(".");
@@ -21897,7 +22174,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			static void end() {
 				Ear.stop();
 				try {
-					if (speaking && (tts != null)) tts.stop();
+					if (speaking) hush();
 				} catch (Throwable ignore) {
 				}
 				quiet = 0;
@@ -23812,7 +24089,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				return;
 			}
 			try {
-				if (speaking && (tts != null)) tts.stop();
+				if (speaking) hush();
 			} catch (Throwable ignore) {
 			}
 			quiet = 0;
