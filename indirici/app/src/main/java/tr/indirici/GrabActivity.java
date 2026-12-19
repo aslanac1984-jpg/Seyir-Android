@@ -76,8 +76,7 @@ public class GrabActivity extends Activity {
 	@Override
 	protected void onCreate(Bundle b) {
 		super.onCreate(b);
-		getWindow().setStatusBarColor(Ui.BG);
-		getWindow().setNavigationBarColor(Ui.BG);
+		Ui.lightBars(this, Ui.BG);
 		root = new FrameLayout(this);
 		LinearLayout col = new LinearLayout(this);
 		col.setOrientation(LinearLayout.VERTICAL);

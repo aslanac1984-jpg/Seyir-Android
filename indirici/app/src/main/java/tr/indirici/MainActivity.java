@@ -7,6 +7,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -40,83 +41,162 @@ public class MainActivity extends Activity {
 	private final java.util.LinkedHashSet<Long> sel = new java.util.LinkedHashSet<>();
 	private LinearLayout selBar;
 	private TextView selText;
+	private LinearLayout col;
+	private TextView tabA, tabD, hint;
+	private int tab = -1; // 0: iniyor, 1: tamamlanan
+
+	private void setTab(int t) {
+		tab = t;
+		sel.clear();
+		rows.clear();
+		render();
+	}
+
+	/** Panodaki bağlantıyı kutuya koyup sayfayı aç. */
+	private void pasteClip() {
+		try {
+			ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+			ClipData cd = cm.getPrimaryClip();
+			CharSequence t = (cd == null || cd.getItemCount() == 0) ? null : cd.getItemAt(0).getText();
+			String s = (t == null) ? "" : t.toString().trim();
+			if (!s.startsWith("http")) {
+				Toast.makeText(this, "Panoda bağlantı yok. Önce video sayfasının adresini kopyalayın.", Toast.LENGTH_LONG).show();
+				return;
+			}
+			url.setText(s);
+			openPage(s);
+		} catch (Exception e) {
+			Toast.makeText(this, "Pano okunamadı", Toast.LENGTH_SHORT).show();
+		}
+	}
 
 	@Override
 	protected void onCreate(Bundle b) {
 		super.onCreate(b);
 		Job.load(this);
-		getWindow().setStatusBarColor(Ui.BG);
-		getWindow().setNavigationBarColor(Ui.BG);
 		ScrollView sv = new ScrollView(this);
 		sv.setBackgroundColor(Ui.BG);
-		LinearLayout col = new LinearLayout(this);
-		col.setOrientation(LinearLayout.VERTICAL);
-		int p = Ui.dp(this, 16);
-		col.setPadding(p, p, p, p);
-		sv.addView(col);
+		sv.setFillViewport(true);
+		LinearLayout page = new LinearLayout(this);
+		page.setOrientation(LinearLayout.VERTICAL);
+		sv.addView(page);
 		setContentView(sv);
+		Ui.lightBars(this, Ui.CARD);
+
+		// ---- Üst beyaz panel (alt köşeleri yuvarlak) ----
+		LinearLayout top = new LinearLayout(this);
+		top.setOrientation(LinearLayout.VERTICAL);
+		int px = Ui.dp(this, 22);
+		top.setPadding(px, Ui.dp(this, 18), px, Ui.dp(this, 18));
+		android.graphics.drawable.GradientDrawable tb = new android.graphics.drawable.GradientDrawable();
+		tb.setColor(Ui.CARD);
+		float r = Ui.dp(this, 28);
+		tb.setCornerRadii(new float[]{0, 0, 0, 0, r, r, r, r});
+		top.setBackground(tb);
+		page.addView(top);
 
 		LinearLayout head = new LinearLayout(this);
 		head.setGravity(Gravity.CENTER_VERTICAL);
-		head.addView(Ui.text(this, "Video İndirici", 26, Ui.TEXT, true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-		TextView gear = Ui.text(this, "⚙", 26, Ui.TEXT, false);
-		gear.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 4), 0);
+		LinearLayout hl = new LinearLayout(this);
+		hl.setOrientation(LinearLayout.VERTICAL);
+		hl.addView(Ui.text(this, "Video İndirici", 13, Ui.DIM, true));
+		TextView ttl = Ui.text(this, "Ne indirelim?", 24, Ui.TEXT, true);
+		ttl.setPadding(0, Ui.dp(this, 2), 0, 0);
+		hl.addView(ttl);
+		head.addView(hl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		TextView gear = Ui.text(this, "⚙", 20, 0xFF334155, false);
+		gear.setGravity(Gravity.CENTER);
+		gear.setBackground(Ui.outline(this, Ui.CARD, Ui.LINE, 22));
 		gear.setContentDescription("Ayarlar");
 		gear.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
-		head.addView(gear);
-		col.addView(head);
-		TextView sub = Ui.text(this, "Film ve video sitelerindeki videoları indirir. Sosyal medya siteleri desteklenmez.", 14, Ui.DIM, false);
-		sub.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 14));
-		col.addView(sub);
+		head.addView(gear, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
+		top.addView(head);
 
-		// Adres kutusu
+		// Adres kutusu: gri hap, içinde sağda mavi "İndir"
 		LinearLayout box = new LinearLayout(this);
 		box.setGravity(Gravity.CENTER_VERTICAL);
+		box.setBackground(Ui.round(this, Ui.FIELD, 28));
+		box.setPadding(Ui.dp(this, 16), Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6));
 		url = new EditText(this);
-		url.setHint("Sayfa adresini yapıştırın");
+		url.setHint("Bağlantıyı yapıştırın");
 		url.setSingleLine(true);
+		url.setTextSize(15);
 		url.setTextColor(Ui.TEXT);
 		url.setHintTextColor(Ui.DIM);
 		url.setInputType(InputType.TYPE_TEXT_VARIATION_URI);
 		url.setImeOptions(EditorInfo.IME_ACTION_GO);
-		url.setBackground(Ui.round(this, Ui.CARD, 12));
-		url.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12));
+		url.setBackground(null);
+		url.setPadding(0, 0, Ui.dp(this, 8), 0);
 		url.setOnEditorActionListener((v, id, e) -> {
 			openPage(url.getText().toString());
 			return true;
 		});
 		box.addView(url, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-		TextView go = Ui.button(this, "Aç", Ui.ACCENT);
+		TextView go = Ui.button(this, "İndir", Ui.ACCENT);
 		go.setOnClickListener(v -> openPage(url.getText().toString()));
-		LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-		gl.leftMargin = Ui.dp(this, 8);
-		box.addView(go, gl);
-		col.addView(box);
-		clipHint = Ui.text(this, "", 14, Ui.ACCENT, true);
-		clipHint.setPadding(Ui.dp(this, 4), Ui.dp(this, 8), 0, 0);
+		box.addView(go);
+		LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+		bl.topMargin = Ui.dp(this, 16);
+		top.addView(box, bl);
+
+		// Hızlı düğmeler
+		LinearLayout chips = new LinearLayout(this);
+		TextView paste = Ui.chip(this, "Panodan yapıştır", Ui.SOFT_BLUE, 0xFF1D4ED8);
+		paste.setOnClickListener(v -> pasteClip());
+		chips.addView(paste);
+		TextView how = Ui.chip(this, "Nasıl çalışır?", Ui.FIELD, 0xFF334155);
+		how.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("Nasıl çalışır?")
+				.setMessage("1. Tarayıcıda video sayfasını açın.\n2. Kenardaki ⬇ düğmesine ya da Paylaş → Video İndirici'ye basın.\n"
+						+ "3. Videoyu oynatın, altta \"İndir\" çıkar; kaliteyi seçin.\n\nYa da sayfa adresini buraya yapıştırıp İndir'e basın.\n\n"
+						+ "Sosyal medya sitelerinden indirme yapılmaz.")
+				.setPositiveButton("Tamam", null).show());
+		LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+		hp.leftMargin = Ui.dp(this, 8);
+		chips.addView(how, hp);
+		LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+		cl.topMargin = Ui.dp(this, 12);
+		top.addView(chips, cl);
+		clipHint = Ui.text(this, "", 13, Ui.ACCENT, true);
+		clipHint.setPadding(Ui.dp(this, 4), Ui.dp(this, 10), 0, 0);
 		clipHint.setVisibility(View.GONE);
-		col.addView(clipHint);
+		top.addView(clipHint);
+
+		// ---- Alt kısım ----
+		LinearLayout col = new LinearLayout(this);
+		col.setOrientation(LinearLayout.VERTICAL);
+		col.setPadding(px, Ui.dp(this, 6), px, Ui.dp(this, 22));
+		page.addView(col);
+		this.col = col;
 
 		// Kurulum kartları
 		setup = new LinearLayout(this);
 		setup.setOrientation(LinearLayout.VERTICAL);
-		setup.setPadding(0, Ui.dp(this, 14), 0, 0);
 		col.addView(setup);
 
-		TextView lh = Ui.text(this, "İndirilenler", 19, Ui.TEXT, true);
-		lh.setPadding(0, Ui.dp(this, 18), 0, Ui.dp(this, 4));
-		col.addView(lh);
+		// Sekmeler: İniyor / Tamamlanan
+		LinearLayout tabs = new LinearLayout(this);
+		tabs.setPadding(0, Ui.dp(this, 16), 0, Ui.dp(this, 4));
+		tabA = Ui.chip(this, "İniyor", Ui.TEXT, Color.WHITE);
+		tabD = Ui.chip(this, "Tamamlanan", Ui.CARD, 0xFF334155);
+		tabA.setOnClickListener(v -> setTab(0));
+		tabD.setOnClickListener(v -> setTab(1));
+		tabs.addView(tabA);
+		LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+		tp.leftMargin = Ui.dp(this, 8);
+		tabs.addView(tabD, tp);
+		col.addView(tabs);
+
 		selBar = new LinearLayout(this);
 		selBar.setGravity(Gravity.CENTER_VERTICAL);
-		selBar.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 8));
-		selBar.setBackground(Ui.round(this, 0xFF1E3A5F, 12));
+		selBar.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8));
+		selBar.setBackground(Ui.round(this, Ui.SEL, 20));
 		selText = Ui.text(this, "", 14, Ui.TEXT, true);
 		selBar.addView(selText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 		TextView mg = Ui.button(this, "Birleştir", Ui.GREEN);
 		mg.setOnClickListener(v -> merge());
 		selBar.addView(mg);
 		TextView cn = Ui.text(this, "İptal", 14, Ui.TEXT, true);
-		cn.setPadding(Ui.dp(this, 14), Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6));
+		cn.setPadding(Ui.dp(this, 14), Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6));
 		cn.setOnClickListener(v -> {
 			sel.clear();
 			rows.clear();
@@ -124,13 +204,18 @@ public class MainActivity extends Activity {
 		});
 		selBar.addView(cn);
 		selBar.setVisibility(View.GONE);
-		col.addView(selBar);
-		TextView hint = Ui.text(this, "Parçalı bölümleri birleştirmek için bitmiş bir videoya basılı tutun.", 12, Ui.DIM, false);
-		hint.setPadding(0, 0, 0, Ui.dp(this, 2));
-		col.addView(hint);
+		LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+		sl.topMargin = Ui.dp(this, 8);
+		col.addView(selBar, sl);
 		list = new LinearLayout(this);
 		list.setOrientation(LinearLayout.VERTICAL);
 		col.addView(list);
+		hint = Ui.text(this, "Parçalı bölümleri birleştirmek için bitmiş bir videoya basılı tutun.", 12, Ui.DIM, false);
+		hint.setPadding(Ui.dp(this, 4), Ui.dp(this, 10), 0, 0);
+		col.addView(hint);
+		TextView note = Ui.text(this, "Film ve video sitelerindeki videoları indirir. Sosyal medya siteleri desteklenmez.", 12, Ui.DIM, false);
+		note.setPadding(Ui.dp(this, 4), Ui.dp(this, 6), 0, 0);
+		col.addView(note);
 
 		if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
 			requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
@@ -153,7 +238,7 @@ public class MainActivity extends Activity {
 				TextView ct = Ui.text(this, "Son çökme kaydı (ekran görüntüsü alıp gönderin):\n" + txt, 11, Ui.AMBER, false);
 				ct.setTextIsSelectable(true);
 				ct.setPadding(0, Ui.dp(this, 12), 0, 0);
-				col.addView(ct, 3);
+				col.addView(ct, 0);
 			} catch (Exception ignore) {
 			}
 		}
@@ -196,7 +281,7 @@ public class MainActivity extends Activity {
 			String s = t.toString().trim();
 			if (!s.startsWith("http") || s.contains(" ")) return;
 			if (Net.blocked(s)) return;
-			clipHint.setText("📋 Kopyalanan link: " + (s.length() > 60 ? s.substring(0, 60) + "…" : s) + "  · Aç");
+			clipHint.setText("Kopyalanan bağlantı: " + (s.length() > 60 ? s.substring(0, 60) + "…" : s) + "  · Aç ›");
 			clipHint.setVisibility(View.VISIBLE);
 			clipHint.setOnClickListener(v -> openPage(s));
 		} catch (Exception ignore) {
@@ -229,9 +314,7 @@ public class MainActivity extends Activity {
 						}
 					}));
 		}
-		TextView tip = Ui.text(this, "Tarayıcıda kenardaki ⬇'ya ya da Paylaş → Video İndirici'ye basın. Ayarlar için sağ üstteki ⚙.", 13, Ui.DIM, false);
-		tip.setPadding(0, Ui.dp(this, 8), 0, 0);
-		setup.addView(tip);
+
 	}
 
 	private View toggle(String title, String sub, android.content.SharedPreferences sp, String key, boolean def) {
@@ -256,9 +339,12 @@ public class MainActivity extends Activity {
 	private View card(String title, String body, String btn, View.OnClickListener l) {
 		LinearLayout c = new LinearLayout(this);
 		c.setOrientation(LinearLayout.VERTICAL);
-		int p = Ui.dp(this, 14);
+		int p = Ui.dp(this, 16);
 		c.setPadding(p, p, p, p);
-		c.setBackground(Ui.round(this, Ui.CARD, 14));
+		c.setBackground(Ui.outline(this, 0xFFFFFBEB, 0xFFFDE68A, 20));
+		LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+		clp.topMargin = Ui.dp(this, 14);
+		c.setLayoutParams(clp);
 		c.addView(Ui.text(this, title, 16, Ui.TEXT, true));
 		TextView bt = Ui.text(this, body, 14, Ui.DIM, false);
 		bt.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 10));
@@ -278,16 +364,36 @@ public class MainActivity extends Activity {
 	};
 
 	private void render() {
-		List<Job> l;
+		List<Job> all, l = new ArrayList<>();
 		synchronized (Job.ALL) {
-			l = new ArrayList<>(Job.ALL);
+			all = new ArrayList<>(Job.ALL);
 		}
+		int na = 0, nd = 0;
+		for (Job j : all) if (j.state == Job.DONE) nd++;
+		else na++;
+		if (tab < 0) tab = (na > 0) ? 0 : 1;
+		for (Job j : all) if ((j.state == Job.DONE) == (tab == 1)) l.add(j);
+		tabA.setText("İniyor · " + na);
+		tabD.setText("Tamamlanan · " + nd);
+		tabA.setBackground(tab == 0 ? Ui.round(this, Ui.TEXT, 20) : Ui.outline(this, Ui.CARD, Ui.LINE, 20));
+		tabA.setTextColor(tab == 0 ? Color.WHITE : 0xFF334155);
+		tabD.setBackground(tab == 1 ? Ui.round(this, Ui.TEXT, 20) : Ui.outline(this, Ui.CARD, Ui.LINE, 20));
+		tabD.setTextColor(tab == 1 ? Color.WHITE : 0xFF334155);
+		hint.setVisibility((tab == 1 && nd > 1) ? View.VISIBLE : View.GONE);
 		if (l.isEmpty()) {
 			list.removeAllViews();
 			rows.clear();
-			TextView e = Ui.text(this, "Henüz indirme yok. Bir sayfa açıp videoyu oynatın, altta \"İndir\" çıkar.", 14, Ui.DIM, false);
-			e.setPadding(0, Ui.dp(this, 8), 0, 0);
+			String m = all.isEmpty() ? "Henüz indirme yok. Bir sayfa açıp videoyu oynatın, altta \"İndir\" çıkar."
+					: (tab == 0) ? "Şu an inen video yok." : "Henüz biten video yok.";
+			TextView e = Ui.text(this, m, 14, Ui.DIM, false);
+			e.setGravity(Gravity.CENTER);
+			e.setPadding(Ui.dp(this, 16), Ui.dp(this, 28), Ui.dp(this, 16), Ui.dp(this, 28));
+			LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+			elp.topMargin = Ui.dp(this, 10);
+			e.setLayoutParams(elp);
+			e.setBackground(Ui.round(this, Ui.CARD, 20));
 			list.addView(e);
+			selBar.setVisibility(View.GONE);
 			return;
 		}
 		// Sıra değiştiyse baştan kur
@@ -310,30 +416,56 @@ public class MainActivity extends Activity {
 	private View row(Job j) {
 		LinearLayout c = new LinearLayout(this);
 		c.setOrientation(LinearLayout.VERTICAL);
-		int p = Ui.dp(this, 12);
-		c.setPadding(p, p, p, p);
-		c.setBackground(Ui.round(this, Ui.CARD, 14));
+		int p = Ui.dp(this, 14);
+		c.setPadding(p, p, p, Ui.dp(this, 10));
+		c.setBackground(Ui.round(this, Ui.CARD, 20));
+		c.setElevation(Ui.dp(this, 1));
 		LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-		lp.topMargin = Ui.dp(this, 8);
+		lp.topMargin = Ui.dp(this, 10);
 		c.setLayoutParams(lp);
-		TextView t = Ui.text(this, (j.sub ? "Altyazı: " : "") + j.title, j.sub ? 14 : 16, Ui.TEXT, true);
+		LinearLayout line = new LinearLayout(this);
+		line.setGravity(Gravity.CENTER_VERTICAL);
+		TextView ic = Ui.text(this, j.sub ? "CC" : "▶", j.sub ? 12 : 16, Ui.ACCENT, true);
+		ic.setGravity(Gravity.CENTER);
+		ic.setTag("ic");
+		ic.setBackground(Ui.round(this, Ui.SOFT_BLUE, 14));
+		line.addView(ic, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
+		LinearLayout mid = new LinearLayout(this);
+		mid.setOrientation(LinearLayout.VERTICAL);
+		mid.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 8), 0);
+		TextView t = Ui.text(this, (j.sub ? "Altyazı: " : "") + j.title, 15, Ui.TEXT, true);
 		t.setMaxLines(2);
-		c.addView(t);
+		t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+		mid.addView(t);
+		TextView st = Ui.text(this, "", 12, Ui.DIM, false);
+		st.setTag("st");
+		st.setPadding(0, Ui.dp(this, 2), 0, 0);
+		mid.addView(st);
+		line.addView(mid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		TextView pc = Ui.text(this, "", 15, Ui.ACCENT, true);
+		pc.setTag("pc");
+		line.addView(pc);
+		c.addView(line);
 		ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
 		pb.setMax(1000);
 		pb.setTag("pb");
-		c.addView(pb, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 14)));
+		pb.setProgressDrawable(Ui.bar(this, Ui.ACCENT));
+		LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 8));
+		pl.topMargin = Ui.dp(this, 12);
+		c.addView(pb, pl);
 		LinearLayout bot = new LinearLayout(this);
-		bot.setGravity(Gravity.CENTER_VERTICAL);
-		TextView st = Ui.text(this, "", 13, Ui.DIM, false);
-		st.setTag("st");
-		bot.addView(st, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		bot.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+		bot.setPadding(0, Ui.dp(this, 6), 0, 0);
 		TextView act = Ui.text(this, "", 14, Ui.ACCENT, true);
 		act.setTag("act");
-		act.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
+		act.setMinHeight(Ui.dp(this, 40));
+		act.setGravity(Gravity.CENTER);
+		act.setPadding(Ui.dp(this, 14), Ui.dp(this, 6), Ui.dp(this, 14), Ui.dp(this, 6));
 		bot.addView(act);
 		TextView del = Ui.text(this, "Sil", 14, Ui.RED, true);
-		del.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6));
+		del.setMinHeight(Ui.dp(this, 40));
+		del.setGravity(Gravity.CENTER);
+		del.setPadding(Ui.dp(this, 14), Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6));
 		del.setOnClickListener(v -> new AlertDialog.Builder(this)
 				.setMessage((j.state == Job.DONE) ? "Listeden kaldırılsın mı? (İndirilen dosya silinmez)" : "İndirme iptal edilsin mi?")
 				.setPositiveButton("Evet", (d, w) -> {
@@ -423,9 +555,9 @@ public class MainActivity extends Activity {
 
 	private void update(Job j, View r) {
 		if (r == null) return;
-		r.setBackground(Ui.round(this, sel.contains(j.id) ? 0xFF1E3A5F : Ui.CARD, 14));
+		r.setBackground(sel.contains(j.id) ? Ui.outline(this, Ui.SEL, Ui.ACCENT, 20) : Ui.round(this, Ui.CARD, 20));
 		ProgressBar pb = r.findViewWithTag("pb");
-		TextView st = r.findViewWithTag("st"), act = r.findViewWithTag("act");
+		TextView st = r.findViewWithTag("st"), act = r.findViewWithTag("act"), pc = r.findViewWithTag("pc"), ic = r.findViewWithTag("ic");
 		long tot = Math.max(j.total, j.done);
 		int pm = (tot > 0) ? (int) (j.done * 1000 / tot) : 0;
 		String s;
@@ -464,9 +596,25 @@ public class MainActivity extends Activity {
 				act.setText("Devam");
 				act.setOnClickListener(v -> DownloadService.resume(this, j));
 		}
+		// Renk: bitti yeşil, hata kırmızı, iniyor mavi, durdu gri
+		int ink = (j.state == Job.DONE) ? Ui.GREEN : (j.state == Job.ERROR) ? Ui.RED
+				: (j.state == Job.RUNNING || j.state == Job.QUEUED) ? Ui.ACCENT : Ui.DIM;
+		if (!Integer.valueOf(ink).equals(pb.getTag(R_INK))) {
+			pb.setTag(R_INK, ink);
+			pb.setProgressDrawable(Ui.bar(this, ink));
+			ic.setTextColor(ink);
+			ic.setBackground(Ui.round(this, (ink == Ui.GREEN) ? Ui.SOFT_GREEN : (ink == Ui.RED) ? 0xFFFEF2F2 : Ui.SOFT_BLUE, 14));
+			pc.setTextColor(ink);
+			act.setBackground(Ui.round(this, (ink == Ui.GREEN) ? Ui.SOFT_GREEN : Ui.SOFT_BLUE, 20));
+			act.setTextColor((ink == Ui.GREEN) ? Ui.GREEN : Ui.ACCENT);
+		}
+		act.setVisibility(act.getText().length() == 0 ? View.GONE : View.VISIBLE);
 		pb.setProgress(pm);
-		st.setText(s);
+		pc.setText((pm / 10) + "%");
+		st.setText(s.replace("✓ ", ""));
 	}
+
+	private static final int R_INK = 0x7f0a0001;
 
 	/** Uygulama içi oynatıcı (kaldığı yer, altyazı). Oynat'a basılı tutunca başka uygulama. */
 	private void play(Job j) {

@@ -21,8 +21,7 @@ public class SettingsActivity extends Activity {
 	@Override
 	protected void onCreate(Bundle b) {
 		super.onCreate(b);
-		getWindow().setStatusBarColor(Ui.BG);
-		getWindow().setNavigationBarColor(Ui.BG);
+		Ui.lightBars(this, Ui.BG);
 		ScrollView sv = new ScrollView(this);
 		sv.setBackgroundColor(Ui.BG);
 		col = new LinearLayout(this);
