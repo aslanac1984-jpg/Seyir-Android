@@ -149,6 +149,15 @@ public class GrabActivity extends Activity {
 		adBlock = Prefs.ads(this);
 		WebSettings s = web.getSettings();
 		s.setJavaScriptEnabled(true);
+		// Sayfanın içindeki gömülü oynatıcılar (başka siteden iframe) da yakalansın:
+		// her çerçevede, sayfa yüklenmeden önce çalışan küçük bir dinleyici; akış listesi (#EXTM3U)
+		// adresinde .m3u8 yazmasa bile içeriğinden tanınır.
+		web.addJavascriptInterface(new Bridge(), "VIBridge");
+		try {
+			if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT))
+				androidx.webkit.WebViewCompat.addDocumentStartJavaScript(web, HOOK_JS, java.util.Collections.singleton("*"));
+		} catch (Throwable ignore) {
+		}
 		s.setDomStorageEnabled(true);
 		s.setMediaPlaybackRequiresUserGesture(true);
 		s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
@@ -305,6 +314,39 @@ public class GrabActivity extends Activity {
 		}
 	};
 
+	private final Set<String> hlsHint = new HashSet<>();
+
+	/** Çerçevelerdeki dinleyiciden gelen video / akış adresleri. */
+	final class Bridge {
+		@android.webkit.JavascriptInterface
+		public void media(String u, String ref, int hls) {
+			if (u == null || !u.startsWith("http")) return;
+			if (hls == 1) {
+				synchronized (hlsHint) {
+					hlsHint.add(u);
+				}
+			}
+			if (SUB.matcher(u).find()) return;
+			if (NOT_MEDIA.matcher(u).find() && !u.toLowerCase(Locale.ROOT).contains("m3u8")) return;
+			h.post(() -> candidate(u, ref));
+		}
+	}
+
+	private static final String HOOK_JS = "(function(){if(window.__vi)return;window.__vi=1;"
+			+ "var R=function(u,h){try{if(u&&typeof u==='string'&&window.VIBridge){u=new URL(u,location.href).href;VIBridge.media(u,location.href,h?1:0);}}catch(e){}};"
+			+ "var C=function(u,t){if(typeof t==='string'&&t.slice(0,7)==='#EXTM3U')R(u,1);};"
+			+ "var M=/mpegurl|m3u/i,S=/image|font|css|javascript|html/i;"
+			+ "var of=window.fetch;if(of){window.fetch=function(){var a=arguments;return of.apply(this,a).then(function(r){try{"
+			+ "var u=r.url||(a[0]&&a[0].url)||a[0];var ct=r.headers.get('content-type')||'';var ln=+(r.headers.get('content-length')||0);"
+			+ "if(M.test(ct))R(u,1);else if(/^video\\//i.test(ct))R(u);else if(!S.test(ct)&&ln<2000000){r.clone().text().then(function(t){C(u,t)}).catch(function(){});}"
+			+ "}catch(e){}return r;});};}"
+			+ "var X=XMLHttpRequest.prototype,oo=X.open,os=X.send;"
+			+ "X.open=function(m,u){this.__u=u;return oo.apply(this,arguments);};"
+			+ "X.send=function(){var x=this;x.addEventListener('load',function(){try{var u=x.responseURL||x.__u;var ct=x.getResponseHeader('content-type')||'';"
+			+ "if(M.test(ct)){R(u,1);return;}if(x.responseType===''||x.responseType==='text')C(u,x.responseText);}catch(e){}});return os.apply(this,arguments);};"
+			+ "setInterval(function(){try{document.querySelectorAll('video,source').forEach(function(v){var s=v.currentSrc||v.src;if(s&&s.indexOf('http')===0)R(s);});}catch(e){}},3000);"
+			+ "})();";
+
 	private void candidate(String u, String ref) {
 		if (Net.blocked(u) || Net.blocked(pageUrl)) return;
 		String key = u.replaceAll("[?#].*$", "");
@@ -312,7 +354,11 @@ public class GrabActivity extends Activity {
 		final String referer = (ref != null && !ref.isEmpty()) ? ref : pageUrl;
 		final String cookie = CookieManager.getInstance().getCookie(u);
 		final String ua = web.getSettings().getUserAgentString();
-		boolean m3u8 = u.toLowerCase(Locale.ROOT).contains(".m3u8") || u.toLowerCase(Locale.ROOT).contains("m3u8");
+		boolean hinted;
+		synchronized (hlsHint) {
+			hinted = hlsHint.contains(u);
+		}
+		boolean m3u8 = hinted || u.toLowerCase(Locale.ROOT).contains("m3u8");
 		new Thread(() -> {
 			Job.Hdr hd = hdr(referer, cookie, ua);
 			try {
