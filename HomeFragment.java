@@ -2439,6 +2439,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			playing = false;
 			inYtm = false;
 			on = false;
+			ytWantPlay = false;
 		}
 
 		static boolean webOk() {
@@ -4642,7 +4643,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		String t = (p == null) ? "Çalan bir şey yok" : String.valueOf(p.getName());
 		if (ytClosed && playing) ytClosed = false; // yeniden oynatıldı
 		boolean yt = isYoutubePlaying(a) && !ytClosed;
-		boolean tuneM = YtTune.on && YtTune.inYtm;
+		boolean tuneM = YtTune.on && YtTune.inYtm && !(playing && (p != null) && !isYoutubePlaying(a));
 		if (tuneM) { // YouTube arkada YT Müzik şarkısını çalıyor: küçük ekranda YT Müzik gibi görünsün
 			ytmTitle = YtTune.title;
 			ytmArtist = YtTune.channel;
@@ -4927,6 +4928,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						a.getMediaSessionCallback().onPause();
 					} catch (Throwable ignore) {
 					}
+					if (YtTune.on) YtTune.stop(a);
 					if (w) {
 						YtmDrive.extPauseAt = SystemClock.uptimeMillis();
 						YtmDrive.sPlaying = false;
@@ -4947,6 +4949,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					// Radyo / TV yeni başladı: YouTube Müzik ve YouTube dursun (bekçiler de geri başlatmasın)
 					seyirFermataPlayAt = SystemClock.uptimeMillis();
 					YtmDrive.extPauseAt = SystemClock.uptimeMillis();
+					if (YtTune.on) { // YouTube'dan çalan YT Müzik şarkısı da bitsin
+						YtTune.stop(a);
+						YtmDrive.closeAll();
+					}
 				}
 				if (r && !wasRadio && w) {
 					YtmDrive.sPlaying = false;
@@ -5158,7 +5164,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				xb.setOnClickListener(v -> {
 					android.webkit.WebView w = webBrowserView(a);
 					if (w != null) w.evaluateJavascript(PAUSE_ALL_JS, null);
-					if (YtTune.on && YtTune.inYtm) YtTune.stop(a);
+					if (YtTune.on) YtTune.stop(a);
+					YtmDrive.closeAll(); // YT Müzik bekçisi şarkıyı yeniden başlatmasın
 					ytmPlaying = false;
 					updateMiniYtm(a, false);
 				});
