@@ -90,26 +90,17 @@ public class WatchService extends AccessibilityService {
 	@Override
 	public void onAccessibilityEvent(AccessibilityEvent e) {
 		if (e.getPackageName() == null) return;
-		String pkg = e.getPackageName().toString();
-		if (pkg.equals(getPackageName())) { // kendi ekranımızda düğme gösterme
-			if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-				curPkg = pkg;
-				hide();
-			}
+		// Olayın geldiği paket değil, ekranda gerçekten öndeki uygulama karar versin
+		// (kenar paneli, klavye, bildirim gibi pencereler düğmeyi gizlemesin)
+		String fp = frontPkg();
+		if (fp == null) return;
+		if (fp.equals(getPackageName()) || urlId(fp) == null) {
+			curPkg = fp;
+			hideSoon();
 			return;
 		}
-		if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-			boolean br = urlId(pkg) != null;
-			// Klavye, bildirim perdesi gibi pencereler düğmeyi gizlemesin
-			if (!br && (pkg.contains("inputmethod") || pkg.contains("keyboard") || pkg.equals("com.android.systemui"))) return;
-			curPkg = pkg;
-			if (!br) {
-				hide();
-				return;
-			}
-		}
-		if (urlId(pkg) != null) curPkg = pkg; // tarayıcıdan gelen her olay: tarayıcı önde
-		if (urlId(curPkg) == null) return;
+		curPkg = fp;
+		h.removeCallbacks(hideIfNotBrowser);
 		String u = readUrl(curPkg);
 		if (u != null && !u.isEmpty()) curUrl = u;
 		// Adres çubuğu kaydırınca gizlenebiliyor: tarayıcı öndeyken düğme hep görünsün (yalnız sosyal medyada gizli)
@@ -120,16 +111,29 @@ public class WatchService extends AccessibilityService {
 
 	/** Adres çubuğu: bilinen kimlikle, olmazsa adı url/location/address/omnibox geçen alanlarda ara. */
 	private AccessibilityNodeInfo urlNode(String pkg) {
-		AccessibilityNodeInfo root = getRootInActiveWindow();
+		AccessibilityNodeInfo root = rootOf(pkg);
 		if (root == null) return null;
 		try {
-			if (root.getPackageName() == null || !pkg.contentEquals(root.getPackageName())) return null;
 			List<AccessibilityNodeInfo> l = root.findAccessibilityNodeInfosByViewId(urlId(pkg));
 			if (l != null) for (AccessibilityNodeInfo n : l) if (n.getText() != null && n.getText().length() > 3) return n;
 			return scan(root, 0);
 		} catch (Exception e) {
 			return null;
 		}
+	}
+
+	private AccessibilityNodeInfo rootOf(String pkg) {
+		try {
+			for (android.view.accessibility.AccessibilityWindowInfo w : getWindows()) {
+				if (w.getType() != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+				AccessibilityNodeInfo r = w.getRoot();
+				if (r != null && r.getPackageName() != null && pkg.contentEquals(r.getPackageName())) return r;
+			}
+			AccessibilityNodeInfo r = getRootInActiveWindow();
+			if (r != null && r.getPackageName() != null && pkg.contentEquals(r.getPackageName())) return r;
+		} catch (Exception ignore) {
+		}
+		return null;
 	}
 
 	private AccessibilityNodeInfo scan(AccessibilityNodeInfo n, int depth) {
@@ -224,6 +228,33 @@ public class WatchService extends AccessibilityService {
 		} catch (Exception e) {
 			bubble = null;
 		}
+	}
+
+	/** Ekranda öndeki uygulama penceresinin paketi. */
+	private String frontPkg() {
+		try {
+			for (android.view.accessibility.AccessibilityWindowInfo w : getWindows()) {
+				if (w.getType() != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+				if (!w.isActive() && !w.isFocused()) continue;
+				AccessibilityNodeInfo r = w.getRoot();
+				if (r != null && r.getPackageName() != null) return r.getPackageName().toString();
+			}
+			AccessibilityNodeInfo r = getRootInActiveWindow();
+			return (r == null || r.getPackageName() == null) ? null : r.getPackageName().toString();
+		} catch (Exception e) {
+			return null;
+		}
+	}
+
+	private final Runnable hideIfNotBrowser = () -> {
+		String fp = frontPkg();
+		if (fp == null || fp.equals(getPackageName()) || urlId(fp) == null) hide();
+	};
+
+	/** Kısa geçişlerde titremesin: yarım saniye sonra hâlâ tarayıcı değilse gizle. */
+	private void hideSoon() {
+		h.removeCallbacks(hideIfNotBrowser);
+		h.postDelayed(hideIfNotBrowser, 600);
 	}
 
 	private void hide() {
