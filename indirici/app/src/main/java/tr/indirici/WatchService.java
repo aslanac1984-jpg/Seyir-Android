@@ -227,6 +227,28 @@ public class WatchService extends AccessibilityService {
 		}
 	}
 
+	/** Düğmeyi kayıtlı kenara ve yükseklik oranına koy (dik ya da yatay ekrana göre). */
+	private void place() {
+		if (lp == null) return;
+		android.content.SharedPreferences sp = getSharedPreferences("ayar", MODE_PRIVATE);
+		int sw = getResources().getDisplayMetrics().widthPixels, sh = getResources().getDisplayMetrics().heightPixels;
+		int side = sp.getInt("bside", 1);
+		float frac = sp.getFloat("bfrac", 0.5f);
+		int m = Ui.dp(this, 4);
+		lp.x = (side == 0) ? m : sw - lp.width - m;
+		lp.y = Math.max(m, Math.min(sh - lp.height - m, Math.round(frac * (sh - lp.height))));
+		if (bubble != null && bubble.getParent() != null) try {
+			wm.updateViewLayout(bubble, lp);
+		} catch (Exception ignore) {
+		}
+	}
+
+	@Override
+	public void onConfigurationChanged(android.content.res.Configuration c) {
+		super.onConfigurationChanged(c);
+		h.postDelayed(this::place, 300); // ekran döndü: kenara yeniden yerleş
+	}
+
 	private void show() {
 		if (bubble != null || wm == null) return;
 		bubble = new TextView(this);
@@ -240,9 +262,7 @@ public class WatchService extends AccessibilityService {
 				PixelFormat.TRANSLUCENT);
 		lp.gravity = Gravity.TOP | Gravity.START;
 		android.content.SharedPreferences sp = getSharedPreferences("ayar", MODE_PRIVATE);
-		int sw = getResources().getDisplayMetrics().widthPixels, sh = getResources().getDisplayMetrics().heightPixels;
-		lp.x = sp.getInt("bx", sw - sz - Ui.dp(this, 8));
-		lp.y = sp.getInt("by", sh / 2);
+		place();
 		bubble.setOnTouchListener(new View.OnTouchListener() {
 			float dx, dy, sx, sy;
 			boolean moved;
@@ -269,8 +289,15 @@ public class WatchService extends AccessibilityService {
 						}
 						return true;
 					case MotionEvent.ACTION_UP:
-						if (moved) sp.edit().putInt("bx", lp.x).putInt("by", lp.y).apply();
-						else open();
+						if (moved) {
+							// Bırakılınca en yakın kenara yapışsın; kenar ve yükseklik oranı saklanır
+							// (telefon yan çevrilince de kenarda kalır)
+							int sw = getResources().getDisplayMetrics().widthPixels, sh = getResources().getDisplayMetrics().heightPixels;
+							int side = (lp.x + lp.width / 2 < sw / 2) ? 0 : 1;
+							float frac = Math.max(0f, Math.min(1f, lp.y / (float) Math.max(1, sh - lp.height)));
+							sp.edit().putInt("bside", side).putFloat("bfrac", frac).apply();
+							place();
+						} else open();
 						return true;
 				}
 				return false;
