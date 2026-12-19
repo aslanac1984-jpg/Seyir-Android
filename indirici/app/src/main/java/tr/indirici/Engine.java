@@ -197,20 +197,27 @@ final class Engine {
 			java.util.List<Hls.Variant> vs = Hls.master(text, j.url);
 			if (vs.isEmpty()) throw new Exception("Video listesi boş");
 			j.url = vs.get(0).url;
+			if ((j.audio == null || j.audio.isEmpty()) && vs.get(0).audio != null) j.audio = vs.get(0).audio;
 			text = Net.text(j.url, j.hdr);
 		}
 		Hls.Media m = Hls.media(text, j.url);
 		if (m.drm) throw new Exception("Bu video kopya korumalı (DRM), indirilemez");
 		if (m.segs.isEmpty()) throw new Exception("Video parçası bulunamadı");
+		// Ses ayrı akışta geliyorsa onu da indir
+		Hls.Media am = null;
+		if (j.audio != null && !j.audio.isEmpty()) {
+			am = Hls.media(Net.text(j.audio, j.hdr), j.audio);
+			if (am.drm) throw new Exception("Bu video kopya korumalı (DRM), indirilemez");
+			if (am.segs.isEmpty()) am = null;
+		}
 		final File dir = j.dir(ctx);
-		final int n = m.segs.size();
+		final int nv = m.segs.size(), na = (am == null) ? 0 : am.segs.size(), n = nv + na;
 		j.segs = n;
-		if (m.mapUri != null) j.ext = "mp4";
 		// Daha önce inenleri say
 		int have = 0;
 		long bytes = 0;
 		for (int i = 0; i < n; i++) {
-			File f = new File(dir, "s" + i);
+			File f = new File(dir, (i < nv) ? "s" + i : "a" + (i - nv));
 			if (f.exists()) {
 				have++;
 				bytes += f.length();
@@ -220,6 +227,7 @@ final class Engine {
 		j.done = bytes;
 		doneBytes = bytes;
 		if (j.segsDone > 0) j.total = j.done * n / j.segsDone;
+		final Hls.Media fam = am;
 		final AtomicInteger next = new AtomicInteger(0);
 		final Exception[] fail = new Exception[1];
 		Thread[] ts = new Thread[Math.min(6, n)];
@@ -229,10 +237,12 @@ final class Engine {
 					int i;
 					while ((i = next.getAndIncrement()) < n) {
 						check();
-						File f = new File(dir, "s" + i);
+						boolean vid = i < nv;
+						String name = vid ? "s" + i : "a" + (i - nv);
+						File f = new File(dir, name);
 						if (f.exists()) continue;
-						File tmp = new File(dir, "s" + i + ".part");
-						long len = seg(m.segs.get(i), tmp);
+						File tmp = new File(dir, name + ".part");
+						long len = seg(vid ? m.segs.get(i) : fam.segs.get(i - nv), tmp);
 						tmp.renameTo(f);
 						synchronized (j) {
 							j.segsDone++;
@@ -254,29 +264,41 @@ final class Engine {
 		if (fail[0] != null) throw fail[0];
 		check();
 		// Birleştir
-		File all = new File(dir, (m.mapUri != null) ? "all.mp4" : "all.ts");
-		try (OutputStream o = new FileOutputStream(all)) {
+		File vfile = join(m, "s", nv, new File(dir, (m.mapUri != null) ? "v.mp4" : "v.ts"));
+		File afile = (am == null) ? null : join(am, "a", na, new File(dir, (am.mapUri != null) ? "a.mp4" : audioExt(am)));
+		File mp4 = new File(dir, "out.mp4");
+		if (mux(vfile, afile, mp4)) {
+			vfile.delete();
+			if (afile != null) afile.delete();
+			finish(mp4, "mp4");
+		} else {
+			mp4.delete();
+			if (afile != null) afile.delete(); // ses birleşemedi: yalnız görüntü
+			finish(vfile, (m.mapUri != null) ? "mp4" : "ts");
+		}
+	}
+
+	private static String audioExt(Hls.Media am) {
+		String u = am.segs.get(0).url.toLowerCase(java.util.Locale.ROOT).replaceAll("[?#].*$", "");
+		return u.endsWith(".aac") ? "a.aac" : u.endsWith(".mp3") ? "a.mp3" : "a.ts";
+	}
+
+	/** Parçaları sırayla tek dosyada birleştir (fMP4 ise baş kısmı en öne). */
+	private File join(Hls.Media m, String prefix, int count, File out) throws Exception {
+		File dir = out.getParentFile();
+		try (OutputStream o = new FileOutputStream(out)) {
 			if (m.mapUri != null) o.write(get(m.mapUri, (m.mapLen > 0) ? ("bytes=" + m.mapOff + "-" + (m.mapOff + m.mapLen - 1)) : null));
 			byte[] b = new byte[65536];
-			for (int i = 0; i < n; i++) {
+			for (int i = 0; i < count; i++) {
 				check();
-				try (InputStream in = new FileInputStream(new File(dir, "s" + i))) {
+				try (InputStream in = new FileInputStream(new File(dir, prefix + i))) {
 					int r;
 					while ((r = in.read(b)) > 0) o.write(b, 0, r);
 				}
 			}
 		}
-		for (int i = 0; i < n; i++) new File(dir, "s" + i).delete();
-		if (m.mapUri == null) {
-			File mp4 = new File(dir, "out.mp4");
-			if (remux(all, mp4)) {
-				all.delete();
-				finish(mp4, "mp4");
-			} else {
-				mp4.delete();
-				finish(all, "ts");
-			}
-		} else finish(all, "mp4");
+		for (int i = 0; i < count; i++) new File(dir, prefix + i).delete();
+		return out;
 	}
 
 	/** Bir HLS parçasını doğrudan dosyaya indir (gerekirse şifresini çöz); belleğe almaz. */
@@ -366,49 +388,92 @@ final class Engine {
 		}
 	}
 
-	/** TS dosyasını MP4'e çevir (yeniden sıkıştırmadan, saniyeler sürer). */
-	static boolean remux(File in, File out) {
-		MediaExtractor ex = new MediaExtractor();
+	/**
+	 * Görüntü (ve varsa ayrı ses) dosyalarını tek MP4'te birleştir, yeniden sıkıştırmadan.
+	 * Kareler geldiği sırayla yazılır (B-kareler atılmaz: atılınca video takılıyordu).
+	 */
+	static boolean mux(File video, File audio, File out) {
+		MediaExtractor[] ex = new MediaExtractor[(audio == null) ? 1 : 2];
 		MediaMuxer mx = null;
 		boolean started = false;
 		try {
-			ex.setDataSource(in.getPath());
-			int n = ex.getTrackCount();
-			int[] map = new int[n];
 			mx = new MediaMuxer(out.getPath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
 			int maxIn = 4 << 20, added = 0;
-			for (int i = 0; i < n; i++) {
-				map[i] = -1;
-				MediaFormat f = ex.getTrackFormat(i);
-				String mime = f.getString(MediaFormat.KEY_MIME);
-				if (mime == null || !(mime.startsWith("video/") || mime.startsWith("audio/"))) continue;
-				try {
-					map[i] = mx.addTrack(f);
-					ex.selectTrack(i);
-					added++;
-					if (f.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) maxIn = Math.max(maxIn, f.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE));
-				} catch (Exception ignore) {
+			java.util.List<int[]> maps = new java.util.ArrayList<>();
+			for (int k = 0; k < ex.length; k++) {
+				ex[k] = new MediaExtractor();
+				ex[k].setDataSource((k == 0) ? video.getPath() : audio.getPath());
+				int n = ex[k].getTrackCount();
+				int[] map = new int[n];
+				boolean hasAudioFile = (k == 0) && (audio != null);
+				for (int i = 0; i < n; i++) {
+					map[i] = -1;
+					MediaFormat f = ex[k].getTrackFormat(i);
+					String mime = f.getString(MediaFormat.KEY_MIME);
+					if (mime == null) continue;
+					boolean v = mime.startsWith("video/"), au = mime.startsWith("audio/");
+					if (!v && !au) continue;
+					if (k == 0 && au && hasAudioFile) continue; // ses ayrı dosyadan gelecek
+					if (k == 1 && !au) continue;
+					try {
+						map[i] = mx.addTrack(f);
+						ex[k].selectTrack(i);
+						added++;
+						if (f.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) maxIn = Math.max(maxIn, f.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE));
+					} catch (Exception ignore) {
+					}
 				}
+				maps.add(map);
 			}
 			if (added == 0) return false;
+			if (audio != null) {
+				boolean any = false;
+				for (int t : maps.get(1)) if (t >= 0) any = true;
+				if (!any) return false; // ses eklenemedi
+			}
 			mx.start();
 			started = true;
 			ByteBuffer buf = ByteBuffer.allocate(maxIn);
 			MediaCodec.BufferInfo bi = new MediaCodec.BufferInfo();
-			long[] last = new long[n];
-			java.util.Arrays.fill(last, -1);
+			long[] base = new long[ex.length];
+			java.util.Arrays.fill(base, Long.MIN_VALUE);
+			boolean[] done = new boolean[ex.length];
 			while (true) {
-				int t = ex.getSampleTrackIndex();
-				if (t < 0) break;
-				int sz = ex.readSampleData(buf, 0);
-				if (sz < 0) break;
-				long pts = ex.getSampleTime();
-				if ((map[t] >= 0) && (pts >= 0) && (pts >= last[t])) {
-					bi.set(0, sz, pts, ((ex.getSampleFlags() & MediaExtractor.SAMPLE_FLAG_SYNC) != 0) ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0);
-					mx.writeSampleData(map[t], buf, bi);
-					last[t] = pts;
+				// Zamanı en geride olan dosyadan oku (ses ve görüntü iç içe yazılsın)
+				int pick = -1;
+				long best = Long.MAX_VALUE;
+				for (int k = 0; k < ex.length; k++) {
+					if (done[k]) continue;
+					if (ex[k].getSampleTrackIndex() < 0) {
+						done[k] = true;
+						continue;
+					}
+					long t = ex[k].getSampleTime();
+					if (base[k] == Long.MIN_VALUE) base[k] = t;
+					long rel = t - base[k];
+					if (rel < best) {
+						best = rel;
+						pick = k;
+					}
 				}
-				ex.advance();
+				if (pick < 0) break;
+				MediaExtractor e = ex[pick];
+				int t = e.getSampleTrackIndex();
+				int sz = e.readSampleData(buf, 0);
+				if (sz < 0) {
+					done[pick] = true;
+					continue;
+				}
+				int dst = maps.get(pick)[t];
+				long pts = e.getSampleTime() - base[pick];
+				if (dst >= 0 && pts >= 0) {
+					bi.set(0, sz, pts, ((e.getSampleFlags() & MediaExtractor.SAMPLE_FLAG_SYNC) != 0) ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0);
+					try {
+						mx.writeSampleData(dst, buf, bi);
+					} catch (IllegalArgumentException ignore) { // tek bozuk örnek: atla
+					}
+				}
+				e.advance();
 			}
 			mx.stop();
 			started = false;
@@ -423,7 +488,7 @@ final class Engine {
 				}
 			} catch (Throwable ignore) {
 			}
-			ex.release();
+			for (MediaExtractor e : ex) if (e != null) e.release();
 		}
 	}
 

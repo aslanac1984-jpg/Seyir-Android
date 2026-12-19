@@ -62,7 +62,7 @@ public class GrabActivity extends Activity {
 		String url, label, detail;
 		boolean hls;
 		long size;
-		String referer;
+		String referer, audio;
 	}
 
 	private static final Pattern MEDIA = Pattern.compile(
@@ -324,6 +324,7 @@ public class GrabActivity extends Activity {
 						for (Hls.Variant v : Hls.master(t, u)) {
 							Found f = new Found();
 							f.url = v.url;
+							f.audio = v.audio;
 							f.hls = true;
 							f.label = v.name;
 							f.detail = "Akış (HLS)";
@@ -408,7 +409,11 @@ public class GrabActivity extends Activity {
 
 	private void add(Found f, String cookie, String ua) {
 		h.post(() -> {
-			for (Found x : found) if (x.url.equals(f.url)) return;
+			for (Found x : found) if (x.url.equals(f.url)) {
+				if (f.audio == null || x.audio != null) return;
+				found.remove(x); // ana listeden gelen (sesli) sürüm yerine geçsin
+				break;
+			}
 			found.add(f);
 			// Büyükten küçüğe (asıl film genelde en büyüğü; reklamlar küçük)
 			found.sort((a, b) -> Long.compare(b.size, a.size));
@@ -476,6 +481,7 @@ public class GrabActivity extends Activity {
 					Job j = new Job();
 					j.url = f.url;
 					j.hls = f.hls;
+					j.audio = (f.audio == null) ? "" : f.audio;
 					j.title = Net.safeName(name.getText().toString());
 					j.ext = f.hls ? "mp4" : f.label.split(" ")[0].toLowerCase(Locale.ROOT);
 					j.hdr = hdr(f.referer, cookie, ua);

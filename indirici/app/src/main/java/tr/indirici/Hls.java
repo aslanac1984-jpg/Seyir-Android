@@ -9,7 +9,7 @@ import java.util.regex.Pattern;
 /** HLS (m3u8) listelerini okur: kalite seçenekleri ve parçalar. */
 final class Hls {
 	static final class Variant {
-		String url, name;
+		String url, name, audio;
 		long bw;
 		int h;
 	}
@@ -44,6 +44,22 @@ final class Hls {
 	static List<Variant> master(String t, String base) {
 		List<Variant> out = new ArrayList<>();
 		String[] ls = t.split("\\r?\\n");
+		// Ayrı ses akışları: grup → adres (varsayılan ya da Türkçe olan tercih)
+		java.util.Map<String, String> aud = new java.util.HashMap<>();
+		java.util.Map<String, Integer> audScore = new java.util.HashMap<>();
+		for (String raw : ls) {
+			String l = raw.trim();
+			if (!l.startsWith("#EXT-X-MEDIA:") || !"AUDIO".equals(attr(l, "TYPE"))) continue;
+			String g = attr(l, "GROUP-ID"), u = attr(l, "URI");
+			if (g == null || u == null) continue;
+			String lang = attr(l, "LANGUAGE");
+			int sc = ("YES".equals(attr(l, "DEFAULT")) ? 2 : 0) + ((lang != null && lang.toLowerCase(Locale.ROOT).startsWith("tr")) ? 3 : 0);
+			Integer old = audScore.get(g);
+			if (old == null || sc > old) {
+				aud.put(g, Net.abs(base, u));
+				audScore.put(g, sc);
+			}
+		}
 		for (int i = 0; i < ls.length; i++) {
 			String l = ls[i].trim();
 			if (!l.startsWith("#EXT-X-STREAM-INF")) continue;
@@ -69,6 +85,8 @@ final class Hls {
 				}
 			}
 			v.name = (v.h > 0) ? v.h + "p" : (v.bw > 0) ? (v.bw / 1000) + " kbps" : "Video";
+			String ag = attr(l, "AUDIO");
+			if (ag != null) v.audio = aud.get(ag);
 			out.add(v);
 		}
 		out.sort((a, b) -> (a.h != b.h) ? Integer.compare(b.h, a.h) : Long.compare(b.bw, a.bw));
