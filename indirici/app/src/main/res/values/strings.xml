@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="app_name">Video İndirici</string>
-    <string name="watch_desc">Tarayıcıda açık sayfanın adresini okuyup ekranın kenarında "İndir" düğmesi gösterir. Düğmeye basınca o sayfadaki video bulunur ve indirilir. Başka hiçbir bilgi okunmaz ya da gönderilmez.</string>
-</resources>
