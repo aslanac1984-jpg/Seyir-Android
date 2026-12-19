@@ -147,7 +147,7 @@ public class GrabActivity extends Activity {
 		col.addView(listBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 230)));
 		setContentView(root);
 
-		adBlock = getSharedPreferences("ayar", MODE_PRIVATE).getBoolean("ads", true);
+		adBlock = Prefs.ads(this);
 		WebSettings s = web.getSettings();
 		s.setJavaScriptEnabled(true);
 		s.setDomStorageEnabled(true);
@@ -472,7 +472,7 @@ public class GrabActivity extends Activity {
 		box.addView(name);
 		android.widget.CheckBox withSubs = new android.widget.CheckBox(this);
 		withSubs.setText("Altyazıyı da indir (" + subs.size() + ")");
-		withSubs.setChecked(true);
+		withSubs.setChecked(Prefs.subs(this));
 		if (!subs.isEmpty()) box.addView(withSubs);
 		new AlertDialog.Builder(this)
 				.setTitle("Dosya adı")

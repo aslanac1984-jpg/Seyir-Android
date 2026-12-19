@@ -37,6 +37,9 @@ public class MainActivity extends Activity {
 	private EditText url;
 	private TextView clipHint;
 	private final Map<Long, View> rows = new HashMap<>();
+	private final java.util.LinkedHashSet<Long> sel = new java.util.LinkedHashSet<>();
+	private LinearLayout selBar;
+	private TextView selText;
 
 	@Override
 	protected void onCreate(Bundle b) {
@@ -53,7 +56,15 @@ public class MainActivity extends Activity {
 		sv.addView(col);
 		setContentView(sv);
 
-		col.addView(Ui.text(this, "Video İndirici", 26, Ui.TEXT, true));
+		LinearLayout head = new LinearLayout(this);
+		head.setGravity(Gravity.CENTER_VERTICAL);
+		head.addView(Ui.text(this, "Video İndirici", 26, Ui.TEXT, true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		TextView gear = Ui.text(this, "⚙", 26, Ui.TEXT, false);
+		gear.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 4), 0);
+		gear.setContentDescription("Ayarlar");
+		gear.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
+		head.addView(gear);
+		col.addView(head);
 		TextView sub = Ui.text(this, "Film ve video sitelerindeki videoları indirir. Sosyal medya siteleri desteklenmez.", 14, Ui.DIM, false);
 		sub.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 14));
 		col.addView(sub);
@@ -95,6 +106,28 @@ public class MainActivity extends Activity {
 		TextView lh = Ui.text(this, "İndirilenler", 19, Ui.TEXT, true);
 		lh.setPadding(0, Ui.dp(this, 18), 0, Ui.dp(this, 4));
 		col.addView(lh);
+		selBar = new LinearLayout(this);
+		selBar.setGravity(Gravity.CENTER_VERTICAL);
+		selBar.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 8));
+		selBar.setBackground(Ui.round(this, 0xFF1E3A5F, 12));
+		selText = Ui.text(this, "", 14, Ui.TEXT, true);
+		selBar.addView(selText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		TextView mg = Ui.button(this, "Birleştir", Ui.GREEN);
+		mg.setOnClickListener(v -> merge());
+		selBar.addView(mg);
+		TextView cn = Ui.text(this, "İptal", 14, Ui.TEXT, true);
+		cn.setPadding(Ui.dp(this, 14), Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6));
+		cn.setOnClickListener(v -> {
+			sel.clear();
+			rows.clear();
+			render();
+		});
+		selBar.addView(cn);
+		selBar.setVisibility(View.GONE);
+		col.addView(selBar);
+		TextView hint = Ui.text(this, "Parçalı bölümleri birleştirmek için bitmiş bir videoya basılı tutun.", 12, Ui.DIM, false);
+		hint.setPadding(0, 0, 0, Ui.dp(this, 2));
+		col.addView(hint);
 		list = new LinearLayout(this);
 		list.setOrientation(LinearLayout.VERTICAL);
 		col.addView(list);
@@ -186,26 +219,19 @@ public class MainActivity extends Activity {
 	private void buildSetup() {
 		setup.removeAllViews();
 		if (!WatchService.on) {
-			setup.addView(card("Tarayıcıda yüzen \"İndir\" düğmesi",
-					"Chrome, Samsung, Opera, Firefox… hangi tarayıcıyı açarsanız açın kenarda ⬇ düğmesi çıkar. Basınca o sayfadaki video bulunur.\n\nAçmak için: Erişilebilirlik → Yüklü uygulamalar → Video İndirici → Aç.",
-					"Ayarları aç", v -> {
+			setup.addView(card("Yüzen ⬇ düğmesi kapalı",
+					"Tarayıcıda kenarda ⬇ çıkması için açın: Erişilebilirlik → Yüklü uygulamalar → Video İndirici → Aç. (Güncellemeden sonra kapanabiliyor.)",
+					"Aç", v -> {
 						try {
 							startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
 						} catch (Exception e) {
 							Toast.makeText(this, "Ayarlar açılamadı", Toast.LENGTH_SHORT).show();
 						}
 					}));
-		} else {
-			TextView ok = Ui.text(this, "✓ Yüzen düğme açık: tarayıcıda kenardaki ⬇ düğmesine basın", 14, Ui.GREEN, true);
-			setup.addView(ok);
 		}
-		TextView tip = Ui.text(this, "İpucu: Tarayıcıda Paylaş → Video İndirici de çalışır.", 13, Ui.DIM, false);
+		TextView tip = Ui.text(this, "Tarayıcıda kenardaki ⬇'ya ya da Paylaş → Video İndirici'ye basın. Ayarlar için sağ üstteki ⚙.", 13, Ui.DIM, false);
 		tip.setPadding(0, Ui.dp(this, 8), 0, 0);
 		setup.addView(tip);
-		// Ayarlar
-		android.content.SharedPreferences sp = getSharedPreferences("ayar", MODE_PRIVATE);
-		setup.addView(toggle("Reklamları engelle", "Uygulama içi tarayıcıda reklam ve bahis afişlerini gizler", sp, "ads", true));
-		setup.addView(toggle("Yalnız Wi-Fi'de indir", "Mobil veride indirme bekler, Wi-Fi gelince kaldığı yerden sürer", sp, "wifi", false));
 	}
 
 	private View toggle(String title, String sub, android.content.SharedPreferences sp, String key, boolean def) {
@@ -277,6 +303,8 @@ public class MainActivity extends Activity {
 			}
 		}
 		for (Job j : l) update(j, rows.get(j.id));
+		selBar.setVisibility(sel.isEmpty() ? View.GONE : View.VISIBLE);
+		selText.setText(sel.size() + " video seçildi");
 	}
 
 	private View row(Job j) {
@@ -314,11 +342,88 @@ public class MainActivity extends Activity {
 				}).setNegativeButton("Hayır", null).show());
 		bot.addView(del);
 		c.addView(bot);
+		c.setOnLongClickListener(v -> {
+			if (j.state != Job.DONE || j.sub) return false;
+			toggleSel(j);
+			return true;
+		});
+		c.setOnClickListener(v -> {
+			if (!sel.isEmpty() && j.state == Job.DONE && !j.sub) toggleSel(j);
+		});
 		return c;
+	}
+
+	private void toggleSel(Job j) {
+		if (!sel.remove(j.id)) sel.add(j.id);
+		render();
+	}
+
+	/** Seçilen parçaları ada göre sıralayıp tek videoda birleştir. */
+	private void merge() {
+		List<Job> ps = new ArrayList<>();
+		for (Long id : sel) {
+			Job j = Job.find(id);
+			if (j != null && j.state == Job.DONE && !j.outUri.isEmpty()) ps.add(j);
+		}
+		if (ps.size() < 2) {
+			Toast.makeText(this, "En az 2 parça seçin", Toast.LENGTH_SHORT).show();
+			return;
+		}
+		ps.sort((a, b) -> natural(a.title, b.title));
+		String t = ps.get(0).title.replaceAll("(?i)\\s*\\d+\\s*\\.?\\s*par[çc]a.*$", "").trim();
+		if (t.isEmpty()) t = ps.get(0).title;
+		EditText name = new EditText(this);
+		name.setSingleLine(true);
+		name.setText(t + " (birleşik)");
+		StringBuilder order = new StringBuilder();
+		for (Job j : ps) order.append("• ").append(j.title).append("\n");
+		new AlertDialog.Builder(this).setTitle("Birleştir: " + ps.size() + " parça")
+				.setMessage("Sıra:\n" + order)
+				.setView(name)
+				.setPositiveButton("Birleştir", (d, w) -> {
+					String title = name.getText().toString();
+					Toast.makeText(this, "Birleştiriliyor… biraz sürebilir", Toast.LENGTH_LONG).show();
+					new Thread(() -> {
+						try {
+							Job n = Merge.run(this, ps, title);
+							synchronized (Job.ALL) {
+								Job.ALL.add(0, n);
+							}
+							Job.save(this);
+							h.post(() -> {
+								sel.clear();
+								rows.clear();
+								Toast.makeText(this, "Birleştirildi: " + n.outName, Toast.LENGTH_LONG).show();
+							});
+						} catch (Exception e) {
+							h.post(() -> Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show());
+						}
+					}).start();
+				}).setNegativeButton("Vazgeç", null).show();
+	}
+
+	/** "2. Parça" "10. Parça"dan önce gelsin. */
+	private static int natural(String a, String b) {
+		java.util.regex.Matcher ma = java.util.regex.Pattern.compile("(\\d+)").matcher(a), mb = java.util.regex.Pattern.compile("(\\d+)").matcher(b);
+		java.util.List<Long> na = new ArrayList<>(), nb = new ArrayList<>();
+		while (ma.find()) try {
+			na.add(Long.parseLong(ma.group(1)));
+		} catch (Exception ignore) {
+		}
+		while (mb.find()) try {
+			nb.add(Long.parseLong(mb.group(1)));
+		} catch (Exception ignore) {
+		}
+		// Farklı olan son sayıyı karşılaştır (bölüm aynı, parça farklı)
+		for (int i = Math.min(na.size(), nb.size()) - 1; i >= 0; i--) {
+			if (!na.get(i).equals(nb.get(i))) return Long.compare(na.get(i), nb.get(i));
+		}
+		return a.compareTo(b);
 	}
 
 	private void update(Job j, View r) {
 		if (r == null) return;
+		r.setBackground(Ui.round(this, sel.contains(j.id) ? 0xFF1E3A5F : Ui.CARD, 14));
 		ProgressBar pb = r.findViewWithTag("pb");
 		TextView st = r.findViewWithTag("st"), act = r.findViewWithTag("act");
 		long tot = Math.max(j.total, j.done);
@@ -331,6 +436,10 @@ public class MainActivity extends Activity {
 						+ ((j.note == null || j.note.isEmpty()) ? "" : "\n" + j.note);
 				act.setText(j.sub ? "" : "Oynat");
 				act.setOnClickListener(j.sub ? null : v -> play(j));
+				act.setOnLongClickListener(j.sub ? null : v -> {
+					playExternal(j);
+					return true;
+				});
 				break;
 			case Job.RUNNING:
 				s = (j.hls && j.segs > 0 ? "%" + (j.segsDone * 100 / j.segs) : "%" + (pm / 10)) + " · " + Net.size(j.done)
@@ -359,7 +468,18 @@ public class MainActivity extends Activity {
 		st.setText(s);
 	}
 
+	/** Uygulama içi oynatıcı (kaldığı yer, altyazı). Oynat'a basılı tutunca başka uygulama. */
 	private void play(Job j) {
+		if (j.outUri == null || j.outUri.isEmpty()) return;
+		String sub = null;
+		synchronized (Job.ALL) {
+			for (Job s : Job.ALL)
+				if (s.sub && s.state == Job.DONE && "vtt".equals(s.ext) && s.title.startsWith(j.title) && !s.outUri.isEmpty()) sub = s.outUri;
+		}
+		startActivity(new Intent(this, PlayerActivity.class).putExtra("uri", j.outUri).putExtra("title", j.title).putExtra("sub", sub));
+	}
+
+	private void playExternal(Job j) {
 		if (j.outUri == null || j.outUri.isEmpty()) return;
 		try {
 			Intent i = new Intent(Intent.ACTION_VIEW);

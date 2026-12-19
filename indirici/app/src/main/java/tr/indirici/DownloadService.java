@@ -21,7 +21,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** Arka planda indirir; bildirimde ilerleme gösterir. Bağlantı koparsa bekleyip kaldığı yerden sürdürür. */
 public class DownloadService extends Service {
 	static final String CH = "indir", CH_DONE = "bitti";
-	static final int MAX_AT_ONCE = 2;
 	private static final Map<Long, AtomicBoolean> running = new HashMap<>();
 	private final Handler h = new Handler(Looper.getMainLooper());
 	private PowerManager.WakeLock wl;
@@ -40,6 +39,12 @@ public class DownloadService extends Service {
 		Job.load(c);
 		j.id = System.currentTimeMillis();
 		j.state = Job.QUEUED;
+		if (Prefs.night(c)) { // gece indirme: seçilen saatte başlasın
+			j.startAt = Prefs.nextNight(c);
+			j.state = Job.PAUSED;
+			j.err = WAIT_NIGHT + Prefs.nightText(c);
+			NightReceiver.arm(c, j.startAt);
+		}
 		synchronized (Job.ALL) {
 			Job.ALL.add(0, j);
 		}
@@ -57,6 +62,7 @@ public class DownloadService extends Service {
 	}
 
 	static void resume(Context c, Job j) {
+		j.startAt = 0;
 		j.state = Job.QUEUED;
 		j.err = "";
 		j.tries = 0;
@@ -79,9 +85,17 @@ public class DownloadService extends Service {
 		Job.save(c);
 	}
 
+	static volatile DownloadService inst;
+
+	void poke() {
+		h.removeCallbacks(tick);
+		h.post(tick);
+	}
+
 	@Override
 	public void onCreate() {
 		super.onCreate();
+		inst = this;
 		NotificationManager nm = getSystemService(NotificationManager.class);
 		if (Build.VERSION.SDK_INT >= 26) {
 			nm.createNotificationChannel(new NotificationChannel(CH, "İndirmeler", NotificationManager.IMPORTANCE_LOW));
@@ -98,7 +112,6 @@ public class DownloadService extends Service {
 		Notification n = progressNote();
 		if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
 		else startForeground(1, n);
-		if (!wl.isHeld()) wl.acquire(6 * 3600 * 1000L);
 		h.removeCallbacks(tick);
 		h.post(tick);
 		return START_STICKY;
@@ -135,6 +148,10 @@ public class DownloadService extends Service {
 				lastSave = now;
 				Job.save(DownloadService.this);
 			}
+			// İnen varken telefon uyumasın; yalnız bekliyorsa (gece / Wi-Fi) pil harcamasın
+			boolean active = !running.isEmpty();
+			if (active && !wl.isHeld()) wl.acquire(6 * 3600 * 1000L);
+			else if (!active && wl.isHeld()) wl.release();
 			if (!any && running.isEmpty()) {
 				Job.save(DownloadService.this);
 				stopForeground(true);
@@ -149,10 +166,6 @@ public class DownloadService extends Service {
 	private final Map<Long, Long> lastDone = new HashMap<>();
 
 	/** Sırada bekleyenleri başlat (aynı anda en çok 2). */
-	static boolean wifiOnly(Context c) {
-		return c.getSharedPreferences("ayar", MODE_PRIVATE).getBoolean("wifi", false);
-	}
-
 	/** Ölçülmeyen (Wi-Fi gibi) bağlantı var mı? */
 	static boolean onWifi(Context c) {
 		try {
@@ -166,11 +179,21 @@ public class DownloadService extends Service {
 	}
 
 	static final String WAIT_WIFI = "Wi-Fi bekleniyor…";
+	static final String WAIT_NIGHT = "Gece başlayacak · ";
 
 	private void schedule() {
-		boolean wo = wifiOnly(this), wifi = !wo || onWifi(this);
+		boolean wo = Prefs.wifi(this), wifi = !wo || onWifi(this);
+		long now = System.currentTimeMillis();
 		synchronized (Job.ALL) {
 			for (Job j : Job.ALL) {
+				if (j.state == Job.PAUSED && j.err != null && j.err.startsWith(WAIT_NIGHT)) {
+					if (now >= j.startAt) {
+						j.state = Job.QUEUED;
+						j.err = "";
+						j.startAt = 0;
+					}
+					continue;
+				}
 				if (!wifi && j.state == Job.QUEUED) { // mobil veride bekle
 					j.state = Job.PAUSED;
 					j.err = WAIT_WIFI;
@@ -196,7 +219,8 @@ public class DownloadService extends Service {
 		synchronized (running) {
 			int busy = running.size();
 			synchronized (Job.ALL) {
-				for (int i = Job.ALL.size() - 1; i >= 0 && busy < MAX_AT_ONCE; i--) {
+				int max = Prefs.atOnce(this);
+				for (int i = Job.ALL.size() - 1; i >= 0 && busy < max; i--) {
 					Job j = Job.ALL.get(i);
 					if (j.state != Job.QUEUED || running.containsKey(j.id)) continue;
 					start(j);
@@ -251,7 +275,8 @@ public class DownloadService extends Service {
 	}
 
 	static boolean waiting(Job j) {
-		return j.state == Job.PAUSED && j.err != null && (j.err.startsWith("Bağlantı bekleniyor") || WAIT_WIFI.equals(j.err));
+		return j.state == Job.PAUSED && j.err != null
+				&& (j.err.startsWith("Bağlantı bekleniyor") || WAIT_WIFI.equals(j.err) || j.err.startsWith(WAIT_NIGHT));
 	}
 
 	private Notification progressNote() {
@@ -271,7 +296,13 @@ public class DownloadService extends Service {
 		Notification.Builder b = (Build.VERSION.SDK_INT >= 26) ? new Notification.Builder(this, CH) : new Notification.Builder(this);
 		b.setSmallIcon(R.drawable.ic_stat).setOngoing(true).setOnlyAlertOnce(true)
 				.setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE));
-		if (cnt == 0) return b.setContentTitle("Video İndirici").setContentText("Hazırlanıyor…").build();
+		if (cnt == 0) {
+			String w = "Hazırlanıyor…";
+			synchronized (Job.ALL) {
+				for (Job j : Job.ALL) if (waiting(j)) w = j.err;
+			}
+			return b.setContentTitle("Video İndirici").setContentText(w).build();
+		}
 		int pct = (total > 0) ? (int) (done * 100 / total) : 0;
 		b.setContentTitle((cnt > 1) ? cnt + " video iniyor" : title)
 				.setContentText("%" + pct + " · " + Net.size(done) + " / " + Net.size(total) + " · " + Net.size(sp) + "/sn")
@@ -290,6 +321,7 @@ public class DownloadService extends Service {
 
 	@Override
 	public void onDestroy() {
+		inst = null;
 		h.removeCallbacks(tick);
 		if (wl != null && wl.isHeld()) wl.release();
 		super.onDestroy();

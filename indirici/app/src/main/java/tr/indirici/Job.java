@@ -44,6 +44,7 @@ final class Job {
 	volatile long speed; // bayt/sn
 	String err = "", outUri = "", outName = "", note = "";
 	int tries;
+	long startAt; // gece indirme: bu andan önce başlamasın
 	/** Doğrudan dosya: parçalar [başlangıç, bitiş, şimdiki konum]. */
 	long[][] parts = new long[0][];
 	/** HLS: parça sayısı ve biten parça sayısı. */
@@ -59,7 +60,7 @@ final class Job {
 		JSONObject o = new JSONObject();
 		o.put("id", id).put("url", url).put("title", title).put("ext", ext).put("hls", hls).put("sub", sub).put("audio", audio).put("hdr", hdr.json())
 				.put("state", (state == RUNNING) ? QUEUED : state).put("total", total).put("done", done).put("err", err)
-				.put("note", note).put("outUri", outUri).put("outName", outName).put("segs", segs).put("segsDone", segsDone);
+				.put("note", note).put("startAt", startAt).put("outUri", outUri).put("outName", outName).put("segs", segs).put("segsDone", segsDone);
 		JSONArray pa = new JSONArray();
 		synchronized (this) {
 			for (long[] p : parts) pa.put(new JSONArray().put(p[0]).put(p[1]).put(p[2]));
@@ -84,6 +85,7 @@ final class Job {
 		j.err = o.optString("err");
 		j.outUri = o.optString("outUri");
 		j.note = o.optString("note");
+		j.startAt = o.optLong("startAt");
 		j.outName = o.optString("outName");
 		j.segs = o.optInt("segs");
 		j.segsDone = o.optInt("segsDone");

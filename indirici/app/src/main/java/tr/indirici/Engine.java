@@ -85,7 +85,8 @@ final class Engine {
 			}
 			if ((ct != null) && ct.contains("webm") && j.ext.equals("mp4")) j.ext = "webm";
 			j.total = total;
-			int n = (!ranges || total <= 0) ? 1 : (total > 64L << 20) ? 8 : (total > 8L << 20) ? 4 : 1;
+			int cn = Prefs.conns(ctx);
+			int n = (!ranges || total <= 0) ? 1 : (total > 64L << 20) ? cn : (total > 8L << 20) ? Math.min(4, cn) : 1;
 			long[][] ps = new long[n][];
 			if (total <= 0) ps[0] = new long[]{0, -1, 0};
 			else {
@@ -230,7 +231,7 @@ final class Engine {
 		final Hls.Media fam = am;
 		final AtomicInteger next = new AtomicInteger(0);
 		final Exception[] fail = new Exception[1];
-		Thread[] ts = new Thread[Math.min(6, n)];
+		Thread[] ts = new Thread[Math.min(Math.max(4, Prefs.conns(ctx)), n)];
 		for (int t = 0; t < ts.length; t++) {
 			ts[t] = new Thread(() -> {
 				try {
@@ -501,7 +502,16 @@ final class Engine {
 	// ---------------- İndirilenler klasörüne koy ----------------
 
 	private void finish(File f, String ext) throws Exception {
-		String name = Net.safeName(j.title) + "." + ext;
+		String[] r = publish(ctx, f, Net.safeName(j.title), ext);
+		j.outUri = r[0];
+		j.outName = r[1];
+		j.ext = ext;
+		Job.deleteDir(j.dir(ctx));
+	}
+
+	/** Dosyayı İndirilenler/Video Indirici'ye koy; [adres, ad]. */
+	static String[] publish(Context ctx, File f, String base, String ext) throws Exception {
+		String name = base + "." + ext;
 		String mime = ext.equals("srt") ? "application/x-subrip" : ext.equals("vtt") ? "text/vtt" : ext.equals("mp4") ? "video/mp4" : ext.equals("webm") ? "video/webm" : ext.equals("ts") ? "video/mp2t"
 				: ext.equals("mkv") ? "video/x-matroska" : "video/*";
 		if (Build.VERSION.SDK_INT >= 29) {
@@ -519,7 +529,7 @@ final class Engine {
 			v.clear();
 			v.put(MediaStore.MediaColumns.IS_PENDING, 0);
 			cr.update(u, v, null, null);
-			j.outUri = u.toString();
+			return new String[]{u.toString(), name};
 		} else {
 			File d = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Video Indirici");
 			d.mkdirs();
@@ -527,11 +537,8 @@ final class Engine {
 			try (OutputStream os = new FileOutputStream(o); InputStream in = new FileInputStream(f)) {
 				copy(in, os);
 			}
-			j.outUri = Uri.fromFile(o).toString();
+			return new String[]{Uri.fromFile(o).toString(), name};
 		}
-		j.outName = name;
-		j.ext = ext;
-		Job.deleteDir(j.dir(ctx));
 	}
 
 	/** Ek dosya (ör. ayrı ses) İndirilenler'e. */
@@ -554,7 +561,7 @@ final class Engine {
 		}
 	}
 
-	private void copy(InputStream in, OutputStream o) throws Exception {
+	static void copy(InputStream in, OutputStream o) throws Exception {
 		byte[] b = new byte[131072];
 		int n;
 		while ((n = in.read(b)) > 0) o.write(b, 0, n);
