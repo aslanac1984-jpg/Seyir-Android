@@ -149,7 +149,50 @@ public class DownloadService extends Service {
 	private final Map<Long, Long> lastDone = new HashMap<>();
 
 	/** Sırada bekleyenleri başlat (aynı anda en çok 2). */
+	static boolean wifiOnly(Context c) {
+		return c.getSharedPreferences("ayar", MODE_PRIVATE).getBoolean("wifi", false);
+	}
+
+	/** Ölçülmeyen (Wi-Fi gibi) bağlantı var mı? */
+	static boolean onWifi(Context c) {
+		try {
+			android.net.ConnectivityManager cm = c.getSystemService(android.net.ConnectivityManager.class);
+			android.net.NetworkCapabilities nc = cm.getNetworkCapabilities(cm.getActiveNetwork());
+			return nc != null && (nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+					|| nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET));
+		} catch (Exception e) {
+			return true;
+		}
+	}
+
+	static final String WAIT_WIFI = "Wi-Fi bekleniyor…";
+
 	private void schedule() {
+		boolean wo = wifiOnly(this), wifi = !wo || onWifi(this);
+		synchronized (Job.ALL) {
+			for (Job j : Job.ALL) {
+				if (!wifi && j.state == Job.QUEUED) { // mobil veride bekle
+					j.state = Job.PAUSED;
+					j.err = WAIT_WIFI;
+				} else if (wifi && j.state == Job.PAUSED && WAIT_WIFI.equals(j.err)) {
+					j.state = Job.QUEUED;
+					j.err = "";
+				}
+			}
+		}
+		if (!wifi) { // inen varsa durdur, Wi-Fi gelince kaldığı yerden sürer
+			synchronized (running) {
+				for (Map.Entry<Long, AtomicBoolean> e : running.entrySet()) {
+					Job j = Job.find(e.getKey());
+					if (j != null) {
+						j.state = Job.PAUSED;
+						j.err = WAIT_WIFI;
+					}
+					e.getValue().set(true);
+				}
+			}
+			return;
+		}
 		synchronized (running) {
 			int busy = running.size();
 			synchronized (Job.ALL) {
@@ -208,7 +251,7 @@ public class DownloadService extends Service {
 	}
 
 	static boolean waiting(Job j) {
-		return j.state == Job.PAUSED && j.err != null && j.err.startsWith("Bağlantı bekleniyor");
+		return j.state == Job.PAUSED && j.err != null && (j.err.startsWith("Bağlantı bekleniyor") || WAIT_WIFI.equals(j.err));
 	}
 
 	private Notification progressNote() {

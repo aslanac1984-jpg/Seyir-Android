@@ -189,6 +189,7 @@ final class Engine {
 	// ---------------- HLS (m3u8) ----------------
 
 	private final Map<String, byte[]> keys = new HashMap<>();
+	private long doneBytes;
 
 	private void hls() throws Exception {
 		String text = Net.text(j.url, j.hdr);
@@ -217,6 +218,7 @@ final class Engine {
 		}
 		j.segsDone = have;
 		j.done = bytes;
+		doneBytes = bytes;
 		if (j.segsDone > 0) j.total = j.done * n / j.segsDone;
 		final AtomicInteger next = new AtomicInteger(0);
 		final Exception[] fail = new Exception[1];
@@ -234,7 +236,9 @@ final class Engine {
 						tmp.renameTo(f);
 						synchronized (j) {
 							j.segsDone++;
-							j.total = j.done * n / Math.max(1, j.segsDone);
+							doneBytes += len;
+							// Tahmin: yalnız biten parçaların ortalamasıyla (yarım parçalar şişirmesin)
+							j.total = doneBytes * n / Math.max(1, j.segsDone);
 						}
 					}
 				} catch (Throwable e) {
@@ -427,7 +431,7 @@ final class Engine {
 
 	private void finish(File f, String ext) throws Exception {
 		String name = Net.safeName(j.title) + "." + ext;
-		String mime = ext.equals("mp4") ? "video/mp4" : ext.equals("webm") ? "video/webm" : ext.equals("ts") ? "video/mp2t"
+		String mime = ext.equals("srt") ? "application/x-subrip" : ext.equals("vtt") ? "text/vtt" : ext.equals("mp4") ? "video/mp4" : ext.equals("webm") ? "video/webm" : ext.equals("ts") ? "video/mp2t"
 				: ext.equals("mkv") ? "video/x-matroska" : "video/*";
 		if (Build.VERSION.SDK_INT >= 29) {
 			ContentResolver cr = ctx.getContentResolver();

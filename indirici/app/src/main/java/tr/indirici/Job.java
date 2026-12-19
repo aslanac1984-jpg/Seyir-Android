@@ -37,7 +37,7 @@ final class Job {
 
 	long id;
 	String url = "", title = "", ext = "mp4";
-	boolean hls;
+	boolean hls, sub;
 	Hdr hdr = new Hdr();
 	volatile int state = QUEUED;
 	volatile long total, done;
@@ -57,7 +57,7 @@ final class Job {
 
 	JSONObject json() throws Exception {
 		JSONObject o = new JSONObject();
-		o.put("id", id).put("url", url).put("title", title).put("ext", ext).put("hls", hls).put("hdr", hdr.json())
+		o.put("id", id).put("url", url).put("title", title).put("ext", ext).put("hls", hls).put("sub", sub).put("hdr", hdr.json())
 				.put("state", (state == RUNNING) ? QUEUED : state).put("total", total).put("done", done).put("err", err)
 				.put("outUri", outUri).put("outName", outName).put("segs", segs).put("segsDone", segsDone);
 		JSONArray pa = new JSONArray();
@@ -75,6 +75,7 @@ final class Job {
 		j.title = o.optString("title");
 		j.ext = o.optString("ext", "mp4");
 		j.hls = o.optBoolean("hls");
+		j.sub = o.optBoolean("sub");
 		j.hdr = Hdr.of(o.optJSONObject("hdr"));
 		j.state = o.optInt("state");
 		j.total = o.optLong("total");

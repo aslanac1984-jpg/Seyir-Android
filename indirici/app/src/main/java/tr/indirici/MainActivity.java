@@ -202,6 +202,29 @@ public class MainActivity extends Activity {
 		TextView tip = Ui.text(this, "İpucu: Tarayıcıda Paylaş → Video İndirici de çalışır.", 13, Ui.DIM, false);
 		tip.setPadding(0, Ui.dp(this, 8), 0, 0);
 		setup.addView(tip);
+		// Ayarlar
+		android.content.SharedPreferences sp = getSharedPreferences("ayar", MODE_PRIVATE);
+		setup.addView(toggle("Reklamları engelle", "Uygulama içi tarayıcıda reklam ve bahis afişlerini gizler", sp, "ads", true));
+		setup.addView(toggle("Yalnız Wi-Fi'de indir", "Mobil veride indirme bekler, Wi-Fi gelince kaldığı yerden sürer", sp, "wifi", false));
+	}
+
+	private View toggle(String title, String sub, android.content.SharedPreferences sp, String key, boolean def) {
+		LinearLayout r = new LinearLayout(this);
+		r.setGravity(Gravity.CENTER_VERTICAL);
+		r.setPadding(0, Ui.dp(this, 10), 0, 0);
+		LinearLayout tx = new LinearLayout(this);
+		tx.setOrientation(LinearLayout.VERTICAL);
+		tx.addView(Ui.text(this, title, 15, Ui.TEXT, true));
+		tx.addView(Ui.text(this, sub, 12, Ui.DIM, false));
+		r.addView(tx, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		android.widget.Switch sw = new android.widget.Switch(this);
+		sw.setChecked(sp.getBoolean(key, def));
+		sw.setOnCheckedChangeListener((b, on) -> {
+			sp.edit().putBoolean(key, on).apply();
+			if (key.equals("wifi")) DownloadService.kick(this); // bekleyenler yeniden değerlendirilsin
+		});
+		r.addView(sw);
+		return r;
 	}
 
 	private View card(String title, String body, String btn, View.OnClickListener l) {
@@ -265,7 +288,7 @@ public class MainActivity extends Activity {
 		LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 		lp.topMargin = Ui.dp(this, 8);
 		c.setLayoutParams(lp);
-		TextView t = Ui.text(this, j.title, 16, Ui.TEXT, true);
+		TextView t = Ui.text(this, (j.sub ? "Altyazı: " : "") + j.title, j.sub ? 14 : 16, Ui.TEXT, true);
 		t.setMaxLines(2);
 		c.addView(t);
 		ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
@@ -305,8 +328,8 @@ public class MainActivity extends Activity {
 			case Job.DONE:
 				pm = 1000;
 				s = "✓ Bitti · " + Net.size(Math.max(j.total, j.done)) + " · İndirilenler/Video Indirici";
-				act.setText("Oynat");
-				act.setOnClickListener(v -> play(j));
+				act.setText(j.sub ? "" : "Oynat");
+				act.setOnClickListener(j.sub ? null : v -> play(j));
 				break;
 			case Job.RUNNING:
 				s = (j.hls && j.segs > 0 ? "%" + (j.segsDone * 100 / j.segs) : "%" + (pm / 10)) + " · " + Net.size(j.done)

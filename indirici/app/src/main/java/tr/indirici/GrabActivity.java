@@ -67,6 +67,9 @@ public class GrabActivity extends Activity {
 
 	private static final Pattern MEDIA = Pattern.compile(
 			"\\.(m3u8|mp4|webm|mkv|mov|m4v|flv|3gp)(\\?|#|$)|[?&](mime|type)=video|/manifest\\.m3u8|\\.m3u8", Pattern.CASE_INSENSITIVE);
+	private static final Pattern SUB = Pattern.compile("\\.(vtt|srt)(\\?|#|$)", Pattern.CASE_INSENSITIVE);
+	private boolean adBlock = true;
+	private final List<String[]> subs = new ArrayList<>(); // [adres, dil, uzantı]
 	private static final Pattern NOT_MEDIA = Pattern.compile("\\.(ts|m4s|aac|m4a|vtt|srt|jpg|png|gif|webp|js|css)(\\?|$)", Pattern.CASE_INSENSITIVE);
 
 	@SuppressLint("SetJavaScriptEnabled")
@@ -144,6 +147,7 @@ public class GrabActivity extends Activity {
 		col.addView(listBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 230)));
 		setContentView(root);
 
+		adBlock = getSharedPreferences("ayar", MODE_PRIVATE).getBoolean("ads", true);
 		WebSettings s = web.getSettings();
 		s.setJavaScriptEnabled(true);
 		s.setDomStorageEnabled(true);
@@ -185,11 +189,18 @@ public class GrabActivity extends Activity {
 			public void onPageFinished(WebView v, String url) {
 				pageUrl = url;
 				pageTitle = v.getTitle();
+				if (adBlock) v.evaluateJavascript(Ads.HIDE_JS, null);
 			}
 
 			@Override
 			public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
 				String u = r.getUrl().toString();
+				if (adBlock && Ads.isAd(u)) return Ads.empty();
+				if (SUB.matcher(u).find()) {
+					String ref = r.getRequestHeaders().get("Referer");
+					h.post(() -> subtitle(u, ref));
+					return null;
+				}
 				if (MEDIA.matcher(u).find() && !NOT_MEDIA.matcher(u).find()) {
 					String ref = r.getRequestHeaders().get("Referer");
 					h.post(() -> candidate(u, ref));
@@ -259,6 +270,7 @@ public class GrabActivity extends Activity {
 				: "https://duckduckgo.com/?q=" + Uri.encode(u);
 		seen.clear();
 		found.clear();
+		subs.clear();
 		list.removeAllViews();
 		updateBar();
 		addr.setText(u);
@@ -362,6 +374,18 @@ public class GrabActivity extends Activity {
 		}).start();
 	}
 
+	/** Altyazı dosyası yakalandı (.vtt / .srt). */
+	private void subtitle(String u, String ref) {
+		if (Net.blocked(u)) return;
+		for (String[] x : subs) if (x[0].equals(u)) return;
+		String low = u.toLowerCase(Locale.ROOT);
+		String lang = (low.matches(".*(\\btr\\b|tur|turk|türk|_tr[._]|-tr[._]|/tr/).*")) ? "tr"
+				: (low.matches(".*(\\ben\\b|eng|english|_en[._]|-en[._]|/en/).*")) ? "en" : "";
+		String ext = low.contains(".srt") ? "srt" : "vtt";
+		subs.add(new String[]{u, lang, ext, (ref == null || ref.isEmpty()) ? pageUrl : ref});
+		updateBar();
+	}
+
 	private static Job.Hdr hdr(String referer, String cookie, String ua) {
 		Job.Hdr hd = new Job.Hdr();
 		hd.referer = (referer == null) ? "" : referer;
@@ -424,7 +448,7 @@ public class GrabActivity extends Activity {
 			bar.setBackgroundColor(Ui.CARD);
 			listBox.setVisibility(View.GONE);
 		} else {
-			bar.setText("⬇  " + n + " video bulundu · indirmek için dokunun");
+			bar.setText("⬇  " + n + " video bulundu" + (subs.isEmpty() ? "" : " · " + subs.size() + " altyazı") + " · indirmek için dokunun");
 			bar.setBackgroundColor(n > 0 ? 0xFF15803D : Ui.CARD);
 			if (listBox.getVisibility() != View.VISIBLE) listBox.setVisibility(View.VISIBLE);
 		}
@@ -436,9 +460,18 @@ public class GrabActivity extends Activity {
 		String t = (pageTitle == null || pageTitle.isEmpty() || pageTitle.startsWith("http")) ? "video" : pageTitle;
 		if (f.hls && f.label.endsWith("p")) t = t + " " + f.label;
 		name.setText(Net.safeName(t));
+		LinearLayout box = new LinearLayout(this);
+		box.setOrientation(LinearLayout.VERTICAL);
+		int pd = Ui.dp(this, 20);
+		box.setPadding(pd, Ui.dp(this, 8), pd, 0);
+		box.addView(name);
+		android.widget.CheckBox withSubs = new android.widget.CheckBox(this);
+		withSubs.setText("Altyazıyı da indir (" + subs.size() + ")");
+		withSubs.setChecked(true);
+		if (!subs.isEmpty()) box.addView(withSubs);
 		new AlertDialog.Builder(this)
 				.setTitle("Dosya adı")
-				.setView(name)
+				.setView(box)
 				.setPositiveButton("İndir", (dlg, w) -> {
 					Job j = new Job();
 					j.url = f.url;
@@ -447,6 +480,18 @@ public class GrabActivity extends Activity {
 					j.ext = f.hls ? "mp4" : f.label.split(" ")[0].toLowerCase(Locale.ROOT);
 					j.hdr = hdr(f.referer, cookie, ua);
 					DownloadService.add(this, j);
+					int ns = 0;
+					if (withSubs.isChecked()) for (String[] sb : subs) {
+						Job sj = new Job();
+						sj.url = sb[0];
+						sj.ext = sb[2];
+						// Oynatıcılar aynı adlı altyazıyı kendiliğinden açar: "Film.tr.srt"
+						String tag = sb[1].isEmpty() ? ((subs.size() > 1) ? String.valueOf(++ns) : "") : sb[1];
+						sj.title = j.title + (tag.isEmpty() ? "" : "." + tag);
+						sj.hdr = hdr(sb[3], CookieManager.getInstance().getCookie(sb[0]), ua);
+						sj.sub = true;
+						DownloadService.add(this, sj);
+					}
 					Toast.makeText(this, "İndirme başladı: " + j.title, Toast.LENGTH_SHORT).show();
 				})
 				.setNegativeButton("Vazgeç", null)
