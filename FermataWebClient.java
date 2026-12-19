@@ -238,6 +238,14 @@ public class FermataWebClient extends WebViewClientCompat {
 		return (host != null) && host.endsWith("music.youtube.com");
 	}
 
+	// Seyir: tabii de masaustu surumuyle acilir; telefon surumu "izle"ye basinca uygulamayi indirmeye yonlendiriyordu
+	static boolean needsDesktop(String url) {
+		if (isMusic(url)) return true;
+		if (url == null) return false;
+		String host = Uri.parse(url).getHost();
+		return (host != null) && (host.equals("tabii.com") || host.endsWith(".tabii.com"));
+	}
+
 	/** Gerekirse tarayici kimligini degistirip sayfayi yeniden acar; true: yeniden aciliyor. */
 	private static boolean seyirMusicUa(WebView v, String url) {
 		try {
@@ -245,10 +253,10 @@ public class FermataWebClient extends WebViewClientCompat {
 			WebSettings s = v.getSettings();
 			String cur = s.getUserAgentString();
 			boolean desk = DESKTOP_UA.equals(cur);
-			if (isMusic(url) && !desk) {
+			if (needsDesktop(url) && !desk) {
 				origUa.put(v, cur);
 				s.setUserAgentString(DESKTOP_UA);
-			} else if (!isMusic(url) && desk && url.startsWith("http")) {
+			} else if (!needsDesktop(url) && desk && url.startsWith("http")) {
 				String o = origUa.remove(v);
 				s.setUserAgentString(o);
 			} else {
