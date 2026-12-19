@@ -213,23 +213,24 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	}
 	// Kart simge rengi ve simge dairesi zemini (NAMES ile aynı sırada)
 	private static final int[] TILE_FG = {0xFF6FA8DC, 0xFFA98BE0, 0xFFE07A72, 0xFF6CC49A, 0xFFE0A34A, 0xFF8FA3E8,
-			0xFF5FC3D9, 0xFFA3A5AD, 0xFFD98BC8, 0xFFE58BC0, 0xFFE07A72, 0xFF6CC49A, 0xFFF0B04A, 0xFF7FB2F0, 0xFF6CC49A, 0xFF7FB2F0};
+			0xFF5FC3D9, 0xFFA3A5AD, 0xFFD98BC8, 0xFFE58BC0, 0xFFE07A72, 0xFF6CC49A, 0xFFF0B04A, 0xFF7FB2F0, 0xFF6CC49A, 0xFF7FB2F0, 0xFF5FC3D9};
 	private static final int[] TILE_BG = {0xFF1C2A38, 0xFF2A2238, 0xFF3A2222, 0xFF1E3229, 0xFF382D1C, 0xFF1F2538,
-			0xFF1A2F35, 0xFF26272C, 0xFF33202F, 0xFF352030, 0xFF3A2222, 0xFF1E3229, 0xFF382D1C, 0xFF1C2A38, 0xFF1E3229, 0xFF1C2A38};
+			0xFF1A2F35, 0xFF26272C, 0xFF33202F, 0xFF352030, 0xFF3A2222, 0xFF1E3229, 0xFF382D1C, 0xFF1C2A38, 0xFF1E3229, 0xFF1C2A38, 0xFF1A2F35};
 	private static final String[] NAMES =
 			{"TV", "Radyo", "YouTube", "Web", "Favoriler", "Listeler", "Asistan", "Ayarlar", "Uygulamalar",
-					"Müzik", "YouTube Müzik", "Haritalar", "Benzinlik", "Arabam nerede", "Telefon", "Mesajlar"};
+					"Müzik", "YouTube Müzik", "Haritalar", "Benzinlik", "Arabam nerede", "Telefon", "Mesajlar", "tabii"};
 	private static final String[] SUBS =
 			{"Canlı kanallar", "Canlı radyo", "Videolar", "İnternet", "Sevdikleriniz",
 					"Çalma listeleri", "Sesle kontrol", "Uygulama ayarları", "Telefon uygulamaları",
 					"MP3 çalar", "Şarkılar ve listeler", "Google Haritalar", "En yakın istasyonlar",
-					"Park yeri", "Arama ve kişiler", "WhatsApp ve SMS"};
+					"Park yeri", "Arama ve kişiler", "WhatsApp ve SMS", "TRT dizi ve film"};
 	private static final int[][] COLORS = {
 			{0xFF00C6FF, 0xFF0072FF}, {0xFF8E2DE2, 0xFFB621FE}, {0xFFFF416C, 0xFFFF4B2B},
 			{0xFF11998E, 0xFF38EF7D}, {0xFFF7971E, 0xFFFFC23E}, {0xFF4568DC, 0xFFB06AB3},
 			{0xFF00B4DB, 0xFF0083B0}, {0xFF5B6573, 0xFF39424E}, {0xFFFC5C7D, 0xFF6A82FB},
 			{0xFFF953C6, 0xFFB91D73}, {0xFFFF3B30, 0xFFB3001B}, {0xFF34A853, 0xFF1A73E8},
-			{0xFFF7971E, 0xFFE8501A}, {0xFF4568DC, 0xFF1A73E8}, {0xFF11998E, 0xFF1D9E75}, {0xFF2F80ED, 0xFF56CCF2}};
+			{0xFFF7971E, 0xFFE8501A}, {0xFF4568DC, 0xFF1A73E8}, {0xFF11998E, 0xFF1D9E75}, {0xFF2F80ED, 0xFF56CCF2},
+			{0xFF00B4DB, 0xFF6A3DE8}};
 
 	// Çizim ikonları (24x24 ızgarada)
 	private static final int IC_BACK = 0, IC_HOME = 1, IC_POWER = 2, IC_CHEVRON = 3,
@@ -243,7 +244,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			IC_PHONE = 40, IC_MSG = 41;
 	// Kart simgeleri (NAMES ile aynı sırada)
 	private static final int[] CARD_ICONS =
-			{IC_TV, IC_RADIO, IC_PLAY, IC_WEB, IC_STAR, IC_LIST, IC_MIC, IC_SETTINGS, IC_APPS, IC_MUSIC, IC_YTMUSIC, IC_MAP, IC_FUEL, IC_CAR, IC_PHONE, IC_MSG};
+			{IC_TV, IC_RADIO, IC_PLAY, IC_WEB, IC_STAR, IC_LIST, IC_MIC, IC_SETTINGS, IC_APPS, IC_MUSIC, IC_YTMUSIC, IC_MAP, IC_FUEL, IC_CAR, IC_PHONE, IC_MSG, IC_TV};
 
 	private TextView speed;
 	private GaugeView gauge;
@@ -269,7 +270,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 	// ---- Ana ekran (Tasarım B: Gün Batımı, cam kartlar) ----
 	private static final String HOME_PREFS = "seyir_home";
-	private static final int[] DEFAULT_ORDER = {0, 1, 2, 10, 11, 3, 4, 7, 5, 6, 8, 9, 12, 13, 14, 15};
+	private static final int[] DEFAULT_ORDER = {0, 1, 2, 10, 11, 3, 4, 7, 5, 6, 8, 9, 12, 13, 14, 15, 16};
 	static final String[] BG_NAMES = {"Gün Batımı", "Gece", "Koyu", "Karbon"};
 	private static final int[][] BG_COLORS = {
 			{0xFF1B0B3A, 0xFF5B1B5E, 0xFFB0306F}, {0xFF071026, 0xFF0E2350, 0xFF2B1055},
@@ -9061,6 +9062,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			case 13 -> Park.show(a);
 			case 14 -> Phone.show(a);
 			case 15 -> MsgScreen.show(a);
+			case 16 -> openWeb("https://www.tabii.com/tr", a); // TRT'nin resmi sitesi (üyelikle)
 			default -> a.showFragment(R.id.settings_fragment);
 		}
 	}
@@ -14195,7 +14197,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			chips.setOrientation(LinearLayout.HORIZONTAL);
 			chips.setGravity(Gravity.CENTER);
 			chips.setPadding(0, 0, 0, (int) (8 * d));
-			String[][] sc = {{"Hava durumu", "https://www.google.com/search?q=hava+durumu"},
+			String[][] sc = {{"tabii", "https://www.tabii.com/tr"},
+					{"Hava durumu", "https://www.google.com/search?q=hava+durumu"},
 					{"Haberler", "https://news.google.com/?hl=tr&gl=TR&ceid=TR:tr"},
 					{"Akaryakıt", "https://www.google.com/search?q=akaryak%C4%B1t+fiyatlar%C4%B1"},
 					{"Maç sonuçları", "https://www.google.com/search?q=ma%C3%A7+sonu%C3%A7lar%C4%B1"},
