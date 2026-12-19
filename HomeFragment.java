@@ -10725,11 +10725,71 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			// Mesajlar ekranı açıksa kart açılmaz (yazma kutusunun ve sohbetin üstüne binmesin); mesaj listede görünür
 			if (MsgScreen.visible()) {
 				MsgScreen.refresh();
-				if (autoRead(a) && !SeyirAi.msgFlow(a, m)) read(m);
+				if (autoRead(a)) whenQuiet(() -> {
+					if (!SeyirAi.msgFlow(a, m)) read(m);
+				});
 				return;
 			}
 			show(a, m);
-			if (autoRead(a) && !SeyirAi.msgFlow(a, m)) read(m);
+			if (autoRead(a)) whenQuiet(() -> {
+				if (!SeyirAi.msgFlow(a, m)) read(m);
+			});
+		}
+
+		// Google Asistan (Android Auto), bildirim sesi ya da arama konuşurken Seyir araya girmesin:
+		// kısa bekle, sonra başka sesli yayın bitene kadar (en çok 12 sn) bekleyip konuş.
+		private static Runnable quietJob;
+		private static int quietTries;
+		private static final Runnable QUIET = new Runnable() {
+			@Override
+			public void run() {
+				Runnable r = quietJob;
+				if (r == null) return;
+				if (otherVoiceActive() && (++quietTries < 40)) {
+					MAPS_H.postDelayed(this, 300);
+					return;
+				}
+				quietJob = null;
+				r.run();
+			}
+		};
+
+		static void whenQuiet(Runnable r) {
+			MAPS_H.removeCallbacks(QUIET);
+			quietJob = r;
+			quietTries = 0;
+			MAPS_H.postDelayed(QUIET, 1500);
+		}
+
+		/** Telefonda şu an konuşan bir asistan, bildirim ya da arama var mı? */
+		static boolean otherVoiceActive() {
+			try {
+				var am = (android.media.AudioManager) me.aap.fermata.FermataApplication.get()
+						.getSystemService(Context.AUDIO_SERVICE);
+				if (am == null) return false;
+				int mode = am.getMode();
+				if ((mode == android.media.AudioManager.MODE_IN_CALL)
+						|| (mode == android.media.AudioManager.MODE_IN_COMMUNICATION)
+						|| (mode == android.media.AudioManager.MODE_RINGTONE)) return true;
+				if (android.os.Build.VERSION.SDK_INT < 26) return false;
+				for (var pc : am.getActivePlaybackConfigurations()) {
+					switch (pc.getAudioAttributes().getUsage()) {
+						case android.media.AudioAttributes.USAGE_ASSISTANT:
+						case android.media.AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY:
+						case android.media.AudioAttributes.USAGE_NOTIFICATION:
+						case android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE:
+						case android.media.AudioAttributes.USAGE_NOTIFICATION_EVENT:
+						case android.media.AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_INSTANT:
+						case android.media.AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_DELAYED:
+						case android.media.AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_REQUEST:
+						case android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION:
+							return true;
+						default:
+					}
+				}
+			} catch (Throwable ignore) {
+			}
+			return false;
 		}
 
 		static void read(M m) {
@@ -20939,9 +20999,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		conn.addBooleanPref(o -> {
 			o.store = store;
 			o.pref = Drive.MSG_READ;
-			o.ctitle = "Araçta gelen mesajları sesli oku";
-			o.csubtitle = "WhatsApp, SMS, Telegram... araç ekranında kart olarak çıkar; açıksa sesli de okunur. "
-					+ "Bildirim erişimi gerekir";
+			o.ctitle = "Mesajları Seyir duyursun";
+			o.csubtitle = "Açık: gelen mesajları Seyir okur, Google Asistan konuşuyorsa bitmesini bekler "
+					+ "(Android Auto ayarları > Bildirimler'den Google'ın mesaj bildirimlerini kapat). "
+					+ "Kapalı: Seyir susar, mesajları Google duyurur. Bildirim erişimi gerekir";
 		});
 		conn.addBooleanPref(o -> {
 			o.store = store;
@@ -21356,7 +21417,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					ans = null;
 					// 1) hızlı deneme (az düşünme, gerekirse arama) 2) olmazsa en sade istek
 					// 1) seçili model (gerekirse arama) 2) aynı model sade 3) en hızlı model (flash-lite) sade
-					String[] models = {m, m, "gemini-flash-lite-latest"};
+					// 2. denemede doğrudan en hızlı model: aynı modeli tekrar beklemek 15-20 sn sürüyordu
+					String[] models = {m, "gemini-flash-lite-latest", m};
 					for (int t = 0; t < 3; t++) {
 						searchNow = need && (t == 0);
 						lowThink = (t == 0);
@@ -21507,8 +21569,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			java.net.HttpURLConnection c = (java.net.HttpURLConnection) u.openConnection();
 			c.setRequestMethod("POST");
 			c.setRequestProperty("x-goog-api-key", key);
-			c.setConnectTimeout(15000);
-			c.setReadTimeout(45000);
+			// Hız: takılan bağlantıda uzun bekleme yok, hemen hızlı modelle yeniden denenir
+			c.setConnectTimeout(6000);
+			c.setReadTimeout(searchNow ? 20000 : 10000);
 			c.setDoOutput(true);
 			c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
 			try (java.io.OutputStream os = c.getOutputStream()) {
