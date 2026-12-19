@@ -1507,6 +1507,31 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	}
 
 	// ---- Tam ekran hız göstergeleri: kaydırarak 6 farklı renkli tasarım; biri ortasında harita ----
+	/**
+	 * Akıcı araç modu: kablosuz Android Auto'da ekran video gibi sıkıştırılıp arabaya gönderilir.
+	 * Sürekli hareket eden süsler (dalga, çubuk, gösterge) bu yayını doldurup takılma yapıyordu.
+	 * Açıkken araçta süs animasyonları daha seyrek çizilir, değişmeyen gösterge hiç yeniden çizilmez.
+	 */
+	static final class Smooth {
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> SMOOTH =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_SMOOTH_CAR", true);
+
+		static boolean on(View v) {
+			try {
+				MainActivityDelegate a = MainActivityDelegate.get(v.getContext());
+				return a.isCarActivity() && a.getPrefs().getBooleanPref(SMOOTH);
+			} catch (Throwable ex) {
+				return false;
+			}
+		}
+
+		/** Sonraki kareyi iste: araçta ~15 kare/sn, telefonda normal. */
+		static void next(View v) {
+			if (on(v)) v.postInvalidateDelayed(66);
+			else v.postInvalidateOnAnimation();
+		}
+	}
+
 	static final class SpeedDash extends View {
 		static final String[] NAMES = {"Neon halka", "Klasik", "Gökkuşağı çubuk", "Spor", "Harita", "Dijital"};
 		static final String TAG = "seyir_speeddash";
@@ -1572,16 +1597,24 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			invalidate();
 		}
 
+		private long lastDraw;
 		private final Runnable tick = new Runnable() {
 			@Override
 			public void run() {
 				if (!isAttachedToWindow()) return;
 				float target = Math.max(0, Extra.speedKmh);
+				float before = shown;
 				shown += (target - shown) * 0.25f;
 				if (Math.abs(target - shown) < 0.2f) shown = target;
 				if (style == 4) loadMap();
-				invalidate();
-				postDelayed(this, 80);
+				boolean smooth = Smooth.on(SpeedDash.this);
+				long now = SystemClock.uptimeMillis();
+				// Akıcı modda hız değişmiyorsa yalnız saniyede bir (saat vb. için) çiz
+				if (!smooth || (Math.abs(shown - before) > 0.05f) || (now - lastDraw > 1000)) {
+					lastDraw = now;
+					invalidate();
+				}
+				postDelayed(this, smooth ? 120 : 80);
 			}
 		};
 
@@ -8296,7 +8329,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				p.setAlpha(playing ? 230 : 120);
 				c.drawLine(x, (h - bh) / 2, x, (h + bh) / 2, p);
 			}
-			if (playing && isAttachedToWindow()) postInvalidateDelayed(60);
+			if (playing && isAttachedToWindow()) postInvalidateDelayed(Smooth.on(this) ? 120 : 60);
 		}
 	}
 
@@ -21005,6 +21038,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		});
 		conn.addBooleanPref(o -> {
 			o.store = store;
+			o.pref = Smooth.SMOOTH;
+			o.ctitle = "Akıcı araç modu (kablosuz)";
+			o.csubtitle = "Araç ekranında süs animasyonları daha seyrek çizilir; kablosuz Android Auto'da takılmayı azaltır";
+		});
+		conn.addBooleanPref(o -> {
+			o.store = store;
 			o.pref = Drive.MSG_READ;
 			o.ctitle = "Mesajları Seyir duyursun";
 			o.csubtitle = "Açık: gelen mesajları Seyir okur, Google Asistan konuşuyorsa bitmesini bekler "
@@ -22241,7 +22280,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					p.setAlpha(255);
 					c.drawPath(path, p);
 				}
-				postInvalidateOnAnimation();
+				Smooth.next(this);
 			}
 
 			private static final int THINK_M = 1;
@@ -23977,7 +24016,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				}
 				q.setShader(null);
 				c.restore();
-				postInvalidateOnAnimation();
+				Smooth.next(this);
 			}
 		}
 
@@ -25226,7 +25265,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 			p.setShader(null);
 
-			if (getVisibility() == VISIBLE && isAttachedToWindow()) postInvalidateDelayed(33);
+			if (getVisibility() == VISIBLE && isAttachedToWindow()) postInvalidateDelayed(Smooth.on(this) ? 90 : 33);
 		}
 
 		@Override
@@ -27015,7 +27054,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			int s = (int) (r0 * 1.05f);
 			mic.setBounds((int) (cx - s / 2f), (int) (cy - s / 2f), (int) (cx + s / 2f), (int) (cy + s / 2f));
 			mic.draw(c);
-			postInvalidateOnAnimation();
+			Smooth.next(this);
 		}
 	}
 
