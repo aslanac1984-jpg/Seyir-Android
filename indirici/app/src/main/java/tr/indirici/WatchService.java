@@ -172,16 +172,69 @@ public class WatchService extends AccessibilityService {
 		return t.startsWith("http") ? t : "https://" + t;
 	}
 
+	/** Cam daire düğme çizimi. */
+	static final class GlassButton extends android.graphics.drawable.Drawable {
+		private final float d;
+		private final android.graphics.Paint fill = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG),
+				ring = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG),
+				ink = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+		private final android.graphics.Path arrow = new android.graphics.Path();
+
+		GlassButton(float density) {
+			d = density;
+			fill.setColor(0xEBFFFFFF);
+			fill.setShadowLayer(7 * d, 0, 3 * d, 0x400F172A);
+			ring.setStyle(android.graphics.Paint.Style.STROKE);
+			ring.setStrokeWidth(1.5f * d);
+			ring.setColor(0xFFBFDBFE);
+			ink.setStyle(android.graphics.Paint.Style.STROKE);
+			ink.setStrokeWidth(2.4f * d);
+			ink.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+			ink.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+			ink.setColor(Ui.ACCENT);
+		}
+
+		@Override
+		public void draw(android.graphics.Canvas c) {
+			android.graphics.Rect b = getBounds();
+			float cx = b.exactCenterX(), cy = b.exactCenterY() - 1.5f * d, r = 26 * d;
+			c.drawCircle(cx, cy, r, fill);
+			c.drawCircle(cx, cy, r - 0.75f * d, ring);
+			// 24'lük simge ızgarası, 22 dp boyutunda: ok + alt çizgi
+			float u = 22 * d / 24f, ox = cx - 12 * u, oy = cy - 12 * u;
+			arrow.reset();
+			arrow.moveTo(ox + 12 * u, oy + 4 * u);
+			arrow.lineTo(ox + 12 * u, oy + 15 * u);
+			arrow.moveTo(ox + 7 * u, oy + 10 * u);
+			arrow.lineTo(ox + 12 * u, oy + 15 * u);
+			arrow.lineTo(ox + 17 * u, oy + 10 * u);
+			arrow.moveTo(ox + 5 * u, oy + 20 * u);
+			arrow.lineTo(ox + 19 * u, oy + 20 * u);
+			c.drawPath(arrow, ink);
+		}
+
+		@Override
+		public void setAlpha(int a) {
+		}
+
+		@Override
+		public void setColorFilter(android.graphics.ColorFilter f) {
+		}
+
+		@Override
+		public int getOpacity() {
+			return android.graphics.PixelFormat.TRANSLUCENT;
+		}
+	}
+
 	private void show() {
 		if (bubble != null || wm == null) return;
 		bubble = new TextView(this);
-		bubble.setText("⬇");
-		bubble.setTextSize(24);
-		bubble.setTextColor(0xFFFFFFFF);
-		bubble.setGravity(Gravity.CENTER);
-		bubble.setBackground(Ui.round(this, 0xE62196F3, 30));
-		bubble.setElevation(Ui.dp(this, 6));
-		int sz = Ui.dp(this, 56);
+		bubble.setContentDescription("İndir");
+		// Tasarım D · Cam daire: yarı saydam beyaz daire, ince mavi kenar, mavi indirme oku, yumuşak gölge
+		bubble.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+		bubble.setBackground(new GlassButton(getResources().getDisplayMetrics().density));
+		int sz = Ui.dp(this, 64);
 		lp = new WindowManager.LayoutParams(sz, sz, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
 				WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
 				PixelFormat.TRANSLUCENT);
