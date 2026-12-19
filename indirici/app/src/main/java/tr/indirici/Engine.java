@@ -267,13 +267,20 @@ final class Engine {
 		File vfile = join(m, "s", nv, new File(dir, (m.mapUri != null) ? "v.mp4" : "v.ts"));
 		File afile = (am == null) ? null : join(am, "a", na, new File(dir, (am.mapUri != null) ? "a.mp4" : audioExt(am)));
 		File mp4 = new File(dir, "out.mp4");
-		if (mux(vfile, afile, mp4)) {
+		String info = mux(vfile, afile, mp4);
+		if (info != null) {
 			vfile.delete();
 			if (afile != null) afile.delete();
+			j.note = info;
 			finish(mp4, "mp4");
 		} else {
 			mp4.delete();
-			if (afile != null) afile.delete(); // ses birleşemedi: yalnız görüntü
+			// MP4'e çevrilemedi (ses biçimi desteklenmiyor olabilir): orijinal hâliyle, sesiyle birlikte kaydet
+			if (afile != null) {
+				String aext = afile.getName().substring(afile.getName().lastIndexOf('.') + 1);
+				j.note = "Ses ayrı dosya olarak kaydedildi (" + aext + ")";
+				finishExtra(afile, j.title + ".ses", aext);
+			} else j.note = "Orijinal biçimde kaydedildi (.ts), VLC / MX Player ile açın";
 			finish(vfile, (m.mapUri != null) ? "mp4" : "ts");
 		}
 	}
@@ -392,13 +399,13 @@ final class Engine {
 	 * Görüntü (ve varsa ayrı ses) dosyalarını tek MP4'te birleştir, yeniden sıkıştırmadan.
 	 * Kareler geldiği sırayla yazılır (B-kareler atılmaz: atılınca video takılıyordu).
 	 */
-	static boolean mux(File video, File audio, File out) {
+	static String mux(File video, File audio, File out) {
 		MediaExtractor[] ex = new MediaExtractor[(audio == null) ? 1 : 2];
 		MediaMuxer mx = null;
 		boolean started = false;
 		try {
 			mx = new MediaMuxer(out.getPath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
-			int maxIn = 4 << 20, added = 0;
+			int maxIn = 4 << 20, added = 0, srcAudio = 0, addedAudio = 0;
 			java.util.List<int[]> maps = new java.util.ArrayList<>();
 			for (int k = 0; k < ex.length; k++) {
 				ex[k] = new MediaExtractor();
@@ -415,22 +422,20 @@ final class Engine {
 					if (!v && !au) continue;
 					if (k == 0 && au && hasAudioFile) continue; // ses ayrı dosyadan gelecek
 					if (k == 1 && !au) continue;
+					if (au) srcAudio++;
 					try {
 						map[i] = mx.addTrack(f);
 						ex[k].selectTrack(i);
 						added++;
+						if (au) addedAudio++;
 						if (f.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) maxIn = Math.max(maxIn, f.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE));
 					} catch (Exception ignore) {
 					}
 				}
 				maps.add(map);
 			}
-			if (added == 0) return false;
-			if (audio != null) {
-				boolean any = false;
-				for (int t : maps.get(1)) if (t >= 0) any = true;
-				if (!any) return false; // ses eklenemedi
-			}
+			if (added == 0) return null;
+			if (srcAudio > 0 && addedAudio == 0) return null; // ses biçimi MP4'e konamıyor: orijinal hâli kalsın
 			mx.start();
 			started = true;
 			ByteBuffer buf = ByteBuffer.allocate(maxIn);
@@ -450,7 +455,7 @@ final class Engine {
 					}
 					long t = ex[k].getSampleTime();
 					if (base[k] == Long.MIN_VALUE) base[k] = t;
-					long rel = t - base[k];
+					long rel = (k == 0) ? t : (t - base[1] + base[0]); // ayrı ses görüntünün başına hizalanır
 					if (rel < best) {
 						best = rel;
 						pick = k;
@@ -465,7 +470,7 @@ final class Engine {
 					continue;
 				}
 				int dst = maps.get(pick)[t];
-				long pts = e.getSampleTime() - base[pick];
+				long pts = (pick == 0) ? e.getSampleTime() : (e.getSampleTime() - base[1] + base[0]);
 				if (dst >= 0 && pts >= 0) {
 					bi.set(0, sz, pts, ((e.getSampleFlags() & MediaExtractor.SAMPLE_FLAG_SYNC) != 0) ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0);
 					try {
@@ -477,9 +482,10 @@ final class Engine {
 			}
 			mx.stop();
 			started = false;
-			return out.length() > 0;
+			if (out.length() <= 0) return null;
+			return (srcAudio == 0) ? "Bu videoda ses bulunamadı" : (audio != null) ? "Ses ayrı akıştan eklendi" : "Sesli";
 		} catch (Throwable e) {
-			return false;
+			return null;
 		} finally {
 			try {
 				if (mx != null) {
@@ -526,6 +532,26 @@ final class Engine {
 		j.outName = name;
 		j.ext = ext;
 		Job.deleteDir(j.dir(ctx));
+	}
+
+	/** Ek dosya (ör. ayrı ses) İndirilenler'e. */
+	private void finishExtra(File f, String title, String ext) {
+		try {
+			String name = Net.safeName(title) + "." + ext;
+			if (Build.VERSION.SDK_INT >= 29) {
+				ContentResolver cr = ctx.getContentResolver();
+				ContentValues v = new ContentValues();
+				v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+				v.put(MediaStore.MediaColumns.MIME_TYPE, "audio/*");
+				v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Video Indirici");
+				Uri u = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+				if (u != null) try (OutputStream o = cr.openOutputStream(u); InputStream in = new FileInputStream(f)) {
+					copy(in, o);
+				}
+			}
+			f.delete();
+		} catch (Exception ignore) {
+		}
 	}
 
 	private void copy(InputStream in, OutputStream o) throws Exception {

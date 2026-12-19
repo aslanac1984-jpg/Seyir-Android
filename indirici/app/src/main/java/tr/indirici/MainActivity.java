@@ -327,7 +327,8 @@ public class MainActivity extends Activity {
 		switch (j.state) {
 			case Job.DONE:
 				pm = 1000;
-				s = "✓ Bitti · " + Net.size(Math.max(j.total, j.done)) + " · İndirilenler/Video Indirici";
+				s = "✓ Bitti · " + Net.size(Math.max(j.total, j.done)) + " · İndirilenler/Video Indirici"
+						+ ((j.note == null || j.note.isEmpty()) ? "" : "\n" + j.note);
 				act.setText(j.sub ? "" : "Oynat");
 				act.setOnClickListener(j.sub ? null : v -> play(j));
 				break;
