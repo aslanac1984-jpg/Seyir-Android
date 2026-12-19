@@ -56,6 +56,7 @@ public class GrabActivity extends Activity {
 	private View fullView;
 	private WebChromeClient.CustomViewCallback fullCb;
 	private FrameLayout root;
+	private android.widget.ProgressBar prog;
 
 	static final class Found {
 		String url, label, detail;
@@ -119,7 +120,11 @@ public class GrabActivity extends Activity {
 		blockNote.setVisibility(View.GONE);
 		col.addView(blockNote);
 
+		prog = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+		prog.setMax(100);
+		col.addView(prog, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 4)));
 		web = new WebView(this);
+		web.setBackgroundColor(Color.WHITE);
 		col.addView(web, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
 		// Alt: bulunan videolar
@@ -148,6 +153,9 @@ public class GrabActivity extends Activity {
 		s.setJavaScriptCanOpenWindowsAutomatically(false);
 		s.setLoadWithOverviewMode(true);
 		s.setUseWideViewPort(true);
+		// Bazı siteler uygulama içi tarayıcıya (WebView) sayfayı göstermiyor: normal Chrome gibi görün
+		String ua = s.getUserAgentString().replace("; wv)", ")").replaceAll("Version/[\\d.]+ ", "");
+		s.setUserAgentString(ua);
 		CookieManager.getInstance().setAcceptCookie(true);
 		CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
 		web.setWebViewClient(new WebViewClient() {
@@ -163,6 +171,14 @@ public class GrabActivity extends Activity {
 				pageUrl = url;
 				addr.setText(url);
 				checkBlock(url);
+			}
+
+			@Override
+			public void onReceivedError(WebView v, WebResourceRequest r, android.webkit.WebResourceError e) {
+				if (r.isForMainFrame()) {
+					bar.setText("Sayfa açılamadı: " + e.getDescription());
+					bar.setBackgroundColor(Ui.RED);
+				}
 			}
 
 			@Override
@@ -185,6 +201,12 @@ public class GrabActivity extends Activity {
 			@Override
 			public void onReceivedTitle(WebView v, String t) {
 				pageTitle = t;
+			}
+
+			@Override
+			public void onProgressChanged(WebView v, int p) {
+				prog.setProgress(p);
+				prog.setVisibility((p >= 100) ? View.INVISIBLE : View.VISIBLE);
 			}
 
 			@Override
@@ -223,7 +245,11 @@ public class GrabActivity extends Activity {
 				}
 			} else u = i.getStringExtra("url");
 		}
-		if (u != null) go(u);
+		if (u != null && !u.trim().isEmpty()) go(u);
+		else if (web.getUrl() == null) {
+			Toast.makeText(this, "Sayfa adresi gelmedi. Adresi yukarıya yazın ya da tarayıcıda Paylaş'ı kullanın.", Toast.LENGTH_LONG).show();
+			addr.requestFocus();
+		}
 	}
 
 	private void go(String u) {
@@ -235,6 +261,7 @@ public class GrabActivity extends Activity {
 		found.clear();
 		list.removeAllViews();
 		updateBar();
+		addr.setText(u);
 		if (checkBlock(u)) return;
 		web.loadUrl(u);
 	}

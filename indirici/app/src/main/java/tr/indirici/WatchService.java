@@ -80,7 +80,13 @@ public class WatchService extends AccessibilityService {
 	public void onAccessibilityEvent(AccessibilityEvent e) {
 		if (e.getPackageName() == null) return;
 		String pkg = e.getPackageName().toString();
-		if (pkg.equals(getPackageName())) return;
+		if (pkg.equals(getPackageName())) { // kendi ekranımızda düğme gösterme
+			if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+				curPkg = pkg;
+				hide();
+			}
+			return;
+		}
 		if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
 			boolean br = urlId(pkg) != null;
 			// Klavye, bildirim perdesi gibi pencereler düğmeyi gizlemesin
@@ -108,7 +114,10 @@ public class WatchService extends AccessibilityService {
 			List<AccessibilityNodeInfo> l = root.findAccessibilityNodeInfosByViewId(id);
 			if (l != null) for (AccessibilityNodeInfo n : l) {
 				CharSequence t = n.getText();
-				if (t != null && t.length() > 3 && !n.isFocused()) return norm(t.toString());
+				if (t != null && t.length() > 3 && !n.isFocused()) {
+					String u = norm(t.toString());
+					if (!u.isEmpty()) return u;
+				}
 			}
 		} catch (Exception ignore) {
 		}
@@ -200,6 +209,7 @@ public class WatchService extends AccessibilityService {
 			return;
 		}
 		hide();
+		Toast.makeText(this, "Açılıyor: " + curUrl, Toast.LENGTH_SHORT).show();
 		Intent i = new Intent(this, GrabActivity.class).putExtra("url", curUrl)
 				.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
 		startActivity(i);
