@@ -119,9 +119,9 @@ final class Engine {
 			ts[i] = new Thread(() -> {
 				try {
 					part(data, p, single);
-				} catch (Exception e) {
+				} catch (Throwable e) {
 					synchronized (fail) {
-						if (fail[0] == null) fail[0] = e;
+						if (fail[0] == null) fail[0] = (e instanceof Exception) ? (Exception) e : new Exception("Bellek yetmedi");
 					}
 					stop.set(true); // diğer parçalar da dursun, iş yeniden denenecek
 				}
@@ -229,21 +229,17 @@ final class Engine {
 						check();
 						File f = new File(dir, "s" + i);
 						if (f.exists()) continue;
-						byte[] b = seg(m.segs.get(i));
 						File tmp = new File(dir, "s" + i + ".part");
-						try (FileOutputStream o = new FileOutputStream(tmp)) {
-							o.write(b);
-						}
+						long len = seg(m.segs.get(i), tmp);
 						tmp.renameTo(f);
 						synchronized (j) {
 							j.segsDone++;
-							j.done += b.length;
 							j.total = j.done * n / Math.max(1, j.segsDone);
 						}
 					}
-				} catch (Exception e) {
+				} catch (Throwable e) {
 					synchronized (fail) {
-						if (fail[0] == null) fail[0] = e;
+						if (fail[0] == null) fail[0] = (e instanceof Exception) ? (Exception) e : new Exception("Bellek yetmedi");
 					}
 					stop.set(true);
 				}
@@ -256,7 +252,7 @@ final class Engine {
 		// Birleştir
 		File all = new File(dir, (m.mapUri != null) ? "all.mp4" : "all.ts");
 		try (OutputStream o = new FileOutputStream(all)) {
-			if (m.mapUri != null) o.write(get(m.mapUri, null));
+			if (m.mapUri != null) o.write(get(m.mapUri, (m.mapLen > 0) ? ("bytes=" + m.mapOff + "-" + (m.mapOff + m.mapLen - 1)) : null));
 			byte[] b = new byte[65536];
 			for (int i = 0; i < n; i++) {
 				check();
@@ -279,12 +275,14 @@ final class Engine {
 		} else finish(all, "mp4");
 	}
 
-	private byte[] seg(Hls.Seg s) throws Exception {
+	/** Bir HLS parçasını doğrudan dosyaya indir (gerekirse şifresini çöz); belleğe almaz. */
+	private long seg(Hls.Seg s, File out) throws Exception {
 		int retry = 0;
 		while (true) {
 			check();
+			long got = 0;
 			try {
-				byte[] b = get(s.url, null);
+				Cipher ci = null;
 				if (s.keyUri != null) {
 					byte[] k;
 					synchronized (keys) {
@@ -305,14 +303,39 @@ final class Engine {
 							q >>= 8;
 						}
 					}
-					Cipher c = Cipher.getInstance("AES/CBC/PKCS5Padding");
-					c.init(Cipher.DECRYPT_MODE, new SecretKeySpec(k, "AES"), new IvParameterSpec(iv));
-					b = c.doFinal(b);
+					ci = Cipher.getInstance("AES/CBC/PKCS5Padding");
+					ci.init(Cipher.DECRYPT_MODE, new SecretKeySpec(k, "AES"), new IvParameterSpec(iv));
 				}
-				return b;
+				String range = (s.brLen > 0) ? ("bytes=" + s.brOff + "-" + (s.brOff + s.brLen - 1)) : null;
+				HttpURLConnection c = Net.open(s.url, j.hdr, range);
+				try {
+					int code = c.getResponseCode();
+					if (code >= 400) throw new Exception("Sunucu hata verdi (" + code + ")");
+					if (range != null && code != 206) throw new Exception("Sunucu parça parça indirmeye izin vermedi");
+					InputStream in = c.getInputStream();
+					if (ci != null) in = new javax.crypto.CipherInputStream(in, ci);
+					try (InputStream is = in; OutputStream o = new FileOutputStream(out)) {
+						byte[] b = new byte[65536];
+						int n;
+						while ((n = is.read(b)) > 0) {
+							check();
+							o.write(b, 0, n);
+							got += n;
+							synchronized (j) {
+								j.done += n;
+							}
+						}
+					}
+				} finally {
+					c.disconnect();
+				}
+				return got;
 			} catch (Stop st) {
 				throw st;
 			} catch (Exception e) {
+				synchronized (j) {
+					j.done -= got; // yarım kalan sayılmasın
+				}
 				if (++retry > 6) throw e;
 				Thread.sleep(Math.min(20000, 1500L * retry));
 			}

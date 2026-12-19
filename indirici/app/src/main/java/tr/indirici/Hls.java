@@ -18,11 +18,13 @@ final class Hls {
 		String url, keyUri;
 		byte[] iv;
 		long seq;
+		long brLen = -1, brOff = -1; // EXT-X-BYTERANGE: büyük tek dosyanın bir parçası
 	}
 
 	static final class Media {
 		final List<Seg> segs = new ArrayList<>();
 		String mapUri;
+		long mapLen = -1, mapOff = -1;
 		boolean drm;
 		double dur;
 	}
@@ -78,6 +80,8 @@ final class Hls {
 		String keyUri = null;
 		byte[] iv = null;
 		long seq = 0;
+		long brLen = -1, brOff = -1;
+		java.util.Map<String, Long> lastEnd = new java.util.HashMap<>();
 		for (String raw : t.split("\\r?\\n")) {
 			String l = raw.trim();
 			if (l.isEmpty()) continue;
@@ -101,9 +105,25 @@ final class Hls {
 				} else {
 					m.drm = true; // SAMPLE-AES / Widevine / FairPlay: kopya korumalı
 				}
+			} else if (l.startsWith("#EXT-X-BYTERANGE:")) {
+				String v = l.substring(17).trim();
+				try {
+					int at = v.indexOf('@');
+					brLen = Long.parseLong((at >= 0) ? v.substring(0, at) : v);
+					brOff = (at >= 0) ? Long.parseLong(v.substring(at + 1)) : -2; // -2: öncekinin bittiği yer
+				} catch (Exception ignore) {
+					brLen = -1;
+				}
 			} else if (l.startsWith("#EXT-X-MAP:")) {
 				String u = attr(l, "URI");
 				if (u != null) m.mapUri = Net.abs(base, u);
+				String br = attr(l, "BYTERANGE");
+				if (br != null) try {
+					int at = br.indexOf('@');
+					m.mapLen = Long.parseLong((at >= 0) ? br.substring(0, at) : br);
+					m.mapOff = (at >= 0) ? Long.parseLong(br.substring(at + 1)) : 0;
+				} catch (Exception ignore) {
+				}
 			} else if (l.startsWith("#EXTINF:")) {
 				try {
 					String d = l.substring(8);
@@ -117,6 +137,14 @@ final class Hls {
 				s.keyUri = keyUri;
 				s.iv = iv;
 				s.seq = seq++;
+				if (brLen > 0) {
+					s.brLen = brLen;
+					Long prev = lastEnd.get(s.url);
+					s.brOff = (brOff >= 0) ? brOff : ((prev == null) ? 0 : prev);
+					lastEnd.put(s.url, s.brOff + s.brLen);
+					brLen = -1;
+					brOff = -1;
+				}
 				m.segs.add(s);
 			}
 		}
