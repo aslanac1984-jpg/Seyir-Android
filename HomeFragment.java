@@ -21391,12 +21391,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					byte[] pcm = null;
 					if (text != null) {
 						try {
-							pcm = ((java.util.concurrent.Future<byte[]>) it[2]).get(9, java.util.concurrent.TimeUnit.SECONDS);
+							pcm = ((java.util.concurrent.Future<byte[]>) it[2]).get(6, java.util.concurrent.TimeUnit.SECONDS);
 						} catch (Throwable ignore) {
 						}
 						if (g != gen) continue;
 						if (pcm == null) { // olmadı: bu ve sonraki cümleler telefonun sesiyle
-							failUntil = System.currentTimeMillis() + 5 * 60000;
+							failUntil = Math.max(failUntil, System.currentTimeMillis() + 5 * 60000);
 							fallback(id, text);
 							synchronized (Nat.class) {
 								pendingCount = Math.max(0, pendingCount - 1);
@@ -21510,8 +21510,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					c.setRequestMethod("POST");
 					c.setRequestProperty("x-goog-api-key", key);
 					c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-					c.setConnectTimeout(5000);
-					c.setReadTimeout(9000);
+					c.setConnectTimeout(4000);
+					c.setReadTimeout(6000);
 					c.setDoOutput(true);
 					String prompt = "Aşağıdaki Türkçe metni sıcak, samimi, kibar ve hafif gülümseyen bir sesle, "
 							+ "yol arkadaşıyla sohbet eder gibi doğal ve akıcı oku. Yalnızca metni oku:\n" + clean;
@@ -21530,6 +21530,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					if ((code == 404) || (code == 400)) { // bu model yok: diğerini dene
 						modelIx = (modelIx + 1) % MODELS.length;
 						continue;
+					}
+					if (code == 429) { // doğal ses kotası doldu: yarım saat telefonun sesi, beklemeden
+						failUntil = System.currentTimeMillis() + 30 * 60000;
+						return null;
 					}
 					if ((code < 200) || (code >= 300)) return null;
 					StringBuilder sb = new StringBuilder();
@@ -21726,7 +21730,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 							"benzin", "mazot", "trafik", "bugun", "dun", "yarin", "kim kazandi", "secim", "deprem", "nobetci");
 					// Maç ne zaman / son maç: fikstür verisi elimizde, internette aramaya gerek yok (çok daha hızlı)
 					if (need && isMatchQ(a, nq) && !has(nq, "puan durumu", "transfer", "haber", "kim kazandi", "sakat", "kadro")
-							&& !MatchWatch.ctxText.isEmpty()) need = false;
+							&& !MatchWatch.ctxText.isEmpty()
+							&& !(has(nq, "skor", "kac kac", "sonuc", "bitti", "yendi", "yenildi")
+							&& (System.currentTimeMillis() - MatchWatch.ctxLastAt > 3 * 86400000L))) need = false;
 					if (need && talk) VOICE_H.post(() -> { // internette arama birkaç saniye sürüyor: beklediğini bilsin
 						if (!streamed) speak(a, "Bir saniye, bakıyorum.");
 					});
@@ -23784,6 +23790,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 			// ---- Takımın fikstürü: "maç ne zaman / son maç kaç kaç" internette aramadan, hızlı ----
 			private static String ctxText = "";
+			static volatile long ctxLastAt = -1;
 			private static long ctxAt;
 
 			private static org.json.JSONObject getJson(String url) throws Exception {
@@ -23803,7 +23810,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				try {
 					String team = a.getPrefs().getStringPref(AI_TEAM);
 					if ((team == null) || team.trim().isEmpty()) return "";
-					if (System.currentTimeMillis() - ctxAt < 10 * 60000L) return ctxText;
+					if (System.currentTimeMillis() - ctxAt < 3 * 60000L) return ctxText;
 					SharedPreferences sp = xp(a.getContext());
 					String tn = norm(team);
 					String id = tn.equals(sp.getString("team_for", "")) ? sp.getString("team_id", "") : "";
@@ -23825,33 +23832,61 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					in.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
 					java.text.SimpleDateFormat out = new java.text.SimpleDateFormat("d MMMM EEEE HH:mm", TR);
 					StringBuilder b = new StringBuilder();
-					// Sıradaki maçlar
-					org.json.JSONArray fx = getJson("https://site.api.espn.com/apis/site/v2/sports/soccer/" + lg + "/teams/" + id + "/schedule?fixture=true")
-							.optJSONArray("events");
-					int n = 0;
-					for (int i = 0; (fx != null) && (i < fx.length()) && (n < 2); i++) {
-						org.json.JSONObject ev = fx.getJSONObject(i);
-						long at = in.parse(ev.optString("date")).getTime();
-						if (at < System.currentTimeMillis() - 3 * 3600000L) continue;
-						String[] hv = sides(ev);
-						b.append(n == 0 ? "Sıradaki maç: " : "Ondan sonraki: ").append(out.format(new java.util.Date(at))).append(", ")
-								.append(hv[0]).append(" - ").append(hv[1]).append(" (ev sahibi ").append(hv[0]).append("). ");
-						n++;
+					// Lig, kupa ve Avrupa maçlarının hepsine bak: en yakın 2 maç + en son oynanan maç
+					// (önceden yalnız ligdeki maçlara bakıyordu; kupa / Avrupa maçı oynanınca eski lig skorunu söylüyordu)
+					java.util.List<Object[]> next = new java.util.ArrayList<>(); // {zaman, metin}
+					long lastAt = -1;
+					String lastTxt = "";
+					java.util.Set<String> ids = new java.util.HashSet<>();
+					// 10 istek aynı anda (sırayla yapılınca cevap gecikiyordu)
+					final String fid = id;
+					java.util.List<java.util.concurrent.Future<org.json.JSONArray>> fs = new java.util.ArrayList<>();
+					java.util.concurrent.ExecutorService ex10 = java.util.concurrent.Executors.newFixedThreadPool(5);
+					for (String cl : LEAGUES)
+						for (int pass = 0; pass < 2; pass++) {
+							final String url = "https://site.api.espn.com/apis/site/v2/sports/soccer/" + cl + "/teams/" + fid
+									+ "/schedule" + (pass == 0 ? "?fixture=true" : "");
+							fs.add(ex10.submit(() -> getJson(url).optJSONArray("events")));
+						}
+					ex10.shutdown();
+					for (int fi = 0; fi < fs.size(); fi++) {
+						{
+							int pass = fi % 2;
+							org.json.JSONArray evs;
+							try {
+								evs = fs.get(fi).get(7, java.util.concurrent.TimeUnit.SECONDS);
+							} catch (Throwable ex) {
+								continue;
+							}
+							for (int i = 0; (evs != null) && (i < evs.length()); i++) {
+								org.json.JSONObject ev = evs.getJSONObject(i);
+								if (!ids.add(ev.optString("id") + pass)) continue;
+								long at;
+								try {
+									at = in.parse(ev.optString("date")).getTime();
+								} catch (Throwable ex) {
+									continue;
+								}
+								org.json.JSONObject cp = ev.getJSONArray("competitions").getJSONObject(0);
+								String st = cp.optJSONObject("status") != null ? cp.getJSONObject("status").getJSONObject("type").optString("state") : "";
+								String[] hv = sides(ev);
+								if ("post".equals(st) || "in".equals(st)) {
+									if (at > lastAt) {
+										lastAt = at;
+										lastTxt = ("in".equals(st) ? "Şu an oynanıyor: " : "Son maç (" + out.format(new java.util.Date(at)) + "): ")
+												+ hv[0] + " " + hv[2] + " - " + hv[3] + " " + hv[1] + ". ";
+									}
+								} else if (at > System.currentTimeMillis() - 3 * 3600000L) {
+									next.add(new Object[]{at, out.format(new java.util.Date(at)) + ", " + hv[0] + " - " + hv[1] + " (ev sahibi " + hv[0] + "). "});
+								}
+							}
+						}
 					}
-					// Son oynanan maç
-					org.json.JSONArray rs = getJson("https://site.api.espn.com/apis/site/v2/sports/soccer/" + lg + "/teams/" + id + "/schedule")
-							.optJSONArray("events");
-					for (int i = (rs == null) ? -1 : rs.length() - 1; i >= 0; i--) {
-						org.json.JSONObject ev = rs.getJSONObject(i);
-						org.json.JSONObject cp = ev.getJSONArray("competitions").getJSONObject(0);
-						String st = cp.optJSONObject("status") != null ? cp.getJSONObject("status").getJSONObject("type").optString("state") : "";
-						if (!"post".equals(st) && !"in".equals(st)) continue;
-						String[] hv = sides(ev);
-						long at = in.parse(ev.optString("date")).getTime();
-						b.append("in".equals(st) ? "Şu an oynanıyor: " : "Son maç (" + out.format(new java.util.Date(at)) + "): ")
-								.append(hv[0]).append(" ").append(hv[2]).append(" - ").append(hv[3]).append(" ").append(hv[1]).append(". ");
-						break;
-					}
+					next.sort((x, y) -> Long.compare((Long) x[0], (Long) y[0]));
+					for (int i = 0; i < Math.min(2, next.size()); i++)
+						b.append(i == 0 ? "Sıradaki maç: " : "Ondan sonraki: ").append((String) next.get(i)[1]);
+					b.append(lastTxt);
+					ctxLastAt = lastAt;
 					ctxText = b.toString();
 					ctxAt = System.currentTimeMillis();
 					return ctxText;
