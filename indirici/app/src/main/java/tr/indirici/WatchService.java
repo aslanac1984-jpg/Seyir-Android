@@ -99,9 +99,10 @@ public class WatchService extends AccessibilityService {
 		}
 		if (urlId(curPkg) == null) return;
 		String u = readUrl(curPkg);
-		if (u != null) curUrl = u;
-		boolean ok = !curUrl.isEmpty() && !Net.blocked(curUrl) && !curUrl.startsWith("chrome://") && !curUrl.contains("about:");
-		if (ok) show();
+		if (u != null && !u.isEmpty()) curUrl = u;
+		// Adres çubuğu kaydırınca gizlenebiliyor: tarayıcı öndeyken düğme hep görünsün (yalnız sosyal medyada gizli)
+		boolean bad = !curUrl.isEmpty() && (Net.blocked(curUrl) || curUrl.startsWith("chrome://"));
+		if (!bad) show();
 		else hide();
 	}
 
