@@ -4805,6 +4805,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					ttsOk = true;
 					try {
 						tts.setLanguage(new java.util.Locale("tr", "TR"));
+						tts.setSpeechRate(1.1f);
 						tts.setAudioAttributes(new android.media.AudioAttributes.Builder()
 								.setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
 								.setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build());
@@ -5314,7 +5315,65 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			MainActivityDelegate a = car();
 			if (a == null) return;
 			show(a, m);
-			if (autoRead(a)) read(m);
+			if (autoRead(a)) readWhenQuiet(m);
+		}
+
+		// Google Asistan (Android Auto) ya da bildirim sesi konuşurken Seyir araya girmesin:
+		// önce kısa bekle, sonra başka sesli yayın bitene kadar (en çok 12 sn) bekleyip oku.
+		private static M pendingRead;
+		private static int quietTries;
+		private static final Runnable QUIET = new Runnable() {
+			@Override
+			public void run() {
+				M m = pendingRead;
+				if (m == null) return;
+				if (otherVoiceActive() && (++quietTries < 40)) {
+					MAPS_H.postDelayed(this, 300);
+					return;
+				}
+				pendingRead = null;
+				read(m);
+			}
+		};
+
+		static void readWhenQuiet(M m) {
+			MAPS_H.removeCallbacks(QUIET);
+			pendingRead = m;
+			quietTries = 0;
+			MAPS_H.postDelayed(QUIET, 1500);
+		}
+
+		/** Telefonda şu an konuşan bir asistan, bildirim ya da arama var mı? */
+		static boolean otherVoiceActive() {
+			try {
+				var am = (android.media.AudioManager) me.aap.fermata.FermataApplication.get()
+						.getSystemService(Context.AUDIO_SERVICE);
+				if (am == null) return false;
+				int mode = am.getMode();
+				if ((mode == android.media.AudioManager.MODE_IN_CALL)
+						|| (mode == android.media.AudioManager.MODE_IN_COMMUNICATION)
+						|| (mode == android.media.AudioManager.MODE_RINGTONE)) return true;
+				if (android.os.Build.VERSION.SDK_INT < 26) return false;
+				for (var pc : am.getActivePlaybackConfigurations()) {
+					int u = pc.getAudioAttributes().getUsage();
+					switch (u) {
+						case android.media.AudioAttributes.USAGE_ASSISTANT:
+						case android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE:
+						case android.media.AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY:
+						case android.media.AudioAttributes.USAGE_NOTIFICATION:
+						case android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE:
+						case android.media.AudioAttributes.USAGE_NOTIFICATION_EVENT:
+						case android.media.AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_INSTANT:
+						case android.media.AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_DELAYED:
+						case android.media.AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_REQUEST:
+						case android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION:
+							return true;
+						default:
+					}
+				}
+			} catch (Throwable ignore) {
+			}
+			return false;
 		}
 
 		static void read(M m) {
@@ -11397,9 +11456,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		conn.addBooleanPref(o -> {
 			o.store = store;
 			o.pref = Drive.MSG_READ;
-			o.ctitle = "Araçta gelen mesajları sesli oku";
-			o.csubtitle = "WhatsApp, SMS, Telegram... araç ekranında kart olarak çıkar; açıksa sesli de okunur. "
-					+ "Bildirim erişimi gerekir";
+			o.ctitle = "Mesajları Seyir duyursun";
+			o.csubtitle = "Açık: gelen mesajları Seyir okur, Google Asistan konuşuyorsa bitmesini bekler "
+					+ "(Android Auto ayarları > Bildirimler'den Google'ın mesaj bildirimlerini kapat). "
+					+ "Kapalı: Seyir susar, mesajları Google duyurur. Bildirim erişimi gerekir";
 		});
 		conn.addBooleanPref(o -> {
 			o.store = store;
@@ -11495,6 +11555,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					ttsReady = (st == android.speech.tts.TextToSpeech.SUCCESS);
 					if (!ttsReady) return;
 					tts.setLanguage(TR);
+					tts.setSpeechRate(1.15f);
 					tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener() {
 						@Override
 						public void onStart(String id) {
@@ -11546,12 +11607,24 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			tts.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, id);
 		}
 
+		/** Ses motorunu konuşmadan hazırla. */
+		static void warm(MainActivityDelegate a) {
+			if (tts != null) return;
+			pending = null;
+			pendingDone = null;
+			speak(a, "\u200B");
+		}
+
 		// ---- Karşılama ----
 		static void greetOnce(MainActivityDelegate a) {
 			if (greeted) return;
 			greeted = true;
 			var p = a.getPrefs();
-			if (!p.getBooleanPref(GREET_ON)) return;
+			if (!p.getBooleanPref(GREET_ON)) {
+				// Karşılama kapalı olsa da ses motoru şimdiden açılsın: ilk cevap beklemesin
+				warm(a);
+				return;
+			}
 			VOICE_H.postDelayed(() -> speak(a, fill(p.getStringPref(GREET_TEXT))), 1200);
 		}
 
@@ -11614,8 +11687,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					model + ":generateContent?key=" + java.net.URLEncoder.encode(key, "UTF-8"));
 			java.net.HttpURLConnection c = (java.net.HttpURLConnection) u.openConnection();
 			c.setRequestMethod("POST");
-			c.setConnectTimeout(15000);
-			c.setReadTimeout(30000);
+			c.setConnectTimeout(8000);
+			c.setReadTimeout(15000);
 			c.setDoOutput(true);
 			c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
 			org.json.JSONObject body = new org.json.JSONObject();
@@ -11624,6 +11697,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			body.put("contents", new org.json.JSONArray().put(new org.json.JSONObject()
 					.put("role", "user")
 					.put("parts", new org.json.JSONArray().put(new org.json.JSONObject().put("text", q)))));
+			// Hız: 2.5 flash modelleri varsayılan olarak önce "düşünüyor" (10-20 sn). Sürücü asistanında kapat.
+			org.json.JSONObject gen = new org.json.JSONObject().put("maxOutputTokens", 256).put("temperature", 0.4);
+			if (model.contains("flash")) gen.put("thinkingConfig", new org.json.JSONObject().put("thinkingBudget", 0));
+			body.put("generationConfig", gen);
 			try (java.io.OutputStream os = c.getOutputStream()) {
 				os.write(body.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
 			}
