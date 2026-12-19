@@ -51,6 +51,17 @@ public class WatchService extends AccessibilityService {
 	protected void onServiceConnected() {
 		on = true;
 		wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+		// Tarayıcı zaten açıksa düğme hemen çıksın
+		h.postDelayed(() -> {
+			try {
+				AccessibilityNodeInfo r = getRootInActiveWindow();
+				if (r != null && r.getPackageName() != null && urlId(r.getPackageName().toString()) != null) {
+					curPkg = r.getPackageName().toString();
+					show();
+				}
+			} catch (Exception ignore) {
+			}
+		}, 800);
 	}
 
 	@Override
@@ -97,6 +108,7 @@ public class WatchService extends AccessibilityService {
 				return;
 			}
 		}
+		if (urlId(pkg) != null) curPkg = pkg; // tarayıcıdan gelen her olay: tarayıcı önde
 		if (urlId(curPkg) == null) return;
 		String u = readUrl(curPkg);
 		if (u != null && !u.isEmpty()) curUrl = u;
@@ -106,23 +118,48 @@ public class WatchService extends AccessibilityService {
 		else hide();
 	}
 
-	private String readUrl(String pkg) {
+	/** Adres çubuğu: bilinen kimlikle, olmazsa adı url/location/address/omnibox geçen alanlarda ara. */
+	private AccessibilityNodeInfo urlNode(String pkg) {
 		AccessibilityNodeInfo root = getRootInActiveWindow();
 		if (root == null) return null;
 		try {
 			if (root.getPackageName() == null || !pkg.contentEquals(root.getPackageName())) return null;
-			String id = urlId(pkg);
-			List<AccessibilityNodeInfo> l = root.findAccessibilityNodeInfosByViewId(id);
-			if (l != null) for (AccessibilityNodeInfo n : l) {
-				CharSequence t = n.getText();
-				if (t != null && t.length() > 3 && !n.isFocused()) {
-					String u = norm(t.toString());
-					if (!u.isEmpty()) return u;
-				}
-			}
-		} catch (Exception ignore) {
+			List<AccessibilityNodeInfo> l = root.findAccessibilityNodeInfosByViewId(urlId(pkg));
+			if (l != null) for (AccessibilityNodeInfo n : l) if (n.getText() != null && n.getText().length() > 3) return n;
+			return scan(root, 0);
+		} catch (Exception e) {
+			return null;
+		}
+	}
+
+	private AccessibilityNodeInfo scan(AccessibilityNodeInfo n, int depth) {
+		if (n == null || depth > 25) return null;
+		String id = n.getViewIdResourceName();
+		CharSequence t = n.getText();
+		if (id != null && t != null) {
+			String li = id.toLowerCase(java.util.Locale.ROOT);
+			if ((li.contains("url") || li.contains("location") || li.contains("address") || li.contains("omnibox"))
+					&& !norm(t.toString()).isEmpty()) return n;
+		}
+		for (int i = 0; i < n.getChildCount(); i++) {
+			AccessibilityNodeInfo r = scan(n.getChild(i), depth + 1);
+			if (r != null) return r;
 		}
 		return null;
+	}
+
+	private String readUrl(String pkg) {
+		AccessibilityNodeInfo n = urlNode(pkg);
+		if (n == null || n.isFocused() || n.getText() == null) return null;
+		String u = norm(n.getText().toString());
+		return u.isEmpty() ? null : u;
+	}
+
+	/** Adres yalnız alan adıysa (ör. filmmakinesi.to) tam adres sayfanın kendisi değildir. */
+	private static boolean hasPath(String u) {
+		String x = u.replaceFirst("^https?://", "");
+		int sl = x.indexOf('/');
+		return sl > 0 && sl < x.length() - 1;
 	}
 
 	private static String norm(String t) {
@@ -201,6 +238,29 @@ public class WatchService extends AccessibilityService {
 	private void open() {
 		String u = readUrl(curPkg);
 		if (u != null && !u.isEmpty()) curUrl = u;
+		if (!curUrl.isEmpty() && !hasPath(curUrl)) {
+			// Tarayıcı yalnız alan adını gösteriyor: adres çubuğuna dokunup tam adresi oku, sonra geri çık
+			AccessibilityNodeInfo n = urlNode(curPkg);
+			if (n != null && n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+				h.postDelayed(() -> {
+					String full = null;
+					try {
+						AccessibilityNodeInfo root = getRootInActiveWindow();
+						AccessibilityNodeInfo f = (root == null) ? null : root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+						if (f != null && f.getText() != null) full = norm(f.getText().toString());
+					} catch (Exception ignore) {
+					}
+					performGlobalAction(GLOBAL_ACTION_BACK); // klavye / düzenleme kapansın
+					if (full != null && hasPath(full)) curUrl = full;
+					h.postDelayed(this::launch, 350);
+				}, 500);
+				return;
+			}
+		}
+		launch();
+	}
+
+	private void launch() {
 		if (curUrl.isEmpty()) {
 			Toast.makeText(this, "Sayfa adresi okunamadı. Tarayıcıda Paylaş → Video İndirici'yi deneyin.", Toast.LENGTH_LONG).show();
 			return;
