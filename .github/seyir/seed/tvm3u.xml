@@ -1,22 +1,14 @@
 <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
 <map>
-    <string name="9#NAME">SINEMA</string>
-    <boolean name="7#VIDEO" value="true" />
     <int name="1#MAX_AGE" value="86400" />
     <boolean name="2#VIDEO" value="true" />
     <int name="2#MAX_AGE" value="86400" />
-    <boolean name="9#VIDEO" value="true" />
-    <string name="7#URL">https://raw.githubusercontent.com/GitLatte/patr0n/refs/heads/site/lists/power-sinema.m3u</string>
     <string name="2#NAME">COCUK KANALLARI</string>
     <boolean name="1#VIDEO" value="true" />
     <int name="ID_COUNTER" value="17" />
-    <int name="9#MAX_AGE" value="86400" />
     <string name="2#URL">https://raw.githubusercontent.com/YosemiteSam6/turkiye-iptv-m3u-m3u8/main/cocuk.m3u</string>
-    <string name="9#URL">https://m3u.work/fk9ak4XF.m3u</string>
     <string name="1#NAME">KANALLARIM</string>
     <string name="1#EPG_URL">https://epgshare01.online/epgshare01/epg_ripper_TR1.xml.gz</string>
-    <int name="7#MAX_AGE" value="86400" />
     <string name="2#EPG_URL">https://epgshare01.online/epgshare01/epg_ripper_TR1.xml.gz</string>
-    <string name="7#NAME">DIZI</string>
     <string name="1#URL">https://tinyurl.com/ByteFixRepairs2026</string>
 </map>
