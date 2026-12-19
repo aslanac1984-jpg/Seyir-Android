@@ -21427,12 +21427,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						if (!chatting) return;
 						String q = ((res == null) || res.isEmpty()) ? "" : res.get(0).trim();
 						if (q.isEmpty()) {
-							// Bir kez daha dinle; yine sessizse sohbet biter
-							if (++quiet < 2) followUp(a);
-							else {
-								quiet = 0;
-								Glow.hide();
-							}
+							// Sessizse sohbet hemen biter, müziğin sesi geri açılır (eskiden bir kez daha dinliyordu: ses uzun süre kısık kalıyordu)
+							quiet = 0;
+							Glow.hide();
 							return;
 						}
 						quiet = 0;
@@ -21702,6 +21699,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				try {
 					var cb = a.getMediaSessionCallback();
 					wasPlaying = (cb != null) && cb.isPlaying();
+					tuneWas = YtTune.on && YtTune.playing;
 					resumeMusic = true;
 					android.media.AudioManager am = (android.media.AudioManager) a.getContext().getSystemService(Context.AUDIO_SERVICE);
 					android.media.AudioFocusRequest r = new android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
@@ -21735,9 +21733,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					} catch (Throwable ignore) {
 					}
 				}, 800);
+				if (tuneWas && resumeMusic) VOICE_H.postDelayed(() -> {
+					if (YtTune.on && !YtTune.playing && resumeMusic) YtTune.toggle(a);
+				}, 900);
 				wasPlaying = false;
+				tuneWas = false;
 			}
 
+			private static boolean tuneWas;
 			static volatile int showGen;
 
 			static void show(MainActivityDelegate a, int mode) {
