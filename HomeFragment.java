@@ -754,6 +754,224 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 	/** Şimdi çalıyor kartı: üstte simge + ad + durum, altta önceki / oynat-duraklat / sonraki. */
 	// ---- WhatsApp videoları: WhatsApp'ın indirdiği klasörden; Seyir'de tam ekran (araç dururken görüntü) ----
+	/** Mesaj balonundaki küçük düğme. */
+	static View msgChip(Context ctx, float d, String text, int bg, int fg, View.OnClickListener l) {
+		TextView vb = new TextView(ctx);
+		vb.setText(text);
+		vb.setTextSize(15);
+		vb.setTypeface(Typeface.DEFAULT_BOLD);
+		vb.setTextColor(fg);
+		vb.setGravity(Gravity.CENTER);
+		vb.setPadding((int) (16 * d), 0, (int) (16 * d), 0);
+		vb.setBackground(Ui2.round(bg, 20 * d));
+		vb.setOnClickListener(l);
+		var vl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (42 * d));
+		vl.topMargin = (int) (6 * d);
+		vb.setLayoutParams(vl);
+		return vb;
+	}
+
+	static final class Ui2 {
+		static GradientDrawable round(int color, float r) {
+			GradientDrawable g = new GradientDrawable();
+			g.setColor(color);
+			g.setCornerRadius(r);
+			return g;
+		}
+	}
+
+	/** WhatsApp fotoğrafları ve mesajlardaki konumlar. */
+	static final class WaPhoto {
+		private static java.util.List<java.io.File> cache;
+		private static long cacheAt;
+		private static final java.util.Map<String, android.graphics.Bitmap> THUMB = new java.util.HashMap<>();
+		private static final java.util.concurrent.ExecutorService EX = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+		static boolean isPhoto(String t) {
+			return (t != null) && t.matches("(?is).*(\uD83D\uDCF7|\uD83D\uDDBC|\\b(fotoğraf|fotograf|resim|photo|image)\\b).*");
+		}
+
+		static java.util.List<java.io.File> list() {
+			long now = SystemClock.uptimeMillis();
+			if ((cache != null) && (now - cacheAt < 10000)) return cache;
+			java.util.List<java.io.File> l = new java.util.ArrayList<>();
+			String root = android.os.Environment.getExternalStorageDirectory().getPath();
+			String[] dirs = {root + "/Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Images",
+					root + "/WhatsApp/Media/WhatsApp Images",
+					root + "/Android/media/com.whatsapp.w4b/WhatsApp Business/Media/WhatsApp Business Images"};
+			for (String dd : dirs) {
+				java.io.File[] fs = new java.io.File(dd).listFiles(); // "Sent" alt klasörü (bizim attıklarımız) dahil değil
+				if (fs == null) continue;
+				for (java.io.File f : fs) {
+					String n = f.getName().toLowerCase(java.util.Locale.ROOT);
+					if (f.isFile() && (f.length() > 0) && (n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".png")
+							|| n.endsWith(".webp"))) l.add(f);
+				}
+			}
+			l.sort((x, y) -> Long.compare(y.lastModified(), x.lastModified()));
+			cache = l;
+			cacheAt = now;
+			return l;
+		}
+
+		/** Mesajla aynı anlarda (3 dk içinde) inen fotoğraf. */
+		static java.io.File near(long at) {
+			java.io.File best = null;
+			long bd = 180000;
+			for (java.io.File f : list()) {
+				long dd = Math.abs(f.lastModified() - at);
+				if (dd < bd) {
+					bd = dd;
+					best = f;
+				}
+			}
+			return best;
+		}
+
+		static android.graphics.Bitmap load(java.io.File f, int maxPx) {
+			try {
+				var o = new android.graphics.BitmapFactory.Options();
+				o.inJustDecodeBounds = true;
+				android.graphics.BitmapFactory.decodeFile(f.getPath(), o);
+				int ss = 1;
+				while ((Math.max(o.outWidth, o.outHeight) / ss) > maxPx) ss *= 2;
+				o = new android.graphics.BitmapFactory.Options();
+				o.inSampleSize = ss;
+				return android.graphics.BitmapFactory.decodeFile(f.getPath(), o);
+			} catch (Throwable ex) {
+				return null;
+			}
+		}
+
+		static void thumb(ImageView iv, java.io.File f) {
+			String k = f.getPath();
+			iv.setTag(k);
+			android.graphics.Bitmap b = THUMB.get(k);
+			if (b != null) {
+				iv.setImageBitmap(b);
+				return;
+			}
+			EX.execute(() -> {
+				android.graphics.Bitmap bm = load(f, 480);
+				if (bm != null) iv.post(() -> {
+					THUMB.put(k, bm);
+					if (k.equals(iv.getTag())) iv.setImageBitmap(bm);
+				});
+			});
+		}
+
+		/** Tam ekran fotoğraf; dokununca kapanır. */
+		static void view(View anchor, java.io.File f) {
+			View root = anchor.getRootView();
+			if (!(root instanceof ViewGroup rg)) return;
+			FrameLayout ov = new FrameLayout(anchor.getContext());
+			ov.setBackgroundColor(0xF2000000);
+			ov.setClickable(true);
+			ImageView iv = new ImageView(anchor.getContext());
+			iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+			ov.addView(iv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+			TextView close = new TextView(anchor.getContext());
+			close.setText("✕  Kapat");
+			close.setTextSize(16);
+			close.setTypeface(Typeface.DEFAULT_BOLD);
+			close.setTextColor(Color.WHITE);
+			float d = anchor.getResources().getDisplayMetrics().density;
+			close.setPadding((int) (18 * d), (int) (10 * d), (int) (18 * d), (int) (10 * d));
+			close.setBackground(Ui2.round(0x99000000, 22 * d));
+			var cl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+					Gravity.TOP | Gravity.END);
+			cl.setMargins(0, (int) (16 * d), (int) (16 * d), 0);
+			ov.addView(close, cl);
+			View.OnClickListener shut = v -> rg.removeView(ov);
+			ov.setOnClickListener(shut);
+			close.setOnClickListener(shut);
+			rg.addView(ov, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+			EX.execute(() -> {
+				android.graphics.Bitmap bm = load(f, 1600);
+				if (bm != null) iv.post(() -> iv.setImageBitmap(bm));
+			});
+		}
+
+		// ---- Konum ----
+		private static final java.util.regex.Pattern LINK = java.util.regex.Pattern.compile(
+				"(https?://(?:maps\\.app\\.goo\\.gl|goo\\.gl/maps|maps\\.google\\.[a-z.]+|(?:www\\.)?google\\.[a-z.]+/maps|g\\.co/kgs)[^\\s]*)",
+				java.util.regex.Pattern.CASE_INSENSITIVE);
+		private static final java.util.regex.Pattern[] LL = {
+				java.util.regex.Pattern.compile("!3d(-?\\d{1,2}\\.\\d+)!4d(-?\\d{1,3}\\.\\d+)"),
+				java.util.regex.Pattern.compile("@(-?\\d{1,2}\\.\\d+),(-?\\d{1,3}\\.\\d+)"),
+				java.util.regex.Pattern.compile("(?:q|ll|query|destination|daddr|center)=(-?\\d{1,2}\\.\\d+)(?:,|%2C)\\s*(-?\\d{1,3}\\.\\d+)"),
+				java.util.regex.Pattern.compile("geo:(-?\\d{1,2}\\.\\d+),(-?\\d{1,3}\\.\\d+)"),
+				java.util.regex.Pattern.compile("(?<![\\d.])(-?\\d{1,2}\\.\\d{4,})\\s*,\\s*(-?\\d{1,3}\\.\\d{4,})")};
+
+		static boolean hasPlace(String t) {
+			return (t != null) && (LINK.matcher(t).find() || (coords(t) != null));
+		}
+
+		static double[] coords(String t) {
+			if (t == null) return null;
+			for (var p : LL) {
+				var m = p.matcher(t);
+				if (m.find()) try {
+					double la = Double.parseDouble(m.group(1)), lo = Double.parseDouble(m.group(2));
+					if ((Math.abs(la) <= 90) && (Math.abs(lo) <= 180) && ((la != 0) || (lo != 0))) return new double[]{la, lo};
+				} catch (Throwable ignore) {
+				}
+			}
+			return null;
+		}
+
+		/** Kısa harita bağlantısını açıp (yönlendirmeleri izleyip) koordinatı bulur, Seyir'in haritasında yol tarifi. */
+		static void openPlace(MainActivityDelegate a, String text, String name) {
+			double[] c = coords(text);
+			if (c != null) {
+				SeyirAi.VWake.navTo(a, c[0], c[1], name);
+				return;
+			}
+			var m = LINK.matcher(text);
+			if (!m.find()) return;
+			String url0 = m.group(1);
+			Toast.makeText(a.getContext(), "Konum açılıyor…", Toast.LENGTH_SHORT).show();
+			EX.execute(() -> {
+				double[] r = null;
+				String u = url0;
+				try {
+					for (int i = 0; (i < 6) && (r == null); i++) {
+						r = coords(java.net.URLDecoder.decode(u, "UTF-8"));
+						if (r != null) break;
+						java.net.HttpURLConnection hc = (java.net.HttpURLConnection) new java.net.URL(u).openConnection();
+						hc.setInstanceFollowRedirects(false);
+						hc.setConnectTimeout(6000);
+						hc.setReadTimeout(6000);
+						hc.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36");
+						int code = hc.getResponseCode();
+						String loc = hc.getHeaderField("Location");
+						if ((code >= 300) && (code < 400) && (loc != null)) {
+							u = new java.net.URL(new java.net.URL(u), loc).toString();
+							hc.disconnect();
+							continue;
+						}
+						// Sayfanın içinde ara
+						StringBuilder sb = new StringBuilder();
+						try (var br = new java.io.BufferedReader(new java.io.InputStreamReader(hc.getInputStream(),
+								java.nio.charset.StandardCharsets.UTF_8))) {
+							char[] buf = new char[8192];
+							for (int n; ((n = br.read(buf)) > 0) && (sb.length() < 400000); ) sb.append(buf, 0, n);
+						}
+						r = coords(sb.toString());
+						break;
+					}
+				} catch (Throwable ignore) {
+				}
+				double[] fr = r;
+				final String fu = u;
+				MAPS_H.post(() -> {
+					if (fr != null) SeyirAi.VWake.navTo(a, fr[0], fr[1], name);
+					else openWebStatic(a, fu); // bulunamadı: bağlantı haritada (web) açılsın
+				});
+			});
+		}
+	}
+
 	static final class WaVideo {
 		private static final String TAG = "seyir_wavideo";
 		private static java.util.List<java.io.File> cache;
@@ -18640,6 +18858,42 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						var vl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (42 * d));
 						vl.topMargin = (int) (6 * d);
 						b.addView(vb, vl);
+					}
+				}
+				// WhatsApp fotoğrafı: telefonda inen resim mesajın altında (dokununca büyük)
+				if (!x.mine && (group(x) == 1) && WaPhoto.isPhoto(x.text)) {
+					if (WaVideo.ok(ctx)) {
+						java.io.File pf = WaPhoto.near(x.at);
+						if (pf != null) {
+							ImageView iv = new ImageView(ctx);
+							iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+							iv.setClipToOutline(true);
+							iv.setBackground(Ui2.round(0xFF2A2B30, 14 * d));
+							iv.setContentDescription("Fotoğraf");
+							WaPhoto.thumb(iv, pf);
+							iv.setOnClickListener(v -> WaPhoto.view(v, pf));
+							var il = new LinearLayout.LayoutParams((int) (260 * d), (int) (180 * d));
+							il.topMargin = (int) (6 * d);
+							b.addView(iv, il);
+						}
+					} else {
+						b.addView(msgChip(ctx, d, "Fotoğrafı görmek için izin ver", 0xFF2A2B30, TEXT,
+								v -> WaVideo.grant(ctx, () -> build(a))));
+					}
+				}
+				// Konum: mesajdaki harita bağlantısı / koordinat → Seyir'in haritasında yol tarifi
+				if (!x.mine && (x.text != null)) {
+					if (WaPhoto.hasPlace(x.text)) {
+						String nm = x.who.contains(" · ") ? x.who.substring(x.who.indexOf(" · ") + 3) : x.who;
+						b.addView(msgChip(ctx, d, "📍  Haritada aç ve yol tarifi al", AMBER, 0xFF111214,
+								v -> WaPhoto.openPlace(a, x.text, nm)));
+					} else if (x.text.matches("(?is).*(\uD83D\uDCCD|\\b(konum|location)\\b).*") && (x.text.length() < 60)) {
+						TextView nt = new TextView(ctx);
+						nt.setText("WhatsApp'ın konum iğnesinin adresi bildirimde gelmiyor. Gönderen konumu harita bağlantısı olarak atarsa burada açılır.");
+						nt.setTextSize(12);
+						nt.setTextColor(TEXT_DIM);
+						nt.setPadding(0, (int) (6 * d), 0, 0);
+						b.addView(nt);
 					}
 				}
 				b.setOnClickListener(v -> Msgs.read(x));
