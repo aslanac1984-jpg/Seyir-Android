@@ -924,7 +924,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		static void openPlace(MainActivityDelegate a, String text, String name) {
 			double[] c = coords(text);
 			if (c != null) {
-				SeyirAi.VWake.navTo(a, c[0], c[1], name);
+				SeyirAi.navTo(a, c[0], c[1], name);
 				return;
 			}
 			var m = LINK.matcher(text);
@@ -965,7 +965,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				double[] fr = r;
 				final String fu = u;
 				MAPS_H.post(() -> {
-					if (fr != null) SeyirAi.VWake.navTo(a, fr[0], fr[1], name);
+					if (fr != null) SeyirAi.navTo(a, fr[0], fr[1], name);
 					else openWebStatic(a, fu); // bulunamadı: bağlantı haritada (web) açılsın
 				});
 			});
