@@ -814,3 +814,10 @@ patch(MAD,
       "\t\tcontrolPanel.bind(getMediaServiceBinder());\n"
       "\t\tme.aap.fermata.ui.fragment.HomeFragment.seyirEarly(this); // seyirEarlyHide\n",
       "seyirEarlyHide")
+
+# Seyir: arac direksiyon / ses tusuyla acilan asistan da Seyir'in asistani olsun (eski Fermata gorunumu cikmasin) (seyirVoiceKey)
+patch(MAD,
+      "\tpublic void startVoiceAssistant() {\n",
+      "\tpublic void startVoiceAssistant() {\n"
+      "\t\ttry { if (me.aap.fermata.ui.fragment.HomeFragment.seyirVoiceKey(this)) return; } catch (Throwable ignore) {} // seyirVoiceKey\n",
+      "seyirVoiceKey")

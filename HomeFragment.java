@@ -27126,6 +27126,23 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 	}
 
+	/**
+	 * Fermata'nın sesli asistan çağrısı (araç direksiyon / ses tuşu dahil) Seyir'in asistanına gitsin:
+	 * ekrandaki mikrofonla aynı görünüm (nefes alan küre). Mikrofon izni yoksa false: Fermata'nın eskisi açılır.
+	 */
+	public static boolean seyirVoiceKey(MainActivityDelegate a) {
+		try {
+			Context ctx = a.getContext();
+			if ((androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.RECORD_AUDIO)
+					!= android.content.pm.PackageManager.PERMISSION_GRANTED)
+					|| !android.speech.SpeechRecognizer.isRecognitionAvailable(ctx)) return false;
+			SeyirAi.voice(a);
+			return true;
+		} catch (Throwable ex) {
+			return false;
+		}
+	}
+
 	// ---- Sesli asistan dinlerken: yuvarlak, sese göre atan animasyon ----
 	private static java.lang.ref.WeakReference<VoiceOrb> voiceOrb;
 
