@@ -4211,6 +4211,18 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			tx.addView(t);
 			tx.addView(s);
 			m.addView(tx, new LinearLayout.LayoutParams((int) (170 * d), ViewGroup.LayoutParams.WRAP_CONTENT));
+			ImageView pv = new ImageView(ctx);
+			pv.setImageDrawable(new LineIcon(IC_PREV, 0xFFFFFFFF, (int) (2 * d)));
+			int pvp = (int) (10 * d);
+			pv.setPadding(pvp, pvp, pvp, pvp);
+			pv.setContentDescription("Önceki");
+			pv.setOnClickListener(v -> {
+				cmd(a, -1);
+				v.postDelayed(() -> update(m, a), 700);
+			});
+			var pvl = new LinearLayout.LayoutParams((int) (42 * d), (int) (42 * d));
+			pvl.rightMargin = (int) (4 * d);
+			m.addView(pv, pvl);
 			ImageView play = new ImageView(ctx);
 			play.setTag("p");
 			play.setImageDrawable(new LineIcon(IC_PLAY2, 0xFF111214, (int) (2 * d)));
@@ -4236,6 +4248,26 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			var nl = new LinearLayout.LayoutParams((int) (42 * d), (int) (42 * d));
 			nl.leftMargin = (int) (4 * d);
 			m.addView(nx, nl);
+			// Radyo kaydı (yalnız kaydedilebilen radyoda görünür; kayıtta içi kırmızı)
+			ImageView rec = new ImageView(ctx);
+			rec.setTag("rec");
+			int rp = (int) (10 * d);
+			rec.setPadding(rp, rp, rp, rp);
+			GradientDrawable rg = new GradientDrawable();
+			rg.setShape(GradientDrawable.OVAL);
+			rg.setColor(0xE61A1B1F);
+			rg.setStroke((int) d, 0xFF34353B);
+			rec.setBackground(rg);
+			rec.setImageDrawable(new LineIcon(IC_REC, 0xFFFF5252, (int) (2 * d)));
+			rec.setContentDescription("Radyoyu kaydet");
+			rec.setVisibility(View.GONE);
+			rec.setOnClickListener(v -> {
+				Extra.toggleRecord(a);
+				v.postDelayed(() -> update(m, a), 300);
+			});
+			var rl = new LinearLayout.LayoutParams((int) (42 * d), (int) (42 * d));
+			rl.leftMargin = (int) (6 * d);
+			m.addView(rec, rl);
 			m.setClickable(true);
 			m.setOnClickListener(v -> openPlayer(a));
 			swipe(m, () -> {
@@ -4294,6 +4326,19 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 			if (!tt.contentEquals(t.getText())) t.setText(tt);
 			if (!ss.contentEquals(sb.getText())) sb.setText(ss);
+			ImageView rec = m.findViewWithTag("rec");
+			if (rec != null) {
+				boolean canRec = (s == 2) && (Extra.recOn || ((item != null) && Extra.canRecord(item)));
+				int rv = canRec ? View.VISIBLE : View.GONE;
+				if (rec.getVisibility() != rv) rec.setVisibility(rv);
+				Object want = Extra.recOn;
+				if (canRec && !want.equals(rec.getTag(R.id.home_fragment))) {
+					rec.setTag(R.id.home_fragment, want);
+					((GradientDrawable) rec.getBackground()).setColor(Extra.recOn ? 0xFFC0392B : 0xE61A1B1F);
+					rec.setImageDrawable(new LineIcon(IC_REC, Extra.recOn ? 0xFFFFFFFF : 0xFFFF5252,
+							(int) (2 * m.getResources().getDisplayMetrics().density)));
+				}
+			}
 			Object pt = p.getTag(R.id.home_fragment);
 			if (!Boolean.valueOf(playing).equals(pt)) {
 				p.setTag(R.id.home_fragment, playing);
@@ -13301,7 +13346,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 				// Seyir oynatıcısı: listelerde / ayarlarda bir şey çalıyorsa (YouTube ve web hariç)
 				boolean lShow = show && !isWeb(f) && !isYoutube(f) && !isYoutubePlaying(a)
-						&& (a.getCurrentPlayable() != null);
+						&& (a.getCurrentPlayable() != null)
+						&& (bar.getWidth() > 0) && (bar.getWidth() <= 720 * d); // geniş ekranda alt çubuktaki oynatıcı yeter
 				if (lShow != (lbar.getVisibility() == View.VISIBLE)) {
 					setVis(lbar, lShow);
 					if (lShow) {
