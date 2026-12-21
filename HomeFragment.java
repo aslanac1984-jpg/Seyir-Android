@@ -22538,12 +22538,83 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		private static final String CL_STYLE = "Türkçe konuş. Sıcak, kibar, doğal ve kısa ol; sesli okunacak, sembol ve liste kullanma.";
 
+		/** Yabancı dildeki mesajların dili (cevap o dile çevrilsin). */
+		static final java.util.Map<Msgs.M, String> foreignLang = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+		/** Türkçe değil gibi mi? (Türkçe harf ve sık kelime yoksa) */
+		static boolean looksForeign(String t) {
+			if ((t == null) || (t.length() < 12)) return false;
+			if (t.matches("(?s).*[çğıöşüÇĞİÖŞÜ].*")) return false;
+			String n = " " + t.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z ]", " ") + " ";
+			for (String w : new String[]{" ve ", " bir ", " bu ", " ne ", " mi ", " da ", " de ", " ben ", " sen ", " var ", " yok ",
+					" tamam ", " merhaba ", " nasil ", " icin ", " abi ", " kanka ", " gel ", " geldim ", " olur ", " evet ", " hayir ", " saat "})
+				if (n.contains(w)) return false;
+			return n.replaceAll("[^a-z]", "").length() >= 8;
+		}
+
+		/** Yabancı mesajı çevir: {dil, çeviri} ya da null. */
+		static String[] translateIn(MainActivityDelegate a, String text) {
+			String r = claudeOnce(a, "Gelen mesajı Türkçeye çeviriyorsun. Tam olarak iki satır yaz: 'DIL: <dilin Türkçe adı>' ve "
+					+ "'CEVIRI: <doğal Türkçe çeviri>'. Mesaj zaten Türkçeyse DIL: Türkçe yaz.", text, null, 400);
+			if (r == null) return null;
+			String dil = null, cev = null;
+			for (String l : r.split("\n")) {
+				String u = l.trim();
+				if (u.toUpperCase(TR).startsWith("DIL:") || u.toUpperCase(TR).startsWith("DİL:")) dil = u.substring(4).trim();
+				else if (u.toUpperCase(TR).startsWith("CEVIRI:") || u.toUpperCase(TR).startsWith("ÇEVİRİ:")) cev = u.substring(u.indexOf(':') + 1).trim();
+			}
+			if ((dil == null) || (cev == null) || dil.toLowerCase(TR).startsWith("türk")) return null;
+			return new String[]{dil, cev};
+		}
+
+		/** Sesle yazılan mesajın yazımını düzelt (anlam aynı); gerekirse karşı tarafın diline çevir. */
+		static String polish(MainActivityDelegate a, String text, String lang) {
+			String r = claudeOnce(a, "Sürücünün sesle dikte ettiği mesajın yazım, büyük harf ve noktalama hatalarını düzelt. "
+					+ "Anlamı, kelime seçimini, samimiyeti ve uzunluğu değiştirme; ekleme yapma. "
+					+ ((lang != null) ? "Sonra mesajı doğal bir dille " + lang + " diline çevir. " : "")
+					+ "Sadece son metni yaz, açıklama yapma.", text, null, 300);
+			return ((r == null) || r.isEmpty()) ? text : r.replaceAll("^[\"“]|[\"”]$", "").trim();
+		}
+
+		/** Son saatlerdeki cevapsız aramalar: "Ad (saat)". */
+		static java.util.List<String> missedCalls(Context ctx, long since) {
+			java.util.List<String> l = new java.util.ArrayList<>();
+			try (android.database.Cursor c = ctx.getContentResolver().query(android.provider.CallLog.Calls.CONTENT_URI,
+					new String[]{android.provider.CallLog.Calls.CACHED_NAME, android.provider.CallLog.Calls.NUMBER, android.provider.CallLog.Calls.DATE},
+					android.provider.CallLog.Calls.TYPE + "=? AND " + android.provider.CallLog.Calls.DATE + ">?",
+					new String[]{String.valueOf(android.provider.CallLog.Calls.MISSED_TYPE), String.valueOf(since)},
+					android.provider.CallLog.Calls.DATE + " DESC")) {
+				java.text.SimpleDateFormat hf = new java.text.SimpleDateFormat("HH:mm", TR);
+				while ((c != null) && c.moveToNext() && (l.size() < 15)) {
+					String nm = c.getString(0);
+					if ((nm == null) || nm.isEmpty()) nm = c.getString(1);
+					l.add(nm + " (" + hf.format(new java.util.Date(c.getLong(2))) + ")");
+				}
+			} catch (Throwable ignore) {
+			}
+			return l;
+		}
+
 		/** Mesaja üç kısa cevap önerisi (sürücü adına). */
 		static java.util.List<String> replyIdeas(MainActivityDelegate a, Msgs.M m) {
 			java.util.List<String> l = new java.util.ArrayList<>();
+			// Sürücünün bu kişiye daha önce nasıl yazdığı: öneriler onun tarzında olsun
+			StringBuilder mine = new StringBuilder();
+			int n = 0;
+			synchronized (Msgs.list) {
+				for (Msgs.M x : Msgs.list)
+					if (x.mine && (x.who != null) && x.who.equals(m.who) && (x.text != null) && (n < 6)) {
+						mine.append("- ").append(x.text).append('\n');
+						n++;
+					}
+			}
+			String lang = foreignLang.get(m);
 			String r = claudeOnce(a, "Sürücü adına kısa mesaj cevapları öneriyorsun. " + CL_STYLE
-					+ " Sadece üç cevap yaz, her biri ayrı satırda, numarasız, en fazla 10 kelime. Biri 'sürüyorum, sonra yazarım' türünde olsun.",
-					"Gelen mesaj (" + m.who + "): " + m.text, null, 200);
+					+ " Sadece üç cevap yaz, her biri ayrı satırda, numarasız, en fazla 10 kelime. Biri 'sürüyorum, sonra yazarım' türünde olsun."
+					+ (mine.length() > 0 ? " Sürücünün bu kişiye önceki mesajlarındaki üslubu (hitap, samimiyet, emoji kullanımı) taklit et." : "")
+					+ ((lang != null) ? " Cevapları " + lang + " yaz." : ""),
+					"Gelen mesaj (" + m.who + "): " + m.text + ((mine.length() > 0) ? "\nSürücünün bu kişiye önceki mesajları:\n" + mine : ""),
+					null, 200);
 			if (r != null) for (String line : r.split("\n")) {
 				String t = line.replaceAll("^[\\s\\d.)\\-–•]+", "").trim();
 				if (!t.isEmpty() && (l.size() < 3)) l.add(t);
@@ -22569,9 +22640,16 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		/** Sesli komutlar: grup özeti, fotoğrafı anlat. */
 		static boolean claudeVoice(MainActivityDelegate a, String raw, String s) {
-			boolean photo = has(s, "fotografta ne var", "fotografi anlat", "resimde ne var", "resmi anlat", "gelen fotograf", "fotograf ne");
-			boolean sum = has(s, "ozetle", "ozet gec", "ne konusulmus", "ne konusuldu", "neler yazilmis", "neler yazmislar", "ne yazmislar");
-			if (!photo && !sum) return false;
+			boolean photo = has(s, "fotografta ne var", "fotografi anlat", "resimde ne var", "resmi anlat", "gelen fotograf", "fotograf ne",
+					"fotograflari anlat", "fotograflarda ne var");
+			boolean missed = has(s, "ne kacirdim", "neleri kacirdim", "kacirdiklarim", "ne var ne yok", "beni kim aradi", "kimler aradi",
+					"okunmamis mesaj", "kimler yazmis", "kim yazmis");
+			boolean sum = !missed && has(s, "ozetle", "ozet gec", "ne konusulmus", "ne konusuldu", "neler yazilmis", "neler yazmislar", "ne yazmislar");
+			boolean trip = has(s, "mola", "yolculuk plan", "yol plan", "nerede dur", "nerede mola", "rota plan")
+					&& has(s, "gidecegim", "gidiyorum", "gidecegiz", "gidiyoruz", "yolculuk", "yola", "giderken", "plan");
+			boolean mood = has(s, "moduma", "ruh halime", "keyfime gore", "sakin bir sey", "enerjik bir sey", "neseli bir sey", "hareketli bir sey",
+					"dinlendirici bir sey", "huzurlu bir sey", "romantik bir sey", "hüzünlü bir sey", "huzunlu bir sey", "uykumu acacak", "moralimi duzelt");
+			if (!photo && !sum && !missed && !trip && !mood) return false;
 			if (!hasClaude(a)) {
 				speak(a, "Bunun için ayarlara Claude anahtarını girmeniz gerekiyor.");
 				return true;
@@ -22579,16 +22657,74 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			Glow.show(a, Glow.THINK);
 			new Thread(() -> {
 				String out;
-				if (photo) {
-					Msgs.M pm = null;
-					synchronized (Msgs.list) {
-						for (Msgs.M x : Msgs.list) if (!x.mine && WaPhoto.isPhoto(x.text) && ((pm == null) || (x.at > pm.at))) pm = x;
-					}
-					java.io.File f = (pm == null) ? null : WaPhoto.near(pm.at);
-					if (f == null) out = "Son gelen bir fotoğraf bulamadım.";
+				if (mood) {
+					java.util.List<String> rs = RadioFav.top(a.getContext(), 40);
+					if (rs.isEmpty()) out = "Henüz dinlediğiniz radyo yok, önce birkaç radyo açın, sonra size göre seçerim.";
 					else {
-						String d = describePhoto(a, f);
-						out = (d == null) ? "Fotoğrafa bakamadım, internet ya da Claude'a ulaşılamadı." : pm.who + " fotoğraf gönderdi. " + d;
+						String r = claudeOnce(a, "Sürücünün isteğine en uygun radyoyu listeden seçiyorsun. Sadece listedeki adı aynen yaz, başka hiçbir şey yazma.",
+								"İstek: " + raw + "\nRadyolar:\n" + String.join("\n", rs), null, 60);
+						String pick = null;
+						if (r != null) for (String x : rs) if (r.trim().equalsIgnoreCase(x) || r.contains(x)) pick = x;
+						if (pick == null) out = "Uygun radyoyu seçemedim.";
+						else {
+							String fp = pick;
+							VOICE_H.post(() -> Extra.playRecent(a, new String[]{"radio", fp}));
+							out = pick + " açıyorum, iyi dinlemeler.";
+						}
+					}
+				} else if (trip) {
+					String here = Double.isNaN(Extra.lat) ? "bilinmiyor" : String.format(java.util.Locale.US, "%.4f, %.4f", Extra.lat, Extra.lon);
+					String r = claudeOnce(a, "Türkiye'de araçla yolculuk planlıyorsun. " + CL_STYLE + " Araç Renault Clio 5. "
+									+ "Tahmini süreyi, 1-3 mola yerini (şehir/ilçe ya da bilinen dinlenme tesisi adı) ve yakıt için kısa bir öneriyi "
+									+ "en fazla 6 cümlede söyle. Kesin bilmediğin tesis adlarını uydurma, şehir/ilçe adıyla söyle. 2 saatte bir mola öner.",
+							"Şu anki konum (enlem, boylam): " + here + "\nSürücü: " + raw, null, 500);
+					out = (r == null) ? "Plan çıkaramadım, Claude'a ulaşılamadı."
+							: r + " Yola çıkınca haritaları aç ve gideceğiniz yeri söylemeniz yeterli.";
+				} else if (missed) {
+					long since = System.currentTimeMillis() - 12 * 3600000L;
+					StringBuilder t = new StringBuilder();
+					java.util.List<Msgs.M> unread = new java.util.ArrayList<>();
+					synchronized (Msgs.list) {
+						for (Msgs.M x : Msgs.list) if (!x.mine && !x.seen && (x.at > since) && (unread.size() < 40)) unread.add(x);
+					}
+					for (Msgs.M x : unread) t.append(x.app).append(" · ").append(x.who).append(": ").append(x.text).append('\n');
+					java.util.List<String> calls = missedCalls(a.getContext(), since);
+					if (!calls.isEmpty()) t.append("Cevapsız aramalar: ").append(String.join(", ", calls)).append('\n');
+					if (t.length() == 0) out = "Hiçbir şey kaçırmadınız, okunmamış mesaj ya da cevapsız arama yok.";
+					else {
+						String r = claudeOnce(a, "Sürücüye kaçırdıklarını özetliyorsun. " + CL_STYLE
+								+ " En fazla 4 cümle. Kim aradı, kim ne yazdı; önemli ya da cevap bekleyen şeyleri öne al, önemsiz grup mesajlarını tek cümlede geç.",
+								t.toString(), null, 400);
+						out = (r != null) ? r : (unread.size() + " okunmamış mesaj" + (calls.isEmpty() ? "" : ", " + calls.size() + " cevapsız arama") + " var.");
+						for (Msgs.M x : unread) x.seen = true;
+					}
+				} else if (photo) {
+					// Aynı kişiden 10 dakika içinde gelen fotoğraflar (en çok 3)
+					java.util.List<Msgs.M> ps = new java.util.ArrayList<>();
+					synchronized (Msgs.list) {
+						for (Msgs.M x : Msgs.list) if (!x.mine && WaPhoto.isPhoto(x.text)) ps.add(x);
+					}
+					ps.sort((x, y) -> Long.compare(y.at, x.at));
+					if (ps.isEmpty()) out = "Son gelen bir fotoğraf bulamadım.";
+					else {
+						Msgs.M top = ps.get(0);
+						java.util.List<java.io.File> fs = new java.util.ArrayList<>();
+						for (Msgs.M x : ps) {
+							if (!x.who.equals(top.who) || (top.at - x.at > 600000) || (fs.size() >= 3)) continue;
+							java.io.File f = WaPhoto.near(x.at);
+							if ((f != null) && !fs.contains(f)) fs.add(f);
+						}
+						if (fs.isEmpty()) out = "Fotoğrafı telefonda bulamadım; WhatsApp'ta otomatik indirme açık mı?";
+						else {
+							StringBuilder o = new StringBuilder(top.who + (fs.size() > 1 ? " " + fs.size() + " fotoğraf gönderdi. " : " fotoğraf gönderdi. "));
+							for (int i = 0; i < fs.size(); i++) {
+								String d = describePhoto(a, fs.get(i));
+								if (d == null) continue;
+								if (fs.size() > 1) o.append((i + 1)).append(". fotoğraf: ");
+								o.append(d).append(' ');
+							}
+							out = o.toString().trim();
+						}
 					}
 				} else {
 					// Hangi sohbet: adı geçen grup / kişi, yoksa en çok mesaj gelen son sohbet
@@ -24333,10 +24469,18 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				} catch (Throwable ignore) {
 				}
 				sb.append(" İyi yolculuklar.");
-				String t = sb.toString();
+				String t0 = sb.toString();
+				String t = t0;
+				if (hasClaude(a)) { // aynı bilgileri bir arkadaş gibi, her gün farklı cümlelerle
+					String r = claudeOnce(a, "Sürücüye sabah özetini sesli söylüyorsun. " + CL_STYLE
+							+ " Verilen bilgilerin hepsini koru, hiçbir sayıyı değiştirme, yeni bilgi ekleme. Her gün farklı, samimi ve hafif esprili cümleler kur. En fazla 5 cümle.",
+							t0, null, 350);
+					if (r != null) t = r;
+				}
+				String tf = t;
 				VOICE_H.post(() -> {
 					Glow.show(a, Glow.TALK);
-					speak(a, t, Glow::hide);
+					speak(a, tf, Glow::hide);
 				});
 			}, "seyir-ozet").start();
 		}
@@ -24371,16 +24515,50 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					speak(a, "Tamam efendim.", Glow::hide);
 					return;
 				}
-				speak(a, m.who + " diyor ki: " + m.text + ". Cevap vermek ister misiniz?", () -> askYes(a, 0, rep -> {
-					if (!rep) {
-						speak(a, "Peki.", Glow::hide);
-						return;
-					}
-					if (hasClaude(a)) suggestReply(a, m);
-					else dictateReply(a, m, 0);
-				}, txt -> sendReply(a, m, txt)));
+				Runnable readIt = () -> {
+					String tr = m.text;
+					String lang = foreignLang.get(m);
+					String intro = m.who + " diyor ki: ";
+					if (lang != null) intro = m.who + " " + lang + " yazmış, çevirisi şöyle: ";
+					String body = (lang != null) ? translated.getOrDefault(m, tr) : tr;
+					speak(a, intro + body + ". Cevap vermek ister misiniz?", () -> askYes(a, 0, rep -> {
+						if (!rep) {
+							speak(a, "Peki.", Glow::hide);
+							return;
+						}
+						if (hasClaude(a)) suggestReply(a, m);
+						else dictateReply(a, m, 0);
+					}, txt -> sendSpoken(a, m, txt)));
+				};
+				// Yabancı dilde ise önce Türkçeye çevir
+				if (hasClaude(a) && looksForeign(m.text) && !foreignLang.containsKey(m)) {
+					Glow.mode(Glow.THINK);
+					new Thread(() -> {
+						String[] t = translateIn(a, m.text);
+						if (t != null) {
+							foreignLang.put(m, t[0]);
+							translated.put(m, t[1]);
+						}
+						VOICE_H.post(readIt);
+					}, "seyir-ceviri").start();
+				} else readIt.run();
 			}, null));
 			return true;
+		}
+
+		static final java.util.Map<Msgs.M, String> translated = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+		/** Sesle söylenen cevabı Claude ile düzeltip (gerekirse çevirip) onaya gönder. */
+		private static void sendSpoken(MainActivityDelegate a, Msgs.M m, String text) {
+			if (!hasClaude(a)) {
+				sendReply(a, m, text);
+				return;
+			}
+			Glow.mode(Glow.THINK);
+			new Thread(() -> {
+				String p = polish(a, text, foreignLang.get(m));
+				VOICE_H.post(() -> sendReply(a, m, p));
+			}, "seyir-duzelt").start();
 		}
 
 		interface Yes {
@@ -24444,7 +24622,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 							else if (n.matches("(uc|ucuncu|ucuncuyu|sonuncu|3)( .*)?") || n.contains("ucuncu") || n.contains("sonuncu")) pick = 2;
 							if ((pick >= 0) && (pick < ideas.size())) sendReply(a, m, ideas.get(pick));
 							else if (n.isEmpty() || (isNo(n) && n.split(" ").length <= 3)) speak(a, "Peki, göndermedim.", Glow::hide);
-							else sendReply(a, m, q);
+							else sendSpoken(a, m, q);
 						}));
 					});
 				});
@@ -24464,7 +24642,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						else speak(a, "Duyamadım, cevap göndermedim.", Glow::hide);
 						return;
 					}
-					sendReply(a, m, q);
+					sendSpoken(a, m, q);
 				}));
 			});
 		}
