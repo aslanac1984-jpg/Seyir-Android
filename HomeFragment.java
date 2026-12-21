@@ -10181,7 +10181,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						MainActivityDelegate va = Extra.act;
 						boolean male = (va != null) && va.getPrefs().getBooleanPref(SeyirAi.AI_MALE);
 						mapMale = male;
-						SeyirAi.pickVoice(tts, male);
+						if (!SeyirAi.useChosen(tts, app)) SeyirAi.pickVoice(tts, male);
 						tts.setAudioAttributes(new android.media.AudioAttributes.Builder()
 								.setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
 								.setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build());
@@ -10199,9 +10199,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			try { // Ayarlardan cinsiyet değiştiyse
 				MainActivityDelegate va = Extra.act;
 				boolean male = (va != null) && va.getPrefs().getBooleanPref(SeyirAi.AI_MALE);
-				if ((mapMale == null) || (mapMale != male)) {
+				if ((mapMale == null) || (mapMale != male) || mapVoiceDirty) {
 					mapMale = male;
-					SeyirAi.pickVoice(tts, male);
+					mapVoiceDirty = false;
+					if (!SeyirAi.useChosen(tts, app)) SeyirAi.pickVoice(tts, male);
 				}
 			} catch (Throwable ignore) {
 			}
@@ -10209,6 +10210,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		private static Boolean mapMale;
+		static volatile boolean mapVoiceDirty;
 
 		private static void typed(String text, boolean done) {
 			if (web == null) return;
@@ -23382,7 +23384,24 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		/** Kadın / erkek sesi seç; telefonda o ses yoksa erkek için sesi kalınlaştır. true: tam uyan ses bulundu */
 		static boolean applyGender(MainActivityDelegate a) {
 			if ((tts == null) || !ttsReady) return false;
+			if (useChosen(tts, a.getContext())) return true;
 			return pickVoice(tts, a.getPrefs().getBooleanPref(AI_MALE));
+		}
+
+		/** "Sesini değiştir" ile seçilmiş ses varsa onu kur. */
+		static boolean useChosen(android.speech.tts.TextToSpeech t, Context ctx) {
+			try {
+				String vn = xp(ctx).getString("voice", "");
+				if (vn.isEmpty()) return false;
+				for (android.speech.tts.Voice v : t.getVoices())
+					if (v.getName().equals(vn)) {
+						t.setVoice(v);
+						t.setPitch(1f);
+						return true;
+					}
+			} catch (Throwable ignore) {
+			}
+			return false;
 		}
 
 		/** Verilen ses motorunda seçili cinsiyette Türkçe ses (asistan, navigasyon, mesaj okuma hep aynı ses). */
@@ -23713,6 +23732,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				android.speech.tts.Voice nv = vs.get(i % vs.size());
 				tts.setVoice(nv);
 				xp(a.getContext()).edit().putString("voice", nv.getName()).apply();
+				SeyirMap.mapVoiceDirty = true;
 				speak(a, "Bu sesim nasıl? Beğenmezseniz yine sesini değiştir deyin. " + ((i % vs.size()) + 1) + ". ses, toplam " + vs.size() + " ses var.");
 			} catch (Throwable ex) {
 				speak(a, "Sesi değiştiremedim.");
