@@ -21223,6 +21223,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		});
 		ai.addStringPref(o -> {
 			o.store = store;
+			o.pref = SeyirAi.CLAUDE_KEY;
+			o.ctitle = "Claude API anahtarı (isteğe bağlı)";
+			o.csubtitle = "console.anthropic.com'dan alınır (ücretli, çok ucuz). Girilirse cevapları Claude yazar; "
+					+ "güncel bilgi (maç, haber, fiyat) ve doğal ses için Gemini kullanılmaya devam eder. Claude'a ulaşılamazsa Gemini cevaplar.";
+			o.trim = true;
+		});
+		ai.addStringPref(o -> {
+			o.store = store;
 			o.pref = SeyirAi.GEMINI_MODEL;
 			o.ctitle = "Gemini modeli";
 			o.csubtitle = "Varsayılan: " + GEMINI_DEF;
@@ -21442,6 +21450,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 	/** Seyir'in sesli asistanı: Gemini, sesli karşılama, sesli cevap, "Hey Seyir". */
 	static final class SeyirAi {
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.Supplier<String>> CLAUDE_KEY =
+				me.aap.utils.pref.PreferenceStore.Pref.s("SEYIR_CLAUDE_KEY", "");
+		static final String CLAUDE_MODEL = "claude-haiku-5-5";
+
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.Supplier<String>> GEMINI_KEY =
 				me.aap.utils.pref.PreferenceStore.Pref.s("SEYIR_GEMINI_KEY", "");
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.Supplier<String>> GEMINI_MODEL =
@@ -22117,8 +22129,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		/** Anahtar varsa Gemini'ye sorar; yoksa false. */
 		static boolean ask(MainActivityDelegate a, String q) {
-			String key = a.getPrefs().getStringPref(GEMINI_KEY);
-			if ((key == null) || key.trim().isEmpty() || (q == null) || q.trim().isEmpty()) return false;
+			String key0 = a.getPrefs().getStringPref(GEMINI_KEY);
+			String ckey0 = a.getPrefs().getStringPref(CLAUDE_KEY);
+			final String key = (key0 == null) ? "" : key0;
+			final String ckey = (ckey0 == null) ? "" : ckey0.trim();
+			if ((key.trim().isEmpty() && ckey.isEmpty()) || (q == null) || q.trim().isEmpty()) return false;
 			String model = a.getPrefs().getStringPref(GEMINI_MODEL);
 			// Eski varsayılan (2.5) yeni projelere açık değil: güncel modele geç
 			if ((model == null) || model.trim().isEmpty() || model.trim().equals("gemini-2.5-flash")) model = GEMINI_DEF;
@@ -22149,6 +22164,21 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						if (!streamed) speak(a, "Bir saniye, bakıyorum.");
 					});
 					ans = null;
+					// Claude anahtarı varsa ve internet araması gerekmiyorsa: cevabı Claude yazsın
+					if (!ckey.isEmpty() && (!need || key.trim().isEmpty())) {
+						searchNow = false;
+						try {
+							ans = claudeStream(ckey, q, talk);
+						} catch (Exception ex) {
+							ans = "Claude hatası: " + ex.getClass().getSimpleName();
+						}
+						if (ans.startsWith("Claude hatası")) {
+							lastErr = ans;
+							if (!key.trim().isEmpty()) ans = null; // Gemini'yle devam
+							else ans = "Gemini hatası: " + ans; // yalnız Claude var: hata kartı göster
+						}
+					}
+					if (ans == null) {
 					// 1) hızlı deneme (az düşünme, gerekirse arama) 2) olmazsa en sade istek
 					// 1) seçili model (gerekirse arama) 2) aynı model sade 3) en hızlı model (flash-lite) sade
 					// 2. denemede doğrudan en hızlı model: aynı modeli tekrar beklemek 15-20 sn sürüyordu
@@ -22173,6 +22203,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 							ans = gemini(key.trim(), fb, q);
 							if (!ans.startsWith("Gemini hatası")) break;
 						}
+					}
 					}
 				} catch (Exception ex) {
 					ans = "Gemini hatası: İnternete ya da Gemini'ye ulaşılamadı.";
@@ -22375,6 +22406,103 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 			String out = all.toString().trim();
 			if (out.isEmpty()) return "Gemini hatası: Boş cevap geldi (" + finish + ")";
+			if (streamed) {
+				String rest = pend.toString().replaceAll("(?s)HATIRLA:.*$", "").trim();
+				if (!rest.isEmpty()) VOICE_H.post(() -> sayPart(rest, false, null));
+			}
+			return out;
+		}
+
+		/** Claude (Anthropic) ile akışlı cevap: ilk cümle gelir gelmez okunur. */
+		private static String claudeStream(String key, String q, boolean talk) throws Exception {
+			org.json.JSONArray msgs = new org.json.JSONArray();
+			String lastRole = "";
+			synchronized (history) {
+				if (System.currentTimeMillis() - lastTalk <= 180000) for (org.json.JSONObject h : history) {
+					String role = "model".equals(h.optString("role")) ? "assistant" : "user";
+					var ps = h.optJSONArray("parts");
+					String tx = ((ps != null) && (ps.length() > 0)) ? ps.getJSONObject(0).optString("text") : "";
+					if (tx.isEmpty()) continue;
+					if ((msgs.length() == 0) && role.equals("assistant")) continue; // ilk mesaj kullanıcıdan olmalı
+					if (role.equals(lastRole)) { // art arda aynı rol: birleştir
+						org.json.JSONObject prev = msgs.getJSONObject(msgs.length() - 1);
+						prev.put("content", prev.getString("content") + "\n" + tx);
+					} else {
+						msgs.put(new org.json.JSONObject().put("role", role).put("content", tx));
+						lastRole = role;
+					}
+				}
+			}
+			if (lastRole.equals("user")) {
+				org.json.JSONObject prev = msgs.getJSONObject(msgs.length() - 1);
+				prev.put("content", prev.getString("content") + "\n" + q);
+			} else msgs.put(new org.json.JSONObject().put("role", "user").put("content", q));
+			org.json.JSONObject body = new org.json.JSONObject().put("model", CLAUDE_MODEL).put("max_tokens", 1024)
+					.put("stream", true).put("system", (sysNow != null) ? sysNow : SYSTEM).put("messages", msgs);
+			java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL("https://api.anthropic.com/v1/messages").openConnection();
+			c.setRequestMethod("POST");
+			c.setRequestProperty("x-api-key", key);
+			c.setRequestProperty("anthropic-version", "2023-06-01");
+			c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+			c.setConnectTimeout(6000);
+			c.setReadTimeout(12000);
+			c.setDoOutput(true);
+			try (java.io.OutputStream os = c.getOutputStream()) {
+				os.write(body.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+			}
+			int code = c.getResponseCode();
+			if ((code < 200) || (code >= 300)) {
+				String msg = "" + code;
+				try (java.io.BufferedReader r = new java.io.BufferedReader(
+						new java.io.InputStreamReader(c.getErrorStream(), java.nio.charset.StandardCharsets.UTF_8))) {
+					StringBuilder eb = new StringBuilder();
+					for (String l = r.readLine(); l != null; l = r.readLine()) eb.append(l);
+					var jo = new org.json.JSONObject(eb.toString()).optJSONObject("error");
+					if (jo != null) msg = code + " " + jo.optString("message");
+				} catch (Throwable ignore) {
+				}
+				return "Claude hatası: " + ((code == 401) ? "anahtar kabul edilmedi" : (code == 402 || msg.contains("credit")) ? "kredi kalmamış" : msg);
+			}
+			StringBuilder all = new StringBuilder(), pend = new StringBuilder();
+			boolean first = true;
+			java.util.regex.Pattern SENT = java.util.regex.Pattern.compile("^(.*?[.!?…])(\\s+|$)", java.util.regex.Pattern.DOTALL);
+			try (java.io.BufferedReader r = new java.io.BufferedReader(
+					new java.io.InputStreamReader(c.getInputStream(), java.nio.charset.StandardCharsets.UTF_8))) {
+				for (String l = r.readLine(); l != null; l = r.readLine()) {
+					if (!l.startsWith("data:")) continue;
+					org.json.JSONObject o;
+					try {
+						o = new org.json.JSONObject(l.substring(5).trim());
+					} catch (Throwable ex) {
+						continue;
+					}
+					if ("error".equals(o.optString("type"))) return "Claude hatası: akış kesildi";
+					if (!"content_block_delta".equals(o.optString("type"))) continue;
+					org.json.JSONObject dl = o.optJSONObject("delta");
+					if ((dl == null) || !"text_delta".equals(dl.optString("type"))) continue;
+					String tx = dl.optString("text").replace("*", "");
+					all.append(tx);
+					pend.append(tx);
+					if (!talk || !ttsReady) continue;
+					String head = all.toString().trim().toUpperCase(TR);
+					if (head.startsWith("KOMUT") || ("KOMUT:".startsWith(head) && head.length() < 6)) continue;
+					java.util.regex.Matcher mm = SENT.matcher(pend);
+					while (mm.find() && (mm.end() < pend.length() || pend.toString().endsWith("\n"))) {
+						String sent0 = mm.group(1).trim();
+						pend.delete(0, mm.end());
+						final String sent = sent0.toUpperCase(TR).startsWith("HATIRLA") ? "" : sent0;
+						if (!sent.isEmpty()) {
+							boolean f = first;
+							first = false;
+							streamed = true;
+							VOICE_H.post(() -> sayPart(sent, f, null));
+						}
+						mm = SENT.matcher(pend);
+					}
+				}
+			}
+			String out = all.toString().trim();
+			if (out.isEmpty()) return "Claude hatası: boş cevap";
 			if (streamed) {
 				String rest = pend.toString().replaceAll("(?s)HATIRLA:.*$", "").trim();
 				if (!rest.isEmpty()) VOICE_H.post(() -> sayPart(rest, false, null));
