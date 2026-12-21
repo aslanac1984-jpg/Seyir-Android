@@ -6040,6 +6040,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		if (Podcast.voice(a, s)) return true;
 		if (YtmDrive.voiceCmd(a, s)) return true;
 		if (SeyirAi.reminderVoice(a, raw) || SeyirAi.memoryVoice(a, raw) || SeyirAi.voiceChange(a, s) || SeyirAi.macroVoice(a, s)) return true;
+		if (SeyirAi.claudeVoice(a, raw, s)) return true;
 		if (has(s, "en sevdigim radyo", "en sevdigim radyoyu ac", "favori radyo", "favori radyomu", "sevdigim radyoyu")) {
 			java.util.List<String> top = RadioFav.top(a.getContext(), 1);
 			if (top.isEmpty()) a.showFragment(R.id.folders_fragment);
@@ -18843,6 +18844,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			lst.setOrientation(LinearLayout.VERTICAL);
 			lst.setPadding(0, (int) (6 * d), 0, (int) (6 * d));
 			sv.addView(lst);
+			Msgs.M lastIn0 = null;
+			for (Msgs.M x : th) if (!x.mine && (x.text != null) && !x.text.isEmpty() && ((lastIn0 == null) || (x.at >= lastIn0.at))) lastIn0 = x;
+			final Msgs.M lastIn = lastIn0;
 			for (Msgs.M x : th) {
 				if ((x.text == null) || x.text.isEmpty()) continue; // yeni mesaj taslağı
 				LinearLayout b = new LinearLayout(ctx);
@@ -18899,6 +18903,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 							var il = new LinearLayout.LayoutParams((int) (260 * d), (int) (180 * d));
 							il.topMargin = (int) (6 * d);
 							b.addView(iv, il);
+							if (SeyirAi.hasClaude(a)) b.addView(msgChip(ctx, d, "✨  Fotoğrafı anlat", 0xFF2A2B30, TEXT, v -> {
+								Toast.makeText(ctx, "Claude fotoğrafa bakıyor…", Toast.LENGTH_SHORT).show();
+								new Thread(() -> {
+									String r = SeyirAi.describePhoto(a, pf);
+									MAPS_H.post(() -> {
+										String o = (r == null) ? "Fotoğrafa bakamadım." : r;
+										Toast.makeText(ctx, o, Toast.LENGTH_LONG).show();
+										SeyirAi.speak(a, o);
+									});
+								}, "seyir-photo").start();
+							}));
 						}
 					} else {
 						b.addView(msgChip(ctx, d, "Fotoğrafı görmek için izin ver", 0xFF2A2B30, TEXT,
@@ -18919,6 +18934,37 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						nt.setPadding(0, (int) (6 * d), 0, 0);
 						b.addView(nt);
 					}
+				}
+				// Son gelen mesaja Claude'dan cevap önerisi: dokun, gönder
+				if (!x.mine && (x == lastIn) && SeyirAi.hasClaude(a)) {
+					LinearLayout sugg = new LinearLayout(ctx);
+					sugg.setOrientation(LinearLayout.VERTICAL);
+					b.addView(sugg);
+					sugg.addView(msgChip(ctx, d, "✨  Cevap öner", 0xFF2A2B30, TEXT, v -> {
+						sugg.removeAllViews();
+						TextView wt = new TextView(ctx);
+						wt.setText("Claude düşünüyor…");
+						wt.setTextColor(TEXT_DIM);
+						wt.setPadding(0, (int) (6 * d), 0, 0);
+						sugg.addView(wt);
+						new Thread(() -> {
+							java.util.List<String> ideas = SeyirAi.replyIdeas(a, x);
+							MAPS_H.post(() -> {
+								sugg.removeAllViews();
+								if (ideas.isEmpty()) {
+									wt.setText("Öneri alınamadı.");
+									sugg.addView(wt);
+									return;
+								}
+								for (String it : ideas) sugg.addView(msgChip(ctx, d, it, AMBER, 0xFF111214, vv -> {
+									boolean sent = Msgs.send(x, it);
+									if (sent) Msgs.addMine(x, it);
+									Toast.makeText(ctx, sent ? "Gönderildi: " + it : "Gönderilemedi, telefondan açın", Toast.LENGTH_SHORT).show();
+									build(a);
+								}));
+							});
+						}, "seyir-sugg").start();
+					}));
 				}
 				b.setOnClickListener(v -> Msgs.read(x));
 				b.setOnLongClickListener(v -> {
@@ -22445,6 +22491,152 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			return out;
 		}
 
+		// ================= Claude özellikleri =================
+		static boolean hasClaude(MainActivityDelegate a) {
+			String k = (a == null) ? null : a.getPrefs().getStringPref(CLAUDE_KEY);
+			return (k != null) && !k.trim().isEmpty();
+		}
+
+		/** Tek seferlik Claude isteği (akışsız). img: JPEG base64 ya da null. Hata: null. */
+		static String claudeOnce(MainActivityDelegate a, String system, String text, String img, int maxTok) {
+			try {
+				String key = a.getPrefs().getStringPref(CLAUDE_KEY).trim();
+				org.json.JSONArray content = new org.json.JSONArray();
+				if (img != null) content.put(new org.json.JSONObject().put("type", "image").put("source",
+						new org.json.JSONObject().put("type", "base64").put("media_type", "image/jpeg").put("data", img)));
+				content.put(new org.json.JSONObject().put("type", "text").put("text", text));
+				org.json.JSONObject body = new org.json.JSONObject().put("model", CLAUDE_MODEL).put("max_tokens", maxTok)
+						.put("system", system).put("messages", new org.json.JSONArray()
+								.put(new org.json.JSONObject().put("role", "user").put("content", content)));
+				java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL("https://api.anthropic.com/v1/messages").openConnection();
+				c.setRequestMethod("POST");
+				c.setRequestProperty("x-api-key", key);
+				c.setRequestProperty("anthropic-version", "2023-06-01");
+				c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+				c.setConnectTimeout(8000);
+				c.setReadTimeout(25000);
+				c.setDoOutput(true);
+				try (java.io.OutputStream os = c.getOutputStream()) {
+					os.write(body.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+				}
+				if (c.getResponseCode() / 100 != 2) return null;
+				StringBuilder sb = new StringBuilder();
+				try (java.io.BufferedReader r = new java.io.BufferedReader(
+						new java.io.InputStreamReader(c.getInputStream(), java.nio.charset.StandardCharsets.UTF_8))) {
+					for (String l = r.readLine(); l != null; l = r.readLine()) sb.append(l).append('\n');
+				}
+				var arr = new org.json.JSONObject(sb.toString()).getJSONArray("content");
+				StringBuilder out = new StringBuilder();
+				for (int i = 0; i < arr.length(); i++)
+					if ("text".equals(arr.getJSONObject(i).optString("type"))) out.append(arr.getJSONObject(i).optString("text"));
+				String o = out.toString().replace("*", "").trim();
+				return o.isEmpty() ? null : o;
+			} catch (Throwable ex) {
+				return null;
+			}
+		}
+
+		private static final String CL_STYLE = "Türkçe konuş. Sıcak, kibar, doğal ve kısa ol; sesli okunacak, sembol ve liste kullanma.";
+
+		/** Mesaja üç kısa cevap önerisi (sürücü adına). */
+		static java.util.List<String> replyIdeas(MainActivityDelegate a, Msgs.M m) {
+			java.util.List<String> l = new java.util.ArrayList<>();
+			String r = claudeOnce(a, "Sürücü adına kısa mesaj cevapları öneriyorsun. " + CL_STYLE
+					+ " Sadece üç cevap yaz, her biri ayrı satırda, numarasız, en fazla 10 kelime. Biri 'sürüyorum, sonra yazarım' türünde olsun.",
+					"Gelen mesaj (" + m.who + "): " + m.text, null, 200);
+			if (r != null) for (String line : r.split("\n")) {
+				String t = line.replaceAll("^[\\s\\d.)\\-–•]+", "").trim();
+				if (!t.isEmpty() && (l.size() < 3)) l.add(t);
+			}
+			return l;
+		}
+
+		/** Fotoğrafı kısaca anlat. */
+		static String describePhoto(MainActivityDelegate a, java.io.File f) {
+			try {
+				android.graphics.Bitmap bm = WaPhoto.load(f, 1024);
+				if (bm == null) return null;
+				java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+				bm.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, bo);
+				String b64 = android.util.Base64.encodeToString(bo.toByteArray(), android.util.Base64.NO_WRAP);
+				return claudeOnce(a, "Sürücüye WhatsApp'tan gelen fotoğrafı anlatıyorsun. " + CL_STYLE
+						+ " En fazla 2-3 cümle. Fotoğraftaki yazıları da kısaca oku. İnsanları tanımlamaya çalışma, kim olduklarını söyleme.",
+						"Bu fotoğrafta ne var?", b64, 300);
+			} catch (Throwable ex) {
+				return null;
+			}
+		}
+
+		/** Sesli komutlar: grup özeti, fotoğrafı anlat. */
+		static boolean claudeVoice(MainActivityDelegate a, String raw, String s) {
+			boolean photo = has(s, "fotografta ne var", "fotografi anlat", "resimde ne var", "resmi anlat", "gelen fotograf", "fotograf ne");
+			boolean sum = has(s, "ozetle", "ozet gec", "ne konusulmus", "ne konusuldu", "neler yazilmis", "neler yazmislar", "ne yazmislar");
+			if (!photo && !sum) return false;
+			if (!hasClaude(a)) {
+				speak(a, "Bunun için ayarlara Claude anahtarını girmeniz gerekiyor.");
+				return true;
+			}
+			Glow.show(a, Glow.THINK);
+			new Thread(() -> {
+				String out;
+				if (photo) {
+					Msgs.M pm = null;
+					synchronized (Msgs.list) {
+						for (Msgs.M x : Msgs.list) if (!x.mine && WaPhoto.isPhoto(x.text) && ((pm == null) || (x.at > pm.at))) pm = x;
+					}
+					java.io.File f = (pm == null) ? null : WaPhoto.near(pm.at);
+					if (f == null) out = "Son gelen bir fotoğraf bulamadım.";
+					else {
+						String d = describePhoto(a, f);
+						out = (d == null) ? "Fotoğrafa bakamadım, internet ya da Claude'a ulaşılamadı." : pm.who + " fotoğraf gönderdi. " + d;
+					}
+				} else {
+					// Hangi sohbet: adı geçen grup / kişi, yoksa en çok mesaj gelen son sohbet
+					java.util.Map<String, java.util.List<Msgs.M>> by = new java.util.LinkedHashMap<>();
+					synchronized (Msgs.list) {
+						for (Msgs.M x : Msgs.list) {
+							String g = x.who.contains(" · ") ? x.who.substring(0, x.who.indexOf(" · ")) : x.who;
+							by.computeIfAbsent(g, k -> new java.util.ArrayList<>()).add(x);
+						}
+					}
+					String pick = null;
+					for (String g : by.keySet()) if (!norm(g).isEmpty() && s.contains(norm(g))) pick = g;
+					if (pick == null) {
+						long best = 0;
+						for (var e : by.entrySet()) {
+							long last = 0;
+							for (Msgs.M x : e.getValue()) last = Math.max(last, x.at);
+							if ((e.getValue().size() >= 2) && (last > best)) {
+								best = last;
+								pick = e.getKey();
+							}
+						}
+					}
+					if (pick == null) out = "Özetleyecek mesaj bulamadım.";
+					else {
+						java.util.List<Msgs.M> ms = new java.util.ArrayList<>(by.get(pick));
+						ms.sort((x, y) -> Long.compare(x.at, y.at));
+						StringBuilder t = new StringBuilder();
+						for (int i = Math.max(0, ms.size() - 50); i < ms.size(); i++) {
+							Msgs.M x = ms.get(i);
+							String who = x.mine ? "Ben" : (x.who.contains(" · ") ? x.who.substring(x.who.indexOf(" · ") + 3) : x.who);
+							t.append(who).append(": ").append(x.text).append('\n');
+						}
+						String r = claudeOnce(a, "Sürücüye bir mesajlaşmanın özetini sesli okuyacaksın. " + CL_STYLE
+								+ " En fazla 3 cümle; önemli olan, sürücüden beklenen bir şey varsa onu söyle.", "Sohbet: " + pick + "\n" + t, null, 300);
+						out = (r == null) ? "Özet çıkaramadım, Claude'a ulaşılamadı." : pick + " sohbetinde: " + r;
+					}
+				}
+				String fo = out;
+				VOICE_H.post(() -> {
+					Glow.mode(Glow.TALK);
+					Glow.text(fo);
+					speak(a, fo, Glow::hide);
+				});
+			}, "seyir-claude-cmd").start();
+			return true;
+		}
+
 		/** Claude (Anthropic) ile akışlı cevap: ilk cümle gelir gelmez okunur. */
 		private static String claudeStream(String key, String q, boolean talk) throws Exception {
 			org.json.JSONArray msgs = new org.json.JSONArray();
@@ -22469,8 +22661,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				org.json.JSONObject prev = msgs.getJSONObject(msgs.length() - 1);
 				prev.put("content", prev.getString("content") + "\n" + q);
 			} else msgs.put(new org.json.JSONObject().put("role", "user").put("content", q));
+			String extra = "\n\nEk kurallar (Claude): Konuşma tarzın sıcak, samimi, kibar ve yerinde esprili olsun; gerçek bir yol arkadaşı gibi. "
+					+ "Bilmediğin şeyi uydurma, emin değilsen söyle. Sürücünün aracı Renault Clio 5. Araç uyarı ışığı, arıza ya da hata kodu "
+					+ "sorulursa önce ne kadar acil olduğunu söyle (hemen güvenli yerde dur / yakında servise götür / acil değil), sonra kısaca nedenini. "
+					+ "Sürücü sohbet, bilgi yarışması, bilmece ya da hikâye isterse yol arkadaşı ol: soruları tek tek sor, cevabını bekle, "
+					+ "hikâyeyi kısa bölümler halinde anlat; bu durumlarda 2-3 cümle sınırı yerine 6-8 cümleye kadar konuşabilirsin.";
 			org.json.JSONObject body = new org.json.JSONObject().put("model", CLAUDE_MODEL).put("max_tokens", 1024)
-					.put("stream", true).put("system", (sysNow != null) ? sysNow : SYSTEM).put("messages", msgs);
+					.put("stream", true).put("system", ((sysNow != null) ? sysNow : SYSTEM) + extra).put("messages", msgs);
 			java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL("https://api.anthropic.com/v1/messages").openConnection();
 			c.setRequestMethod("POST");
 			c.setRequestProperty("x-api-key", key);
@@ -24179,7 +24376,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						speak(a, "Peki.", Glow::hide);
 						return;
 					}
-					dictateReply(a, m, 0);
+					if (hasClaude(a)) suggestReply(a, m);
+					else dictateReply(a, m, 0);
 				}, txt -> sendReply(a, m, txt)));
 			}, null));
 			return true;
@@ -24214,6 +24412,43 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				else if (direct != null) direct.txt(q);
 				else cb.yes(false);
 			}));
+		}
+
+		/** Claude üç cevap önerir; "birinci / ikinci / üçüncü" ya da kendi cümlesi. */
+		private static void suggestReply(MainActivityDelegate a, Msgs.M m) {
+			Glow.mode(Glow.THINK);
+			new Thread(() -> {
+				java.util.List<String> ideas = replyIdeas(a, m);
+				VOICE_H.post(() -> {
+					if (!chatting) return;
+					if (ideas.size() < 2) {
+						dictateReply(a, m, 0);
+						return;
+					}
+					StringBuilder say = new StringBuilder("Önerilerim: ");
+					String[] nth = {"Bir", "İki", "Üç"};
+					for (int i = 0; i < ideas.size(); i++) say.append(nth[i]).append(": ").append(ideas.get(i)).append(". ");
+					say.append("Hangisini göndereyim? Ya da kendiniz söyleyin.");
+					Glow.mode(Glow.TALK);
+					Glow.text(String.join("\n", ideas));
+					speak(a, say.toString(), () -> {
+						if (!chatting) return;
+						Glow.show(a, Glow.LISTEN);
+						Ear.listen(a, res -> VOICE_H.post(() -> {
+							if (!chatting) return;
+							String q = ((res == null) || res.isEmpty()) ? "" : res.get(0).trim();
+							String n = norm(q);
+							int pick = -1;
+							if (n.matches("(bir|birinci|ilk|ilki|birinciyi|biri|1)( .*)?") || n.contains("birinci")) pick = 0;
+							else if (n.matches("(iki|ikinci|ikinciyi|2)( .*)?") || n.contains("ikinci")) pick = 1;
+							else if (n.matches("(uc|ucuncu|ucuncuyu|sonuncu|3)( .*)?") || n.contains("ucuncu") || n.contains("sonuncu")) pick = 2;
+							if ((pick >= 0) && (pick < ideas.size())) sendReply(a, m, ideas.get(pick));
+							else if (n.isEmpty() || (isNo(n) && n.split(" ").length <= 3)) speak(a, "Peki, göndermedim.", Glow::hide);
+							else sendReply(a, m, q);
+						}));
+					});
+				});
+			}, "seyir-claude-reply").start();
 		}
 
 		private static void dictateReply(MainActivityDelegate a, Msgs.M m, int tryNo) {
