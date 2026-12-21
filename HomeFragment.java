@@ -21664,6 +21664,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		 * Doğal ses: cümleler Gemini'nin konuşma modeliyle insan gibi seslendirilir (sıcak, akıcı).
 		 * Bir sonraki cümle, önceki okunurken hazırlanır. Hata / yavaşlıkta 5 dk telefonun sesine döner.
 		 */
+		static volatile boolean voiceWarned;
+
 		static final class Nat {
 			private static volatile boolean safeVoice;
 
@@ -21857,7 +21859,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				VOICE_H.post(() -> {
 					try {
 						// Telefonun sesi de seçili cinsiyette olsun (tek ses)
-						if (Extra.act != null) applyGender(Extra.act);
+						if (Extra.act != null) {
+							boolean exact = applyGender(Extra.act);
+							if (!exact && !voiceWarned && Extra.act.getPrefs().getBooleanPref(AI_MALE)) {
+								voiceWarned = true;
+								Toast.makeText(Extra.act.getContext(), "Telefonda Türkçe erkek ses yüklü değil, bu yüzden ses kalınlaştırılmış kadın sesi gibi. "
+										+ "\"Jarvis, erkek sesine geç\" deyince indirme ekranı açılır.", Toast.LENGTH_LONG).show();
+							}
+						}
 						if ((tts != null) && ttsReady)
 							tts.speak(text, android.speech.tts.TextToSpeech.QUEUE_ADD, null, id);
 						else {
@@ -23669,7 +23678,18 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if ((tts == null) || !ttsReady) warm(a);
 				boolean exact = applyGender(a);
 				speak(a, (wantM ? "Erkek sesine geçtim." : "Kadın sesine geçtim.")
-						+ (exact ? "" : " Telefonda bu ses yüklü değil; Google ses ayarlarından Türkçe sesleri indirirseniz daha doğal olur."));
+						+ (exact ? "" : " Telefonda bu ses yüklü değil, indirme ekranını açıyorum. Türkçe'yi seçip indirin."));
+				if (!exact && !a.isCarActivity()) VOICE_H.postDelayed(() -> {
+					try { // Google'ın ses paketlerini indirme ekranı
+						a.getContext().startActivity(new Intent(android.speech.tts.TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)
+								.setPackage("com.google.android.tts").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+					} catch (Throwable ex) {
+						try {
+							a.getContext().startActivity(new Intent("com.android.settings.TTS_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+						} catch (Throwable ignore) {
+						}
+					}
+				}, 3500);
 				return true;
 			}
 			if (!has(s, "sesini degistir", "baska ses", "baska bir ses", "sesin degissin", "farkli ses", "sesini degistirir misin")) return false;
