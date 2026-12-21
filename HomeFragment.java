@@ -6041,6 +6041,33 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		if (YtmDrive.voiceCmd(a, s)) return true;
 		if (SeyirAi.reminderVoice(a, raw) || SeyirAi.memoryVoice(a, raw) || SeyirAi.voiceChange(a, s) || SeyirAi.macroVoice(a, s)) return true;
 		if (SeyirAi.claudeVoice(a, raw, s)) return true;
+		if (Docs.voice(a, s)) return true;
+		if (has(s, "yakita ne kadar", "yakit masrafi", "benzine ne kadar", "yakit harcamam", "ne kadar yakiyor", "kac litre yakiyor", "yakit tuketimi")) {
+			java.util.List<Fuel.E> es = Fuel.load(a.getContext());
+			double[] cs = Fuel.cons(es, new double[es.size()]);
+			java.util.Calendar now = java.util.Calendar.getInstance(), k = java.util.Calendar.getInstance();
+			double month = 0, prev = 0;
+			for (Fuel.E e : es) {
+				k.setTimeInMillis(e.at);
+				int dm = (now.get(java.util.Calendar.YEAR) - k.get(java.util.Calendar.YEAR)) * 12 + now.get(java.util.Calendar.MONTH) - k.get(java.util.Calendar.MONTH);
+				if (dm == 0) month += e.tl;
+				else if (dm == 1) prev += e.tl;
+			}
+			StringBuilder o = new StringBuilder();
+			if (es.isEmpty()) o.append("Henüz yakıt kaydı yok. Araç defterinden fişin fotoğrafıyla ekleyebilirsiniz.");
+			else {
+				o.append(String.format(TR, "Bu ay yakıta %,.0f lira verdiniz", month));
+				if (prev > 0) {
+					double ch = (month - prev) / prev * 100;
+					o.append(String.format(TR, ", geçen ay %,.0f liraydı", prev));
+					if (Math.abs(ch) >= 5) o.append(String.format(TR, ", yani yüzde %.0f %s", Math.abs(ch), (ch > 0) ? "daha fazla" : "daha az"));
+				}
+				o.append(". ");
+				if (!Double.isNaN(cs[1])) o.append(String.format(TR, "Ortalama tüketim 100 kilometrede %.1f litre.", cs[1]));
+			}
+			SeyirAi.speak(a, o.toString());
+			return true;
+		}
 		if (has(s, "en sevdigim radyo", "en sevdigim radyoyu ac", "favori radyo", "favori radyomu", "sevdigim radyoyu")) {
 			java.util.List<String> top = RadioFav.top(a.getContext(), 1);
 			if (top.isEmpty()) a.showFragment(R.id.folders_fragment);
@@ -19478,6 +19505,264 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	}
 
 	// ---- Yakıt defteri: litre ve tutar girilir; tüketim (L/100 km) GPS ile ölçülen yoldan hesaplanır ----
+	/** Fotoğraf çek ya da galeriden seç (fiş, belge). */
+	static final class Snap {
+		interface Cb {
+			void got(android.graphics.Bitmap b);
+		}
+
+		static void take(MainActivityDelegate a, Cb cb) {
+			Context ctx = a.getContext();
+			if (a.isCarActivity()) {
+				Toast.makeText(ctx, "Fotoğrafı park halindeyken telefondan çekin.", Toast.LENGTH_LONG).show();
+				return;
+			}
+			android.net.Uri out = null;
+			try {
+				android.content.ContentValues cv = new android.content.ContentValues();
+				cv.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "seyir_" + System.currentTimeMillis() + ".jpg");
+				cv.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+				if (android.os.Build.VERSION.SDK_INT >= 29) cv.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Seyir");
+				out = ctx.getContentResolver().insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv);
+			} catch (Throwable ignore) {
+			}
+			Intent pick = new Intent(Intent.ACTION_GET_CONTENT).setType("image/*");
+			Intent ch = Intent.createChooser(pick, "Fotoğraf çek ya da seç");
+			if (out != null) ch.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
+					.putExtra(android.provider.MediaStore.EXTRA_OUTPUT, out)
+					.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION)});
+			final android.net.Uri fo = out;
+			try {
+				a.getAppActivity().startActivityForResult(() -> ch).onCompletion((res, err) -> new Thread(() -> {
+					android.net.Uri u = ((res != null) && (res.getData() != null)) ? res.getData() : fo;
+					android.graphics.Bitmap b = (u == null) ? null : decode(ctx, u);
+					if ((fo != null) && (u != fo)) try { // galeri seçildi: boş kamera kaydını sil
+						ctx.getContentResolver().delete(fo, null, null);
+					} catch (Throwable ignore) {
+					}
+					else if ((fo != null) && (b == null)) try {
+						ctx.getContentResolver().delete(fo, null, null);
+					} catch (Throwable ignore) {
+					}
+					MAPS_H.post(() -> cb.got(b));
+				}, "seyir-snap").start());
+			} catch (Throwable ex) {
+				Toast.makeText(ctx, "Kamera açılamadı.", Toast.LENGTH_SHORT).show();
+			}
+		}
+
+		static android.graphics.Bitmap decode(Context ctx, android.net.Uri u) {
+			try {
+				var o = new android.graphics.BitmapFactory.Options();
+				o.inJustDecodeBounds = true;
+				try (var in = ctx.getContentResolver().openInputStream(u)) {
+					android.graphics.BitmapFactory.decodeStream(in, null, o);
+				}
+				if (o.outWidth <= 0) return null;
+				int ss = 1;
+				while (Math.max(o.outWidth, o.outHeight) / ss > 1600) ss *= 2;
+				var o2 = new android.graphics.BitmapFactory.Options();
+				o2.inSampleSize = ss;
+				try (var in = ctx.getContentResolver().openInputStream(u)) {
+					return android.graphics.BitmapFactory.decodeStream(in, null, o2);
+				}
+			} catch (Throwable ex) {
+				return null;
+			}
+		}
+
+		static String b64(android.graphics.Bitmap b) {
+			java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+			b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, bo);
+			return android.util.Base64.encodeToString(bo.toByteArray(), android.util.Base64.NO_WRAP);
+		}
+	}
+
+	/** Araç belgeleri: sigorta, kasko, muayene, ehliyet... bitiş tarihi ve hatırlatma. */
+	static final class Docs {
+		private static final String P = "seyir_docs";
+
+		static final class D {
+			String type, note;
+			long until;
+		}
+
+		static java.util.List<D> load(Context ctx) {
+			java.util.List<D> r = new java.util.ArrayList<>();
+			try {
+				org.json.JSONArray ja = new org.json.JSONArray(ctx.getSharedPreferences(P, Context.MODE_PRIVATE).getString("l", "[]"));
+				for (int i = 0; i < ja.length(); i++) {
+					org.json.JSONObject o = ja.getJSONObject(i);
+					D x = new D();
+					x.type = o.optString("t");
+					x.note = o.optString("n");
+					x.until = o.optLong("u");
+					r.add(x);
+				}
+			} catch (Throwable ignore) {
+			}
+			r.sort((x, y) -> Long.compare(x.until, y.until));
+			return r;
+		}
+
+		static void save(Context ctx, java.util.List<D> l) {
+			try {
+				org.json.JSONArray ja = new org.json.JSONArray();
+				for (D x : l) ja.put(new org.json.JSONObject().put("t", x.type).put("n", x.note).put("u", x.until));
+				ctx.getSharedPreferences(P, Context.MODE_PRIVATE).edit().putString("l", ja.toString()).apply();
+			} catch (Throwable ignore) {
+			}
+		}
+
+		static long daysLeft(D x) {
+			java.util.Calendar c = java.util.Calendar.getInstance();
+			c.set(java.util.Calendar.HOUR_OF_DAY, 0);
+			c.set(java.util.Calendar.MINUTE, 0);
+			c.set(java.util.Calendar.SECOND, 0);
+			c.set(java.util.Calendar.MILLISECOND, 0);
+			return Math.round((x.until - c.getTimeInMillis()) / 86400000.0);
+		}
+
+		static String left(D x) {
+			long dl = daysLeft(x);
+			return (dl < 0) ? (-dl) + " gün önce bitti" : (dl == 0) ? "bugün bitiyor" : dl + " gün kaldı";
+		}
+
+		/** 30 gün içinde biten / bitmiş belgeler (sabah özeti ve uyarı için). */
+		static String warn(Context ctx) {
+			java.util.List<String> w = new java.util.ArrayList<>();
+			for (D x : load(ctx)) if (daysLeft(x) <= 30) w.add(x.type + " " + left(x));
+			return String.join(", ", w);
+		}
+
+		/** Fotoğraftan belge türünü ve bitiş tarihini Claude okur. */
+		static void addFromPhoto(MainActivityDelegate a, Runnable done) {
+			Context ctx = a.getContext();
+			if (!SeyirAi.hasClaude(a)) {
+				Toast.makeText(ctx, "Belge okuma için ayarlara Claude anahtarını girin.", Toast.LENGTH_LONG).show();
+				return;
+			}
+			Snap.take(a, b -> {
+				if (b == null) return;
+				Toast.makeText(ctx, "Claude belgeyi okuyor…", Toast.LENGTH_SHORT).show();
+				new Thread(() -> {
+					String r = SeyirAi.claudeOnce(a, "Türkiye'deki bir araç belgesinin fotoğrafını okuyorsun (trafik sigortası poliçesi, kasko, "
+									+ "araç muayene raporu, ruhsat, ehliyet, egzoz emisyon, servis/garanti belgesi vb). Tam olarak üç satır yaz: "
+									+ "'TUR: <kısa belge adı, ör. Trafik sigortası>', 'BITIS: <bitiş/geçerlilik sonu tarihi GG.AA.YYYY>', "
+									+ "'NOT: <şirket ya da poliçe no gibi kısa bilgi>'. Bitiş tarihi yoksa ya da okunmuyorsa BITIS: yok yaz. Tahmin etme.",
+							"Bu belgenin türü ve bitiş tarihi nedir?", Snap.b64(b), 200);
+					String type = null, note = "";
+					long until = 0;
+					if (r != null) for (String l : r.split("\n")) {
+						String u = l.trim();
+						String up = u.toUpperCase(TR);
+						if (up.startsWith("TUR:") || up.startsWith("TÜR:")) type = u.substring(4).trim();
+						else if (up.startsWith("NOT:")) note = u.substring(4).trim();
+						else if (up.startsWith("BITIS:") || up.startsWith("BİTİŞ:")) {
+							var mm = java.util.regex.Pattern.compile("(\\d{1,2})[./-](\\d{1,2})[./-](\\d{4})").matcher(u);
+							if (mm.find()) {
+								java.util.Calendar c = java.util.Calendar.getInstance();
+								c.clear();
+								c.set(Integer.parseInt(mm.group(3)), Integer.parseInt(mm.group(2)) - 1, Integer.parseInt(mm.group(1)), 12, 0);
+								until = c.getTimeInMillis();
+							}
+						}
+					}
+					String ft = type, fn = note;
+					long fu = until;
+					MAPS_H.post(() -> {
+						if ((ft == null) || (fu == 0)) {
+							Toast.makeText(ctx, (r == null) ? "Claude'a ulaşılamadı." : "Bitiş tarihini okuyamadım, daha net bir fotoğraf deneyin.",
+									Toast.LENGTH_LONG).show();
+							return;
+						}
+						java.util.List<D> l = load(ctx);
+						l.removeIf(x -> x.type.equalsIgnoreCase(ft)); // aynı tür: yenisiyle değiştir
+						D x = new D();
+						x.type = ft;
+						x.note = fn;
+						x.until = fu;
+						l.add(x);
+						save(ctx, l);
+						String msg = ft + " kaydedildi, " + new java.text.SimpleDateFormat("d MMMM yyyy", TR).format(new java.util.Date(fu))
+								+ " tarihinde bitiyor, " + left(x) + ".";
+						Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show();
+						SeyirMap.speak(msg);
+						if (done != null) done.run();
+					});
+				}, "seyir-belge").start();
+			});
+		}
+
+		/** Araç defterinde "Belgeler" bölümü. */
+		static void section(MainActivityDelegate a, Context ctx, float d, LinearLayout col, Runnable rebuild) {
+			TextView h = new TextView(ctx);
+			h.setText("Belgeler ve bitiş tarihleri");
+			h.setTextColor(TEXT_DIM);
+			h.setTextSize(14);
+			h.setPadding((int) (4 * d), (int) (16 * d), 0, (int) (6 * d));
+			col.addView(h);
+			java.text.SimpleDateFormat df = new java.text.SimpleDateFormat("d MMM yyyy", TR);
+			for (D x : load(ctx)) {
+				long dl = daysLeft(x);
+				LinearLayout r = new LinearLayout(ctx);
+				r.setOrientation(LinearLayout.VERTICAL);
+				r.setPadding((int) (14 * d), (int) (10 * d), (int) (14 * d), (int) (10 * d));
+				r.setBackground(MsgScreen.card(d, false));
+				TextView t1 = new TextView(ctx);
+				t1.setText(x.type);
+				t1.setTextSize(16);
+				t1.setTypeface(Typeface.DEFAULT_BOLD);
+				t1.setTextColor(TEXT);
+				r.addView(t1);
+				TextView t2 = new TextView(ctx);
+				t2.setText(df.format(new java.util.Date(x.until)) + " · " + left(x) + (x.note.isEmpty() ? "" : " · " + x.note));
+				t2.setTextSize(13);
+				t2.setTextColor((dl <= 7) ? 0xFFFF6B6B : (dl <= 30) ? AMBER : TEXT_DIM);
+				r.addView(t2);
+				r.setOnLongClickListener(v -> {
+					java.util.List<D> l = load(ctx);
+					l.removeIf(y -> y.type.equals(x.type) && (y.until == x.until));
+					save(ctx, l);
+					Toast.makeText(ctx, x.type + " silindi", Toast.LENGTH_SHORT).show();
+					rebuild.run();
+					return true;
+				});
+				var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+				lp.bottomMargin = (int) (6 * d);
+				col.addView(r, lp);
+			}
+			col.addView(msgChip(ctx, d, "📷  Belge ekle (sigorta, muayene, kasko…)", 0xFF2A2B30, TEXT, v -> addFromPhoto(a, rebuild)));
+			TextView hint = new TextView(ctx);
+			hint.setText("Belgenin fotoğrafını çekin; Claude bitiş tarihini okur, 30 gün kala hatırlatırım. Silmek için basılı tutun.");
+			hint.setTextColor(TEXT_DIM);
+			hint.setTextSize(12);
+			hint.setPadding((int) (4 * d), (int) (4 * d), 0, 0);
+			col.addView(hint);
+		}
+
+		/** "Sigortam ne zaman bitiyor", "belgelerim". */
+		static boolean voice(MainActivityDelegate a, String s) {
+			boolean ask = has(s, "sigorta", "kasko", "muayene", "ehliyet", "ruhsat", "belgelerim", "belgeler ne zaman", "emisyon");
+			if (!ask || !has(s, "ne zaman", "bitiyor", "bitecek", "kac gun", "belgelerim", "suresi", "doluyor")) return false;
+			java.util.List<D> l = load(a.getContext());
+			if (l.isEmpty()) {
+				SeyirAi.speak(a, "Kayıtlı belge yok. Araç defterinden belgenin fotoğrafını ekleyebilirsiniz.");
+				return true;
+			}
+			java.util.List<String> out = new java.util.ArrayList<>();
+			java.text.SimpleDateFormat df = new java.text.SimpleDateFormat("d MMMM yyyy", TR);
+			for (D x : l) {
+				String n = norm(x.type);
+				boolean match = has(s, "belgelerim", "belgeler") || java.util.Arrays.stream(n.split(" ")).anyMatch(w -> (w.length() > 3) && s.contains(w));
+				if (match) out.add(x.type + " " + df.format(new java.util.Date(x.until)) + " tarihinde bitiyor, " + left(x));
+			}
+			if (out.isEmpty()) for (D x : l) out.add(x.type + " " + left(x));
+			SeyirAi.speak(a, String.join(". ", out) + ".");
+			return true;
+		}
+	}
+
 	static final class Fuel {
 		private static final String TAG = "seyir_fuel";
 		static FrameLayout host;
@@ -19883,6 +20168,43 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			eL.addTextChangedListener(tw);
 			eT.addTextChangedListener(tw);
 			col.addView(price);
+			// Pompa fişini Claude okusun: litre ve tutar kutulara dolsun
+			col.addView(msgChip(ctx, d, "📷  Fişten oku", 0xFF2A2B30, TEXT, v -> {
+				if (!SeyirAi.hasClaude(a)) {
+					Toast.makeText(ctx, "Fiş okuma için ayarlara Claude anahtarını girin.", Toast.LENGTH_LONG).show();
+					return;
+				}
+				Snap.take(a, b -> {
+					if (b == null) return;
+					price.setText("Claude fişi okuyor…");
+					new Thread(() -> {
+						String r = SeyirAi.claudeOnce(a, "Bir akaryakıt pompa fişini okuyorsun. Tam olarak iki satır yaz: 'LITRE: <sayı>' ve "
+								+ "'TUTAR: <toplam TL sayı>'. Ondalık için nokta kullan. Okuyamadığın değere yok yaz, tahmin etme.",
+								"Fişteki litre ve toplam tutar nedir?", Snap.b64(b), 100);
+						double l = 0, t = 0;
+						if (r != null) for (String ln : r.split("\n")) {
+							var mm = java.util.regex.Pattern.compile("([0-9]+(?:[.,][0-9]+)?)").matcher(ln.replace(" ", ""));
+							String up = ln.toUpperCase(TR);
+							if (!mm.find()) continue;
+							double vv = Double.parseDouble(mm.group(1).replace(",", "."));
+							if (up.contains("LITRE") || up.contains("LİTRE")) l = vv;
+							else if (up.contains("TUTAR")) t = vv;
+						}
+						double fl0 = l, ft0 = t;
+						MAPS_H.post(() -> {
+							if ((fl0 <= 0) && (ft0 <= 0)) {
+								upd.run();
+								Toast.makeText(ctx, (r == null) ? "Claude'a ulaşılamadı." : "Fişi okuyamadım, daha net çekin.", Toast.LENGTH_LONG).show();
+								return;
+							}
+							if (fl0 > 0) eL.setText(String.format(java.util.Locale.US, "%.2f", fl0));
+							if (ft0 > 0) eT.setText(String.format(java.util.Locale.US, "%.2f", ft0));
+							upd.run();
+							Toast.makeText(ctx, "Kontrol edip Kaydet'e basın.", Toast.LENGTH_LONG).show();
+						});
+					}, "seyir-fis").start();
+				});
+			}));
 
 			LinearLayout br = new LinearLayout(ctx);
 			br.setPadding(0, (int) (10 * d), 0, 0);
@@ -19937,6 +20259,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			col.addView(br);
 
 			bakimSection(a, ctx, d, col);
+			Docs.section(a, ctx, d, col, () -> build(a));
 			Trips.section(ctx, d, col);
 
 			// Geçmiş
@@ -24466,6 +24789,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				try {
 					String bk = Fuel.bakimWarn(a.getContext());
 					if (!bk.isEmpty()) sb.append(" Hatırlatma: ").append(bk).append('.');
+				} catch (Throwable ignore) {
+				}
+				try {
+					String dw = Docs.warn(a.getContext());
+					if (!dw.isEmpty()) sb.append(" Belgeler: ").append(dw).append('.');
 				} catch (Throwable ignore) {
 				}
 				sb.append(" İyi yolculuklar.");
