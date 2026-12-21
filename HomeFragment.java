@@ -10166,11 +10166,22 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			Context app = me.aap.fermata.FermataApplication.get();
 			if (tts == null) {
 				pendingSpeak = text;
+				String eng = null;
+				try {
+					app.getPackageManager().getPackageInfo("com.google.android.tts", 0);
+					eng = "com.google.android.tts";
+				} catch (Throwable ignore) {
+				}
 				tts = new android.speech.tts.TextToSpeech(app, st -> {
 					if (st != android.speech.tts.TextToSpeech.SUCCESS) return;
 					ttsOk = true;
 					try {
 						tts.setLanguage(new java.util.Locale("tr", "TR"));
+						// Asistanla aynı ses: kadınsa kadın, erkekse erkek (önceden telefonun varsayılan sesiydi)
+						MainActivityDelegate va = Extra.act;
+						boolean male = (va != null) && va.getPrefs().getBooleanPref(SeyirAi.AI_MALE);
+						mapMale = male;
+						SeyirAi.pickVoice(tts, male);
 						tts.setAudioAttributes(new android.media.AudioAttributes.Builder()
 								.setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
 								.setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build());
@@ -10178,15 +10189,26 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					}
 					if (pendingSpeak != null) tts.speak(pendingSpeak, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "seyir_nav");
 					pendingSpeak = null;
-				});
+				}, eng);
 				return;
 			}
 			if (!ttsOk) {
 				pendingSpeak = text;
 				return;
 			}
+			try { // Ayarlardan cinsiyet değiştiyse
+				MainActivityDelegate va = Extra.act;
+				boolean male = (va != null) && va.getPrefs().getBooleanPref(SeyirAi.AI_MALE);
+				if ((mapMale == null) || (mapMale != male)) {
+					mapMale = male;
+					SeyirAi.pickVoice(tts, male);
+				}
+			} catch (Throwable ignore) {
+			}
 			tts.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "seyir_nav");
 		}
+
+		private static Boolean mapMale;
 
 		private static void typed(String text, boolean done) {
 			if (web == null) return;
@@ -21771,6 +21793,16 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						} catch (Throwable ignore) {
 						}
 						if (g != gen) continue;
+						if ((pcm == null) && (System.currentTimeMillis() >= failUntil)) {
+							// Bir kez daha dene: cevabın ortasında başka sese geçmesin (kadın-erkek karışması)
+							try {
+								MainActivityDelegate ra = Extra.act;
+								if (ra != null) pcm = synth(ra.getPrefs().getStringPref(GEMINI_KEY).trim(), text,
+										ra.getPrefs().getBooleanPref(AI_MALE));
+							} catch (Throwable ignore) {
+							}
+							if (g != gen) continue;
+						}
 						if (pcm == null) { // olmadı: bu ve sonraki cümleler telefonun sesiyle
 							failUntil = Math.max(failUntil, System.currentTimeMillis() + 5 * 60000);
 							fallback(id, text);
@@ -23192,7 +23224,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		/** Kadın / erkek sesi seç; telefonda o ses yoksa erkek için sesi kalınlaştır. true: tam uyan ses bulundu */
 		static boolean applyGender(MainActivityDelegate a) {
 			if ((tts == null) || !ttsReady) return false;
-			boolean male = a.getPrefs().getBooleanPref(AI_MALE);
+			return pickVoice(tts, a.getPrefs().getBooleanPref(AI_MALE));
+		}
+
+		/** Verilen ses motorunda seçili cinsiyette Türkçe ses (asistan, navigasyon, mesaj okuma hep aynı ses). */
+		static boolean pickVoice(android.speech.tts.TextToSpeech tts, boolean male) {
 			try {
 				android.speech.tts.Voice best = null;
 				int bestScore = -1;
