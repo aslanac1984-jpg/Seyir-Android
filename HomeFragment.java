@@ -21627,6 +21627,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if (ra != null) { // Ayarlar'dan erkek / kadın sesi değiştiyse uygula
 					boolean m = ra.getPrefs().getBooleanPref(AI_MALE);
 					if ((lastMale == null) || (lastMale != m)) {
+						if (lastMale != null) xp(ra.getContext()).edit().remove("voice").apply(); // ayardan değişti
 						lastMale = m;
 						if (xp(ra.getContext()).getString("voice", "").isEmpty()) applyGender(ra);
 					}
@@ -21664,6 +21665,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		 * Bir sonraki cümle, önceki okunurken hazırlanır. Hata / yavaşlıkta 5 dk telefonun sesine döner.
 		 */
 		static final class Nat {
+			private static volatile boolean safeVoice;
+
+			/** Seçili cinsiyetin doğal sesi (erkek: Puck, kadın: Sulafat; olmazsa Kore). */
+			static String voiceName(boolean male) {
+				return male ? (safeVoice ? "Charon" : "Puck") : (safeVoice ? "Kore" : "Sulafat");
+			}
+
 			private static final String[] MODELS = {"gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts"};
 			private static final java.util.concurrent.ExecutorService NET = java.util.concurrent.Executors.newFixedThreadPool(2);
 			private static final java.util.concurrent.LinkedBlockingQueue<Object[]> Q = new java.util.concurrent.LinkedBlockingQueue<>();
@@ -21946,13 +21954,26 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 									.put("responseModalities", new org.json.JSONArray().put("AUDIO"))
 									.put("speechConfig", new org.json.JSONObject().put("voiceConfig", new org.json.JSONObject()
 											.put("prebuiltVoiceConfig", new org.json.JSONObject()
-													.put("voiceName", male ? "Achird" : "Sulafat")))));
+													.put("voiceName", voiceName(male))))));
 					try (java.io.OutputStream os = c.getOutputStream()) {
 						os.write(body.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
 					}
 					int code = c.getResponseCode();
-					if ((code == 404) || (code == 400)) { // bu model yok: diğerini dene
-						modelIx = (modelIx + 1) % MODELS.length;
+					if ((code == 404) || (code == 400)) {
+						String em = "";
+						try (java.io.BufferedReader er = new java.io.BufferedReader(new java.io.InputStreamReader(c.getErrorStream(),
+								java.nio.charset.StandardCharsets.UTF_8))) {
+							StringBuilder eb = new StringBuilder();
+							for (String l = er.readLine(); l != null; l = er.readLine()) eb.append(l);
+							em = eb.toString().toLowerCase(java.util.Locale.ROOT);
+						} catch (Throwable ignore) {
+						}
+						if (em.contains("voice") && !safeVoice) { // ses adı bu modelde yok: standart sese geç
+							safeVoice = true;
+							tries--;
+							continue;
+						}
+						modelIx = (modelIx + 1) % MODELS.length; // bu model yok: diğerini dene
 						continue;
 					}
 					if (code == 429) { // doğal ses kotası doldu: yarım saat telefonun sesi, beklemeden
@@ -23375,11 +23396,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					}
 				}
 				if (best != null) {
-					tts.setVoice(best);
-					tts.setPitch(1f);
-					return true;
+					int r = tts.setVoice(best);
+					android.speech.tts.Voice now = tts.getVoice();
+					boolean ok = (r == android.speech.tts.TextToSpeech.SUCCESS) && (now != null) && now.getName().equals(best.getName())
+							&& !best.getFeatures().contains("notInstalled");
+					tts.setPitch(ok ? 1f : (male ? 0.72f : 1.1f));
+					return ok;
 				}
-				tts.setPitch(male ? 0.78f : 1f); // uygun ses yok: kalınlaştır
+				tts.setPitch(male ? 0.72f : 1.1f); // uygun ses yok: erkekse kalınlaştır
 			} catch (Throwable ignore) {
 			}
 			return false;
