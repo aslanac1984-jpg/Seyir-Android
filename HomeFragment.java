@@ -18917,6 +18917,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						b.addView(vb, vl);
 					}
 				}
+				// Dolandırıcılık uyarısı (Claude incelediyse)
+				String sw = x.mine ? null : ScamGuard.WARN.get(x);
+				if (sw != null) {
+					TextView wv = new TextView(ctx);
+					wv.setText(sw);
+					wv.setTextSize(14);
+					wv.setTypeface(Typeface.DEFAULT_BOLD);
+					wv.setTextColor(0xFFFF6B6B);
+					wv.setPadding(0, (int) (6 * d), 0, 0);
+					b.addView(wv);
+				}
 				// WhatsApp fotoğrafı: telefonda inen resim mesajın altında (dokununca büyük)
 				if (!x.mine && (group(x) == 1) && WaPhoto.isPhoto(x.text)) {
 					if (WaVideo.ok(ctx)) {
