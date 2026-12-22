@@ -5037,6 +5037,44 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	/** Radyodan TV'ye geçerken: kanal başlayana kadar video yüzeyi gizlenmesin. */
 	static volatile long videoPendingUntil;
 
+	/**
+	 * Liste + oynatıcı (yatay ekran): ekran bölünmesin, oynatıcı tam genişlikte arkada,
+	 * kanal listesi şeffaf kartlarla üstünde dursun (BodyLayout.setMode'dan çağrılır).
+	 */
+	public static void seyirOverlaySplit(BodyLayout b, boolean both) {
+		try {
+			boolean land = b.getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+			boolean on = both && land;
+			View vv = b.findViewById(R.id.video_view);
+			View sr = b.findViewById(R.id.swiperefresh);
+			View fr = b.findViewById(R.id.frame_layout);
+			if ((vv == null) || (sr == null) || (fr == null)) return;
+			var lp = (androidx.constraintlayout.widget.ConstraintLayout.LayoutParams) vv.getLayoutParams();
+			if (on) {
+				lp.startToEnd = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.UNSET;
+				lp.startToStart = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.PARENT_ID;
+			} else if (land) {
+				lp.startToStart = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.UNSET;
+				lp.startToEnd = R.id.guideline;
+			}
+			vv.setLayoutParams(lp);
+			if (fr.getTag(R.id.home_fragment) == null) fr.setTag(R.id.home_fragment, new Object[]{fr.getBackground()});
+			if (on) {
+				fr.setBackground(null);
+				sr.setBackgroundColor(0);
+				View sl = b.findViewById(R.id.split_line);
+				if (sl != null) sl.setVisibility(View.GONE);
+				sr.bringToFront(); // liste oynatıcının üstünde
+				View h = b.findViewById(R.id.split_handle);
+				if (h != null) h.bringToFront();
+			} else {
+				Object[] o = (Object[]) fr.getTag(R.id.home_fragment);
+				fr.setBackground((android.graphics.drawable.Drawable) o[0]);
+			}
+		} catch (Throwable ignore) {
+		}
+	}
+
 	/** Fermata bir öğeyi oynatmaya başlarken çağırır (BodyLayout.playItem). */
 	public static void seyirVideoPending(PlayableItem i, VideoView vv) {
 		if ((i == null) || isRadioItem(i) || !i.isVideo()) return;

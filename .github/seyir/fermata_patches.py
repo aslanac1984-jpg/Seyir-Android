@@ -480,22 +480,22 @@ open(f"{DR}/media_item_bg.xml", "w", encoding="utf-8").write('''<?xml version="1
         <layer-list>
             <item>
                 <shape>
-                    <gradient android:angle="0" android:startColor="#E66E5AB4"
-                        android:centerColor="#8C3F318A" android:endColor="#1428204F" />
+                    <gradient android:angle="0" android:startColor="#996E5AB4"
+                        android:centerColor="#4D3F318A" android:endColor="#0028204F" />
                     <corners android:radius="?attr/cornerRadius" />
                 </shape>
             </item>
             <item>
                 <shape>
-                    <gradient android:angle="0" android:startColor="#38FFFFFF"
-                        android:centerColor="#0FFFFFFF" android:endColor="#00FFFFFF" />
+                    <gradient android:angle="0" android:startColor="#26FFFFFF"
+                        android:centerColor="#08FFFFFF" android:endColor="#00FFFFFF" />
                     <corners android:radius="?attr/cornerRadius" />
                 </shape>
             </item>
             <item>
                 <shape>
                     <solid android:color="#00000000" />
-                    <stroke android:width="1.5dp" android:color="#66A78BFA" />
+                    <stroke android:width="1dp" android:color="#4DA78BFA" />
                     <corners android:radius="?attr/cornerRadius" />
                 </shape>
             </item>
@@ -872,3 +872,9 @@ patch("proguard-rules.pro",
       "-keep class me.aap.fermata.ui.fragment.HomeFragment$SeyirNotifService { *; } # seyirMsgKeep\n"
       "-keep class me.aap.fermata.ui.fragment.HomeFragment$SeyirCallGuard { *; } # seyirCallGuardKeep\n",
       "seyirCallGuardKeep")
+
+# Seyir: liste + oynatici ekrani bolmesin, liste oynaticinin ustunde (seyirOverlaySplit)
+patch(BL,
+      "\t\tgl.setLayoutParams(lp);\n\t\ta.fireBroadcastEvent(MODE_CHANGED);",
+      "\t\tgl.setLayoutParams(lp);\n\t\t" + HF + ".seyirOverlaySplit(this, mode == Mode.BOTH); // seyirOverlaySplit\n\t\ta.fireBroadcastEvent(MODE_CHANGED);",
+      "seyirOverlaySplit")
