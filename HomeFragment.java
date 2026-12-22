@@ -19571,9 +19571,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				boolean high = risk.startsWith("yuksek");
 				String w = (high ? "Dikkat! " : "Dikkatli olun. ") + m.who + " kişisinden gelen mesaj dolandırıcılık olabilir: " + why;
 				WARN.put(m, (high ? "⚠ Dolandırıcılık şüphesi: " : "⚠ Şüpheli olabilir: ") + why);
+				final String fwhy = why;
 				MAPS_H.post(() -> {
 					MsgScreen.refresh();
-					notifyUser(a.getContext(), "Şüpheli mesaj: " + m.who, why, (int) (m.at & 0xFFFFFFF));
+					notifyUser(a.getContext(), "Şüpheli mesaj: " + m.who, fwhy, (int) (m.at & 0xFFFFFFF));
 					Msgs.whenQuiet(() -> SeyirMap.speak(w));
 				});
 			}, "seyir-guard").start();
