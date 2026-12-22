@@ -24429,6 +24429,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		/** Cümle mesaj göndermek mi? Öyleyse akışı başlatır. */
 		static boolean sendVoice(MainActivityDelegate a, String raw) {
 			String r = raw.trim();
+			// Kişi söylenmeden "mesaj gönder", "WhatsApp'tan mesaj at", "SMS yaz": önce kime gönderileceğini sor
+			String nr = norm(r).replaceAll("^(jarvis|hey) ", "");
+			if (nr.matches("(bir |yeni )?((whatsapp|whats app|vatsap|watsap)(tan|dan|la|ile)? )?(bir |yeni )?(mesaj|sms|whatsapp|mesaji|mesajlari)( at| atar misin| atsana| gonder| gonderir misin| yaz| yazar misin| yolla"
+					+ "| atmak istiyorum| gondermek istiyorum| yazmak istiyorum| gonderelim| atalim| yazalim)( lutfen)?")) {
+				int ch = nr.matches(".*(whatsapp|whats app|vatsap|watsap).*") ? 1 : nr.contains("sms") ? 2 : 0;
+				askWho(a, ch, 0);
+				return true;
+			}
 			java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?iu)^(.+?)\\s+(?:(" + CH_WA + "|" + CH_SMS + ")\\p{L}*['’]?\\p{L}*\\s+)?"
 					+ "(?:bir\\s+)?(mesaj\\s+|sms\\s+)?(at|atar m[ıi]s[ıi]n|atsana|g[öo]nder|g[öo]nderir misin|yaz|yazar m[ıi]s[ıi]n|yazsana|yolla)\\b[\\s,:]*(.*)$").matcher(r);
 			if (!m.find()) return false;
@@ -24450,6 +24458,36 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			String text = m.group(5).trim().replaceAll("(?iu)^(ki|diye|şunu|sunu)\\s+", "").trim();
 			sendFlow(a, who, ch, text);
 			return true;
+		}
+
+		private static void askWho(MainActivityDelegate a, int ch, int tryNo) {
+			Glow.show(a, Glow.TALK);
+			speak(a, (tryNo == 0) ? "Kime göndereyim?" : "Kime? Adını söyleyin.", () -> {
+				Glow.show(a, Glow.LISTEN);
+				beep(a);
+				Ear.listen(a, res -> VOICE_H.post(() -> {
+					String q = ((res == null) || res.isEmpty()) ? "" : res.get(0).trim();
+					String n = norm(q);
+					if (n.isEmpty()) {
+						if (tryNo < 1) askWho(a, ch, tryNo + 1);
+						else speak(a, "Duyamadım, mesaj göndermedim.", Glow::hide);
+						return;
+					}
+					if (isNo(n) && (n.split(" ").length <= 3)) {
+						speak(a, "Peki.", Glow::hide);
+						return;
+					}
+					// "Ahmet'e" / "annem" / "Ahmet'e yoldayım de": kişi ve varsa mesaj
+					String who = q.replaceAll("(?iu)['’`´]\\p{L}*", " ").trim();
+					String text = "";
+					java.util.regex.Matcher dm = java.util.regex.Pattern.compile("(?iu)^(\\S+(?:\\s+\\S+)?)\\s+(.+?)\\s+(de|diye yaz|yaz|gönder)$").matcher(q.trim());
+					if (dm.find()) {
+						who = dm.group(1).replaceAll("(?iu)['’`´]\\p{L}*", "").trim();
+						text = dm.group(2).trim();
+					}
+					sendFlow(a, who, ch, text);
+				}));
+			});
 		}
 
 		static void sendFlow(MainActivityDelegate a, String who, int ch, String text) {
@@ -24507,7 +24545,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						speak(a, "Duyamadım, göndermedim.", Glow::hide);
 						return;
 					}
-					confirmSend(a, c, ch, q);
+					if (hasClaude(a)) { // sesle yazılanı Claude düzeltsin
+						Glow.mode(Glow.THINK);
+						new Thread(() -> {
+							String p = polish(a, q, null);
+							VOICE_H.post(() -> confirmSend(a, c, ch, p));
+						}, "seyir-duzelt2").start();
+					} else confirmSend(a, c, ch, q);
 				}));
 			});
 		}
