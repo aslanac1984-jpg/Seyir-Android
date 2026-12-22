@@ -6042,7 +6042,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		if (SeyirAi.reminderVoice(a, raw) || SeyirAi.memoryVoice(a, raw) || SeyirAi.voiceChange(a, s) || SeyirAi.macroVoice(a, s)) return true;
 		if (SeyirAi.claudeVoice(a, raw, s)) return true;
 		if (Docs.voice(a, s)) return true;
-		if (Guard.voice(a, raw, s)) return true;
+		if (ScamGuard.voice(a, raw, s)) return true;
 		if (has(s, "yakita ne kadar", "yakit masrafi", "benzine ne kadar", "yakit harcamam", "ne kadar yakiyor", "kac litre yakiyor", "yakit tuketimi")) {
 			java.util.List<Fuel.E> es = Fuel.load(a.getContext());
 			double[] cs = Fuel.cons(es, new double[es.size()]);
@@ -11059,7 +11059,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 			persist();
 			if (!m.mine) MAPS_H.post(() -> arrived(m)); // kendi yazdığımız: kart / sesli okuma yok
-			if (!m.mine) Guard.checkMsg(m);
+			if (!m.mine) ScamGuard.checkMsg(m);
 			MAPS_H.post(MsgScreen::refresh);
 		}
 
@@ -19508,7 +19508,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 	// ---- Yakıt defteri: litre ve tutar girilir; tüketim (L/100 km) GPS ile ölçülen yoldan hesaplanır ----
 	/** Dolandırıcılığa karşı koruma: şüpheli mesaj uyarısı, arama süzgeci, danışman. */
-	static final class Guard {
+	static final class ScamGuard {
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> MSG_GUARD =
 				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_SCAM_MSG", true);
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> CALL_GUARD =
@@ -19707,34 +19707,34 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				Context ctx = getApplicationContext();
 				var prefs = me.aap.fermata.FermataApplication.get().getPreferenceStore();
 				String num = (details.getHandle() == null) ? "" : details.getHandle().getSchemeSpecificPart();
-				boolean on = prefs.getBooleanPref(Guard.CALL_GUARD);
+				boolean on = prefs.getBooleanPref(ScamGuard.CALL_GUARD);
 				if (!on) {
 					respondToCall(details, resp.build());
 					return;
 				}
-				String k = Guard.key(num);
-				if (!k.isEmpty() && Guard.blocked(ctx).contains(k)) { // Seyir'de engellenen numara: sessizce reddet
+				String k = ScamGuard.key(num);
+				if (!k.isEmpty() && ScamGuard.blocked(ctx).contains(k)) { // Seyir'de engellenen numara: sessizce reddet
 					resp.setDisallowCall(true).setRejectCall(true).setSkipNotification(true);
 					respondToCall(details, resp.build());
-					Guard.notifyUser(ctx, "Engellenen numara aradı", num + " (çalmadan reddedildi)", 7701);
+					ScamGuard.notifyUser(ctx, "Engellenen numara aradı", num + " (çalmadan reddedildi)", 7701);
 					return;
 				}
-				if (num.isEmpty() || Guard.inContacts(ctx, num)) {
+				if (num.isEmpty() || ScamGuard.inContacts(ctx, num)) {
 					respondToCall(details, resp.build());
 					return;
 				}
 				String dg = num.replaceAll("[^0-9+]", "");
 				boolean foreign = dg.startsWith("+") ? !dg.startsWith("+90") : dg.startsWith("00") && !dg.startsWith("0090");
-				int mode = prefs.getIntPref(Guard.CALL_MODE);
+				int mode = prefs.getIntPref(ScamGuard.CALL_MODE);
 				if (mode == 2) {
 					resp.setDisallowCall(true).setRejectCall(true);
-					Guard.notifyUser(ctx, "Rehberde olmayan numara reddedildi", num + (foreign ? " · yurt dışı" : ""), 7702);
-				} else if ((mode == 1) || (foreign && prefs.getBooleanPref(Guard.CALL_FOREIGN))) {
+					ScamGuard.notifyUser(ctx, "Rehberde olmayan numara reddedildi", num + (foreign ? " · yurt dışı" : ""), 7702);
+				} else if ((mode == 1) || (foreign && prefs.getBooleanPref(ScamGuard.CALL_FOREIGN))) {
 					if (android.os.Build.VERSION.SDK_INT >= 29) resp.setSilenceCall(true);
-					Guard.notifyUser(ctx, foreign ? "Yurt dışı numara arıyor (sessiz)" : "Bilinmeyen numara arıyor (sessiz)",
+					ScamGuard.notifyUser(ctx, foreign ? "Yurt dışı numara arıyor (sessiz)" : "Bilinmeyen numara arıyor (sessiz)",
 							num + " · Dolandırıcılar çoğu zaman yurt dışı ve bilinmeyen numaralardan arar. Para, kod, şifre vermeyin.", 7703);
 				} else {
-					Guard.notifyUser(ctx, "Rehberde olmayan numara arıyor", num + " · Para, kod, şifre isteyen olursa kapatın.", 7703);
+					ScamGuard.notifyUser(ctx, "Rehberde olmayan numara arıyor", num + " · Para, kod, şifre isteyen olursa kapatın.", 7703);
 				}
 			} catch (Throwable ignore) {
 			}
@@ -21995,19 +21995,19 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		});
 		conn.addBooleanPref(o -> {
 			o.store = store;
-			o.pref = Guard.MSG_GUARD;
+			o.pref = ScamGuard.MSG_GUARD;
 			o.ctitle = "Şüpheli mesaj uyarısı (Claude)";
 			o.csubtitle = "Link, para, kod, yatırım gibi şüpheli mesajları Claude inceler; dolandırıcılık şüphesinde sesli uyarır. Claude anahtarı gerekir";
 		});
 		conn.addBooleanPref(o -> {
 			o.store = store;
-			o.pref = Guard.CALL_GUARD;
+			o.pref = ScamGuard.CALL_GUARD;
 			o.ctitle = "Arama koruması";
 			o.csubtitle = "Rehberde olmayan numaralarda uyarı; \"numarayı engelle\" dediğiniz numaralar bir daha çalmaz. Android'de Seyir'i arama süzgeci yapmak için bir kez izin istenir";
 		});
 		conn.addIntPref(o -> {
 			o.store = store;
-			o.pref = Guard.CALL_MODE;
+			o.pref = ScamGuard.CALL_MODE;
 			o.ctitle = "Rehberde olmayan aramalar (0: uyar, 1: sessize al, 2: reddet)";
 			o.csubtitle = "0 önerilir; ısrarlı arama alıyorsanız 1 ya da 2";
 			o.seekMin = 0;
@@ -22015,7 +22015,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		});
 		conn.addBooleanPref(o -> {
 			o.store = store;
-			o.pref = Guard.CALL_FOREIGN;
+			o.pref = ScamGuard.CALL_FOREIGN;
 			o.ctitle = "Yurt dışı numaraları sessize al";
 			o.csubtitle = "Rehberde olmayan yurt dışı numaralar çalmaz, yalnız bildirim gelir (dolandırıcılar çoğunlukla bu numaralarla arar)";
 		});
@@ -22646,7 +22646,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		// ---- Karşılama ----
 		static void greetOnce(MainActivityDelegate a) {
 			try {
-				Guard.ensureRole(a);
+				ScamGuard.ensureRole(a);
 			} catch (Throwable ignore) {
 			}
 			Solo.start();
