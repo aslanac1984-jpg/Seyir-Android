@@ -465,8 +465,44 @@ def bubble_xml(c0, c1, c2, edge):
 
 DR = f"{root}/fermata/src/main/res/drawable"
 # Kanal listeleri (TV, radyo, klasorler): mor-mavi
-open(f"{DR}/media_item_bg.xml", "w", encoding="utf-8").write(
-    bubble_xml("#FF4C3A8C", "#FF262A55", "#FF14162A", "#B3A78BFA"))
+# Tasarim A: kartlar soldan (logo) saga (oynatici) dogru seffaflasir (seyirFadeCards)
+open(f"{DR}/media_item_bg.xml", "w", encoding="utf-8").write('''<?xml version="1.0" encoding="UTF-8"?>
+<!-- seyirBubble seyirFadeCards -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="?attr/rippleColor">
+    <item android:id="@android:id/mask">
+        <shape android:shape="rectangle">
+            <solid android:color="?attr/rippleColor" />
+            <corners android:radius="?attr/cornerRadius" />
+        </shape>
+    </item>
+    <item android:id="@android:id/background">
+        <layer-list>
+            <item>
+                <shape>
+                    <gradient android:angle="0" android:startColor="#E66E5AB4"
+                        android:centerColor="#8C3F318A" android:endColor="#1428204F" />
+                    <corners android:radius="?attr/cornerRadius" />
+                </shape>
+            </item>
+            <item>
+                <shape>
+                    <gradient android:angle="0" android:startColor="#38FFFFFF"
+                        android:centerColor="#0FFFFFFF" android:endColor="#00FFFFFF" />
+                    <corners android:radius="?attr/cornerRadius" />
+                </shape>
+            </item>
+            <item>
+                <shape>
+                    <solid android:color="#00000000" />
+                    <stroke android:width="1.5dp" android:color="#66A78BFA" />
+                    <corners android:radius="?attr/cornerRadius" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+</ripple>
+''')
 # Ayarlar satirlari ve menuler: mavi-turkuaz, altin kenar
 open(f"{DR}/box_secondary.xml", "w", encoding="utf-8").write(
     bubble_xml("#FF1F4E79", "#FF1B2A48", "#FF12151F", "#B3D9B25E"))
