@@ -5077,8 +5077,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 	/** Fermata bir öğeyi oynatmaya başlarken çağırır (BodyLayout.playItem). */
 	public static void seyirVideoPending(PlayableItem i, VideoView vv) {
-		if ((i == null) || isRadioItem(i) || !i.isVideo()) return;
-		videoPendingUntil = SystemClock.uptimeMillis() + 8000;
+		if ((i == null) || !i.isVideo()) return;
+		// Radyoda yüzey gizli duruyor; Fermata yeni kanalı başlatmak için yüzeyi bekliyor (favorilerde
+		// kanal değişmiyordu). Yüzeyi kısa süre aç, kanal başlayınca yine gizlenir.
+		if (isRadioItem(i) && (vv != null) && vv.isSurfaceCreated()) return;
+		videoPendingUntil = SystemClock.uptimeMillis() + (isRadioItem(i) ? 2000 : 8000);
 		try {
 			View sv = (vv == null) ? null : vv.getVideoSurface();
 			if ((sv != null) && (sv.getVisibility() != View.VISIBLE)) sv.setVisibility(View.VISIBLE);
