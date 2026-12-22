@@ -6081,6 +6081,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		if (Podcast.voice(a, s)) return true;
 		if (YtmDrive.voiceCmd(a, s)) return true;
 		if (SeyirAi.reminderVoice(a, raw) || SeyirAi.memoryVoice(a, raw) || SeyirAi.voiceChange(a, s) || SeyirAi.macroVoice(a, s)) return true;
+		if (SeyirAi.familyVoice(a, s)) return true;
 		if (SeyirAi.claudeVoice(a, raw, s)) return true;
 		if (Docs.voice(a, s)) return true;
 		if (ScamGuard.voice(a, raw, s)) return true;
@@ -22776,7 +22777,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				sb.append(" Kullanıcı ").append(team.trim()).append(" taraftarı; takım belirtmeden 'maç' derse bu takımı kastediyor.");
 			if (!Double.isNaN(Extra.lat))
 				sb.append(String.format(java.util.Locale.ROOT, " Kullanıcının konumu: %.4f, %.4f.", Extra.lat, Extra.lon));
-			if (Extra.speedKmh > 5) sb.append(" Kullanıcı şu an araç kullanıyor (").append(Math.round(Extra.speedKmh)).append(" km/s); çok kısa cevap ver.");
+			if (familyOn()) {
+				sb.append(" AİLE MODU: Araçta şu an sürücüyle birlikte birden fazla kişi var (aile ya da arkadaşlar) ve hepsiyle birlikte sohbet ediyorsun. ")
+						.append("Sesleri ayırt edemezsin: kimin konuştuğu belli değilse adını sor, isimleri öğrenince isimleriyle hitap et ve sırayla herkese söz ver. ")
+						.append("Aralarında küçük çocuklar olabilir: herkesin anlayacağı, çocuğa uygun, temiz bir dil kullan; korkutucu ya da yetişkinlere yönelik konulara girme. ")
+						.append("Herkesin katılabileceği oyunlar öner ve yönet: bilmece, kelime zinciri, 'aklımdan bir hayvan tuttum' tahmin oyunu, ")
+						.append("genel kültür yarışması (puanları tut ve arada söyle), herkesin sırayla bir cümle eklediği ortak hikâye. ")
+						.append("Sürücünün dikkatini dağıtma: soruları öncelikle yolculara yönelt, sürücüye sorduklarını kısa tut ve cevap vermek zorunda bırakma. ")
+						.append("Cevapların 3-5 cümle olsun; her cevabı sohbeti sürdürecek kısa bir soru ya da sırayla bitir.");
+			} else if (Extra.speedKmh > 5) sb.append(" Kullanıcı şu an araç kullanıyor (").append(Math.round(Extra.speedKmh)).append(" km/s); çok kısa cevap ver.");
 			try {
 				java.util.List<String> fs = facts(a.getContext());
 				if (!fs.isEmpty()) sb.append(" Kullanıcı hakkında bildiklerin (gerektiğinde kullan): ").append(String.join("; ", fs)).append(".");
@@ -22965,6 +22974,36 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 		}
 
+		// ---- Aile / kalabalık sohbet modu: herkesle birlikte sohbet, oyunlar, sessizlikte hemen bitmez ----
+		private static boolean family;
+		private static long familyAt;
+
+		static boolean familyOn() {
+			if (family && (SystemClock.uptimeMillis() - familyAt > 45 * 60000L)) family = false;
+			return family;
+		}
+
+		static boolean familyVoice(MainActivityDelegate a, String s) {
+			boolean key = has(s, "aile modu", "sohbet modu", "kalabalik modu", "hep beraber sohbet", "hep birlikte sohbet",
+					"hep beraber konus", "hep birlikte konus", "aileyle sohbet", "ailemle sohbet", "bizimle sohbet et", "hepimizle sohbet");
+			if (!key) return false;
+			if (has(s, "kapat", "bitir", "cik", "kapa", "sonlandir", "durdur")) {
+				family = false;
+				speak(a, "Aile modu kapandı. Keyifli yolculuklar, herkese selamlar!");
+				return true;
+			}
+			family = true;
+			familyAt = SystemClock.uptimeMillis();
+			quiet = 0;
+			synchronized (history) {
+				history.clear();
+			}
+			Glow.show(a, Glow.TALK);
+			speak(a, "Aile modu açık, herkese merhaba! Ben " + name(a) + ". Önce bir tanışalım mı, kimler var arabada? "
+					+ "İsterseniz bilmece, tahmin oyunu ya da bilgi yarışması da yapabiliriz.", () -> followUp(a));
+			return true;
+		}
+
 		private static void followUp(MainActivityDelegate a) {
 			VOICE_H.postDelayed(() -> {
 				try {
@@ -22974,6 +23013,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					Ear.listen(a, res -> VOICE_H.post(() -> {
 						if (!chatting) return;
 						String q = ((res == null) || res.isEmpty()) ? "" : res.get(0).trim();
+						if (q.isEmpty() && familyOn() && (quiet < 2)) { // kalabalıkta biri düşünüyor olabilir: biraz daha dinle
+							quiet++;
+							followUp(a);
+							return;
+						}
 						if (q.isEmpty()) {
 							// Sessizse sohbet hemen biter, müziğin sesi geri açılır (eskiden bir kez daha dinliyordu: ses uzun süre kısık kalıyordu)
 							quiet = 0;
@@ -22981,6 +23025,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 							return;
 						}
 						quiet = 0;
+						if (family) familyAt = SystemClock.uptimeMillis();
 						String n = norm(q);
 						String[] endW = {"tesekkurler", "tesekkur ederim", "tesekkur", "sagol", "sag ol", "tamam bu kadar", "gorusuruz",
 								"sus", "yeter", "bu kadar", "iyi gunler", "iyi aksamlar", "hosca kal"};
@@ -22989,7 +23034,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						// "YouTube müziği kapat" gibi komutlar sohbeti bitirmesin, komut olarak yapılsın
 						if (has(n, endW) && left.isEmpty()) {
 							Glow.mode(Glow.TALK);
-							speak(a, "Rica ederim, ihtiyacınız olursa buradayım.", Glow::hide);
+							boolean fam = family;
+							family = false;
+							speak(a, fam ? "Çok keyifliydi, sohbet için hepinize teşekkürler! İhtiyacınız olursa buradayım."
+									: "Rica ederim, ihtiyacınız olursa buradayım.", Glow::hide);
 							synchronized (history) {
 								history.clear();
 							}
@@ -23034,7 +23082,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 			if (!chatting && !Glow.visible()) Glow.show(a, Glow.TALK);
 			Glow.mode(Glow.TALK);
-			boolean chat = a.getPrefs().getBooleanPref(AI_CHAT) && !t.startsWith("Gemini");
+			boolean chat = (a.getPrefs().getBooleanPref(AI_CHAT) || familyOn()) && !t.startsWith("Gemini");
 			Runnable after = chat ? () -> followUp(a) : Glow::hide;
 			if (a.getPrefs().getBooleanPref(SPEAK)) {
 				if (spoken && ttsReady) sayEnd(after); // cümleler zaten okunuyor; bitince devam
