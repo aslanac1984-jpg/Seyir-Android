@@ -6042,6 +6042,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		if (SeyirAi.reminderVoice(a, raw) || SeyirAi.memoryVoice(a, raw) || SeyirAi.voiceChange(a, s) || SeyirAi.macroVoice(a, s)) return true;
 		if (SeyirAi.claudeVoice(a, raw, s)) return true;
 		if (Docs.voice(a, s)) return true;
+		if (Guard.voice(a, raw, s)) return true;
 		if (has(s, "yakita ne kadar", "yakit masrafi", "benzine ne kadar", "yakit harcamam", "ne kadar yakiyor", "kac litre yakiyor", "yakit tuketimi")) {
 			java.util.List<Fuel.E> es = Fuel.load(a.getContext());
 			double[] cs = Fuel.cons(es, new double[es.size()]);
@@ -11058,6 +11059,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 			persist();
 			if (!m.mine) MAPS_H.post(() -> arrived(m)); // kendi yazdığımız: kart / sesli okuma yok
+			if (!m.mine) Guard.checkMsg(m);
 			MAPS_H.post(MsgScreen::refresh);
 		}
 
@@ -19505,6 +19507,241 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	}
 
 	// ---- Yakıt defteri: litre ve tutar girilir; tüketim (L/100 km) GPS ile ölçülen yoldan hesaplanır ----
+	/** Dolandırıcılığa karşı koruma: şüpheli mesaj uyarısı, arama süzgeci, danışman. */
+	static final class Guard {
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> MSG_GUARD =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_SCAM_MSG", true);
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> CALL_GUARD =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_SCAM_CALL", true);
+		/** 0: yalnız uyar, 1: rehberde olmayanları sessize al, 2: rehberde olmayanları reddet */
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.IntSupplier> CALL_MODE =
+				me.aap.utils.pref.PreferenceStore.Pref.i("SEYIR_SCAM_CALL_MODE", 0);
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> CALL_FOREIGN =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_SCAM_FOREIGN", true);
+		static final java.util.Map<Msgs.M, String> WARN = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+		private static final java.util.regex.Pattern SUS = java.util.regex.Pattern.compile("(?iu)(https?://|www\\.|bit\\.ly|\\.(?:xyz|top|click|link|info|site|online)\\b"
+				+ "|kazan|ödül|odul|hediye|çekiliş|cekilis|bloke|askıya|askiya|kargo|gümrük|gumruk|iade|yatırım|yatirim|kripto|borsa|kazanç|kazanc|"
+				+ "getiri|kâr|kredi|borç|borc|şifre|sifre|doğrulama kodu|dogrulama kodu|onay kodu|tıkla|tikla|acil|polis|savcı|savci|jandarma|"
+				+ "iban|havale|eft|para gönder|para gonder|hesabınız|hesabiniz|e-devlet|edevlet|ceza|icra|vergi borcu|iş teklifi|is teklifi|evden çalış|"
+				+ "beğeni başına|begeni basina|danışman|danisman|uygulamayı indir|uygulamayi indir|apk)");
+
+		private static MainActivityDelegate act() {
+			MainActivityDelegate a = Extra.act;
+			return a;
+		}
+
+		/** Şüpheli görünen gelen mesajı Claude'a sor; riskliyse uyar. */
+		static void checkMsg(Msgs.M m) {
+			MainActivityDelegate a = act();
+			if ((a == null) || (m.text == null) || (m.text.length() < 12)) return;
+			try {
+				if (!a.getPrefs().getBooleanPref(MSG_GUARD)) return;
+			} catch (Throwable ex) {
+				return;
+			}
+			boolean unknown = (m.who != null) && m.who.replaceAll("[\\s+()-]", "").matches("\\d{6,}"); // rehberde yok: numara görünüyor
+			if (!SUS.matcher(m.text).find() && !(unknown && m.text.length() > 60)) return; // olağan mesaj: kontrol etme (kredi harcamasın)
+			if (!SeyirAi.hasClaude(a)) return;
+			new Thread(() -> {
+				String r = SeyirAi.claudeOnce(a, "Türkiye'de dolandırıcılık mesajlarını tanıyan bir güvenlik asistanısın. Sahte kargo/gümrük, banka hesabı bloke, "
+								+ "sahte yatırım (ünlü kişi ya da devlet büyüğü adı kullanan, yüksek getiri vaat eden), kripto, sahte e-Devlet/ceza/icra, "
+								+ "polis/savcı taklidi, iş/beğeni karşılığı para, çekiliş/ödül, doğrulama kodu isteme gibi yöntemleri bilirsin. "
+								+ "Tam olarak iki satır yaz: 'RISK: yuksek|orta|dusuk' ve 'NEDEN: <Türkçe, en fazla 20 kelime, ne yapmamalı>'. "
+								+ "Normal arkadaş/aile mesajı ya da gerçek kurum bilgilendirmesi gibi duruyorsa dusuk de.",
+						"Gönderen: " + m.who + (unknown ? " (rehberde kayıtlı değil)" : "") + " · Uygulama: " + m.app + "\nMesaj: " + m.text, null, 120);
+				if (r == null) return;
+				String risk = "", why = "";
+				for (String l : r.split("\n")) {
+					String u = l.trim();
+					if (u.toUpperCase(TR).startsWith("RISK:") || u.toUpperCase(TR).startsWith("RİSK:")) risk = norm(u.substring(5));
+					else if (u.toUpperCase(TR).startsWith("NEDEN:")) why = u.substring(6).trim();
+				}
+				if (!risk.startsWith("yuksek") && !risk.startsWith("orta")) return;
+				boolean high = risk.startsWith("yuksek");
+				String w = (high ? "Dikkat! " : "Dikkatli olun. ") + m.who + " kişisinden gelen mesaj dolandırıcılık olabilir: " + why;
+				WARN.put(m, (high ? "⚠ Dolandırıcılık şüphesi: " : "⚠ Şüpheli olabilir: ") + why);
+				MAPS_H.post(() -> {
+					MsgScreen.refresh();
+					notifyUser(a.getContext(), "Şüpheli mesaj: " + m.who, why, (int) (m.at & 0xFFFFFFF));
+					Msgs.whenQuiet(() -> SeyirMap.speak(w));
+				});
+			}, "seyir-guard").start();
+		}
+
+		static void notifyUser(Context ctx, String title, String text, int id) {
+			try {
+				var nm = (android.app.NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+				if (android.os.Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(new android.app.NotificationChannel("seyir_guard",
+						"Dolandırıcılık uyarıları", android.app.NotificationManager.IMPORTANCE_HIGH));
+				android.app.Notification.Builder b = (android.os.Build.VERSION.SDK_INT >= 26)
+						? new android.app.Notification.Builder(ctx, "seyir_guard") : new android.app.Notification.Builder(ctx);
+				b.setSmallIcon(android.R.drawable.stat_sys_warning).setContentTitle(title).setContentText(text)
+						.setStyle(new android.app.Notification.BigTextStyle().bigText(text)).setAutoCancel(true);
+				nm.notify("seyir_guard", id, b.build());
+			} catch (Throwable ignore) {
+			}
+		}
+
+		// ---- Arama süzgeci ----
+		static boolean inContacts(Context ctx, String num) {
+			if ((num == null) || num.isEmpty()) return false;
+			try (android.database.Cursor c = ctx.getContentResolver().query(android.net.Uri.withAppendedPath(
+					android.provider.ContactsContract.PhoneLookup.CONTENT_FILTER_URI, android.net.Uri.encode(num)),
+					new String[]{android.provider.ContactsContract.PhoneLookup._ID}, null, null, null)) {
+				return (c != null) && c.moveToFirst();
+			} catch (Throwable ex) {
+				return true; // izin yoksa engelleme yapma
+			}
+		}
+
+		static java.util.Set<String> blocked(Context ctx) {
+			return new java.util.HashSet<>(ctx.getSharedPreferences("seyir_guard", Context.MODE_PRIVATE).getStringSet("bl", new java.util.HashSet<>()));
+		}
+
+		static String key(String num) {
+			String d = (num == null) ? "" : num.replaceAll("[^0-9]", "");
+			return (d.length() > 10) ? d.substring(d.length() - 10) : d;
+		}
+
+		static void block(Context ctx, String num) {
+			java.util.Set<String> s2 = blocked(ctx);
+			s2.add(key(num));
+			ctx.getSharedPreferences("seyir_guard", Context.MODE_PRIVATE).edit().putStringSet("bl", s2).apply();
+		}
+
+		/** Seyir arama süzgeci rolünü iste (bir kez, telefonda). */
+		static void ensureRole(MainActivityDelegate a) {
+			try {
+				if ((android.os.Build.VERSION.SDK_INT < 29) || a.isCarActivity() || !a.getPrefs().getBooleanPref(CALL_GUARD)) return;
+				var rm = (android.app.role.RoleManager) a.getContext().getSystemService(Context.ROLE_SERVICE);
+				if ((rm == null) || rm.isRoleHeld(android.app.role.RoleManager.ROLE_CALL_SCREENING)
+						|| !rm.isRoleAvailable(android.app.role.RoleManager.ROLE_CALL_SCREENING)) return;
+				var sp = a.getContext().getSharedPreferences("seyir_guard", Context.MODE_PRIVATE);
+				if (sp.getBoolean("asked", false)) return;
+				sp.edit().putBoolean("asked", true).apply();
+				Intent ri = rm.createRequestRoleIntent(android.app.role.RoleManager.ROLE_CALL_SCREENING);
+				a.getAppActivity().startActivityForResult(() -> ri);
+			} catch (Throwable ignore) {
+			}
+		}
+
+		// ---- Danışman: "dolandırıcı mı?" ----
+		static boolean voice(MainActivityDelegate a, String raw, String s) {
+			if (has(s, "numarayi engelle", "son arayani engelle", "bu numarayi engelle", "son numarayi engelle")) {
+				java.util.List<String> l = lastCall(a.getContext());
+				if (l == null) SeyirAi.speak(a, "Son arayan numarayı bulamadım.");
+				else {
+					block(a.getContext(), l.get(1));
+					SeyirAi.speak(a, l.get(0) + " engellendi, bir daha aradığında telefon çalmayacak.");
+				}
+				return true;
+			}
+			if (!has(s, "dolandirici", "dolandiricilik", "supheli arama", "supheli mesaj", "sahte mi", "guvenilir mi", "tuzak mi", "kandirmaya")) return false;
+			if (!SeyirAi.hasClaude(a)) {
+				SeyirAi.speak(a, "Kural basit: kimse telefonda para, şifre ya da kod istemez. Polis ve savcı para istemez. "
+						+ "Kolay ve yüksek kazanç vaadi dolandırıcılıktır. Şüphelenirseniz kapatın ve kurumu kendiniz arayın.");
+				return true;
+			}
+			// Ayrıntı yoksa önce ne olduğunu sor
+			String detail = raw.replaceAll("(?iu)(jarvis|bu|bir|mi|mı|dolandırıcı(lık)?|şüpheli|arama|mesaj|sahte|güvenilir)", " ").trim();
+			if (detail.split("\\s+").length < 4) {
+				SeyirAi.speak(a, "Anlatın, kim aradı ya da yazdı, ne istediler?", () -> {
+					SeyirAi.Glow.show(a, SeyirAi.Glow.LISTEN);
+					SeyirAi.Ear.listen(a, res -> VOICE_H.post(() -> {
+						String q = ((res == null) || res.isEmpty()) ? "" : res.get(0).trim();
+						if (q.isEmpty()) SeyirAi.speak(a, "Duyamadım. Şüpheliyse kapatın, para ya da kod vermeyin.", SeyirAi.Glow::hide);
+						else advise(a, q);
+					}));
+				});
+				return true;
+			}
+			advise(a, raw);
+			return true;
+		}
+
+		private static void advise(MainActivityDelegate a, String story) {
+			SeyirAi.Glow.show(a, SeyirAi.Glow.THINK);
+			new Thread(() -> {
+				String r = SeyirAi.claudeOnce(a, "Türkiye'de telefon ve internet dolandırıcılığına karşı sürücüye danışmanlık yapıyorsun. Türkçe, kısa, net ve sakin konuş; "
+								+ "sesli okunacak, liste kullanma, en fazla 5 cümle. Önce bunun dolandırıcılık olup olmadığını açıkça söyle. Bilinen yöntemler: "
+								+ "ünlü kişi ya da devlet büyüklerinin adıyla sahte yatırım ve hesap açma, yüksek getiri vaadi, uygulama indirtme, kripto, "
+								+ "polis/savcı/banka taklidi, kod isteme, kargo/e-Devlet/ceza linkleri. Ne yapmalı: hiçbir para, kod, şifre, kimlik vermesin, uygulama "
+								+ "kurmasın, numarayı engellesin; para gittiyse hemen bankasını ve 155 Polis'i arasın. Yatırım tekliflerinde kurumun SPK yetkisi olup "
+								+ "olmadığına baksın.", "Sürücünün anlattığı: " + story, null, 400);
+				String o = (r != null) ? r : "Şu an değerlendiremedim. Ama telefonda para, kod ya da şifre isteyen herkes dolandırıcıdır; kapatın.";
+				VOICE_H.post(() -> {
+					SeyirAi.Glow.mode(SeyirAi.Glow.TALK);
+					SeyirAi.Glow.text(o);
+					SeyirAi.speak(a, o, SeyirAi.Glow::hide);
+				});
+			}, "seyir-guard-adv").start();
+		}
+
+		/** [ad ya da numara, numara] */
+		static java.util.List<String> lastCall(Context ctx) {
+			try (android.database.Cursor c = ctx.getContentResolver().query(android.provider.CallLog.Calls.CONTENT_URI,
+					new String[]{android.provider.CallLog.Calls.CACHED_NAME, android.provider.CallLog.Calls.NUMBER},
+					android.provider.CallLog.Calls.TYPE + "!=" + android.provider.CallLog.Calls.OUTGOING_TYPE, null,
+					android.provider.CallLog.Calls.DATE + " DESC")) {
+				if ((c == null) || !c.moveToFirst()) return null;
+				String nm = c.getString(0), num = c.getString(1);
+				if ((num == null) || num.isEmpty()) return null;
+				return java.util.Arrays.asList(((nm == null) || nm.isEmpty()) ? num : nm, num);
+			} catch (Throwable ex) {
+				return null;
+			}
+		}
+	}
+
+	/** Gelen aramayı telefon çalmadan önce süzer (Android arama süzgeci). */
+	public static final class SeyirCallGuard extends android.telecom.CallScreeningService {
+		@Override
+		public void onScreenCall(android.telecom.Call.Details details) {
+			var resp = new android.telecom.CallScreeningService.CallResponse.Builder();
+			try {
+				if ((android.os.Build.VERSION.SDK_INT >= 29)
+						&& (details.getCallDirection() != android.telecom.Call.Details.DIRECTION_INCOMING)) {
+					respondToCall(details, resp.build());
+					return;
+				}
+				Context ctx = getApplicationContext();
+				var prefs = me.aap.fermata.FermataApplication.get().getPreferenceStore();
+				String num = (details.getHandle() == null) ? "" : details.getHandle().getSchemeSpecificPart();
+				boolean on = prefs.getBooleanPref(Guard.CALL_GUARD);
+				if (!on) {
+					respondToCall(details, resp.build());
+					return;
+				}
+				String k = Guard.key(num);
+				if (!k.isEmpty() && Guard.blocked(ctx).contains(k)) { // Seyir'de engellenen numara: sessizce reddet
+					resp.setDisallowCall(true).setRejectCall(true).setSkipNotification(true);
+					respondToCall(details, resp.build());
+					Guard.notifyUser(ctx, "Engellenen numara aradı", num + " (çalmadan reddedildi)", 7701);
+					return;
+				}
+				if (num.isEmpty() || Guard.inContacts(ctx, num)) {
+					respondToCall(details, resp.build());
+					return;
+				}
+				String dg = num.replaceAll("[^0-9+]", "");
+				boolean foreign = dg.startsWith("+") ? !dg.startsWith("+90") : dg.startsWith("00") && !dg.startsWith("0090");
+				int mode = prefs.getIntPref(Guard.CALL_MODE);
+				if (mode == 2) {
+					resp.setDisallowCall(true).setRejectCall(true);
+					Guard.notifyUser(ctx, "Rehberde olmayan numara reddedildi", num + (foreign ? " · yurt dışı" : ""), 7702);
+				} else if ((mode == 1) || (foreign && prefs.getBooleanPref(Guard.CALL_FOREIGN))) {
+					if (android.os.Build.VERSION.SDK_INT >= 29) resp.setSilenceCall(true);
+					Guard.notifyUser(ctx, foreign ? "Yurt dışı numara arıyor (sessiz)" : "Bilinmeyen numara arıyor (sessiz)",
+							num + " · Dolandırıcılar çoğu zaman yurt dışı ve bilinmeyen numaralardan arar. Para, kod, şifre vermeyin.", 7703);
+				} else {
+					Guard.notifyUser(ctx, "Rehberde olmayan numara arıyor", num + " · Para, kod, şifre isteyen olursa kapatın.", 7703);
+				}
+			} catch (Throwable ignore) {
+			}
+			respondToCall(details, resp.build());
+		}
+	}
+
 	/** Fotoğraf çek ya da galeriden seç (fiş, belge). */
 	static final class Snap {
 		interface Cb {
@@ -21758,6 +21995,32 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		});
 		conn.addBooleanPref(o -> {
 			o.store = store;
+			o.pref = Guard.MSG_GUARD;
+			o.ctitle = "Şüpheli mesaj uyarısı (Claude)";
+			o.csubtitle = "Link, para, kod, yatırım gibi şüpheli mesajları Claude inceler; dolandırıcılık şüphesinde sesli uyarır. Claude anahtarı gerekir";
+		});
+		conn.addBooleanPref(o -> {
+			o.store = store;
+			o.pref = Guard.CALL_GUARD;
+			o.ctitle = "Arama koruması";
+			o.csubtitle = "Rehberde olmayan numaralarda uyarı; \"numarayı engelle\" dediğiniz numaralar bir daha çalmaz. Android'de Seyir'i arama süzgeci yapmak için bir kez izin istenir";
+		});
+		conn.addIntPref(o -> {
+			o.store = store;
+			o.pref = Guard.CALL_MODE;
+			o.ctitle = "Rehberde olmayan aramalar (0: uyar, 1: sessize al, 2: reddet)";
+			o.csubtitle = "0 önerilir; ısrarlı arama alıyorsanız 1 ya da 2";
+			o.seekMin = 0;
+			o.seekMax = 2;
+		});
+		conn.addBooleanPref(o -> {
+			o.store = store;
+			o.pref = Guard.CALL_FOREIGN;
+			o.ctitle = "Yurt dışı numaraları sessize al";
+			o.csubtitle = "Rehberde olmayan yurt dışı numaralar çalmaz, yalnız bildirim gelir (dolandırıcılar çoğunlukla bu numaralarla arar)";
+		});
+		conn.addBooleanPref(o -> {
+			o.store = store;
 			o.pref = Smooth.SMOOTH;
 			o.ctitle = "Akıcı araç modu (kablosuz)";
 			o.csubtitle = "Araç ekranında süs animasyonları daha seyrek çizilir; kablosuz Android Auto'da takılmayı azaltır";
@@ -22382,6 +22645,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		// ---- Karşılama ----
 		static void greetOnce(MainActivityDelegate a) {
+			try {
+				Guard.ensureRole(a);
+			} catch (Throwable ignore) {
+			}
 			Solo.start();
 			MatchWatch.start();
 			startTicker();

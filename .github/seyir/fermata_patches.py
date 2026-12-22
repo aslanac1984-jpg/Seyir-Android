@@ -821,3 +821,18 @@ patch(MAD,
       "\tpublic void startVoiceAssistant() {\n"
       "\t\ttry { if (me.aap.fermata.ui.fragment.HomeFragment.seyirVoiceKey(this)) return; } catch (Throwable ignore) {} // seyirVoiceKey\n",
       "seyirVoiceKey")
+
+# Seyir: dolandiricilara karsi arama suzgeci (seyirCallGuard)
+patch("fermata/src/main/AndroidManifest.xml",
+      "            <!-- seyirMsgListener -->\n        </service>\n",
+      "            <!-- seyirMsgListener -->\n        </service>\n"
+      "        <service android:name=\"me.aap.fermata.ui.fragment.HomeFragment$SeyirCallGuard\" android:exported=\"true\"\n"
+      "            android:permission=\"android.permission.BIND_SCREENING_SERVICE\">\n"
+      "            <intent-filter><action android:name=\"android.telecom.CallScreeningService\" /></intent-filter>\n"
+      "        </service><!-- seyirCallGuard -->\n",
+      "seyirCallGuard")
+patch("proguard-rules.pro",
+      "-keep class me.aap.fermata.ui.fragment.HomeFragment$SeyirNotifService { *; } # seyirMsgKeep\n",
+      "-keep class me.aap.fermata.ui.fragment.HomeFragment$SeyirNotifService { *; } # seyirMsgKeep\n"
+      "-keep class me.aap.fermata.ui.fragment.HomeFragment$SeyirCallGuard { *; } # seyirCallGuardKeep\n",
+      "seyirCallGuardKeep")
