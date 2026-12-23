@@ -14127,6 +14127,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				int vis = radio ? View.VISIBLE : View.GONE;
 				if (rv.getVisibility() != vis) rv.setVisibility(vis);
 			}
+			Deck.update(a, vv);
 		}
 
 		/**
@@ -26891,6 +26892,567 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 	}
 
+	/**
+	 * Radyo / TV yatay ekranda (tasarım B / TV-1): üstte sekmeler (Favoriler, Radyo, TV), altta
+	 * kaydırınca ortadaki büyüyen kart karuseli. Radyoda arkada büyük logo + ekolayzer (RadioVisual.deck),
+	 * TV'de yayın tam ekran; kartlar dokununca çıkar, birkaç saniye sonra saklanır.
+	 */
+	static final class Deck {
+		static final String TAG = "seyir_deck";
+		private static final String[] TABS = {"Favoriler", "Radyo", "TV"};
+		private static MainActivityDelegate act;
+		private static FrameLayout root;
+		private static android.widget.HorizontalScrollView sc;
+		private static LinearLayout row, tabs, titleBox;
+		private static TextView title;
+		private static View scrim;
+		private static BrowsableItem src;
+		private static PlayableItem cur;
+		private static boolean tv, hidList, shown;
+		private static long hideAt;
+		private static int lastW, lastH, cardW, cardH, gap, loadGen, lastScroll = -1;
+		private static final java.util.List<PlayableItem> items = new java.util.ArrayList<>();
+		private static final java.util.Map<String, android.graphics.Bitmap> logos = new java.util.HashMap<>();
+
+		interface BmCb {
+			void got(android.graphics.Bitmap b);
+		}
+
+		static boolean isTv(PlayableItem p) {
+			return (p != null) && p.getClass().getName().contains(".addon.tv.");
+		}
+
+		static void update(MainActivityDelegate a, VideoView vv) {
+			try {
+				update0(a, vv);
+			} catch (Throwable ex) {
+				Guard.log("deck", ex);
+			}
+		}
+
+		private static void update0(MainActivityDelegate a, VideoView vv) {
+			act = a;
+			BodyLayout b = a.getBody();
+			PlayableItem p = a.getCurrentPlayable();
+			boolean land = (vv.getHeight() > 0) && (vv.getWidth() > vv.getHeight() * 1.3f);
+			boolean isTv = isTv(p), radio = isRadioItem(p);
+			boolean on = (b != null) && land && (vv.getVisibility() == View.VISIBLE) && (p != null)
+					&& ((radio && b.isBothMode()) || (isTv && (b.isBothMode() || b.isVideoMode())))
+					&& (a.getActiveMediaLibFragment() != null);
+			listVisible(b, !on);
+			View ov = vv.findViewWithTag(RadioVisual.TAG);
+			RadioVisual rv = (ov instanceof RadioVisual r) ? r : null;
+			if (rv != null) rv.deck = on && radio;
+			if (!on) {
+				if (root != null) root.setVisibility(View.GONE);
+				shown = false;
+				return;
+			}
+			if ((root == null) || (root.getParent() != vv)) build(vv);
+			if (vv.indexOfChild(root) != vv.getChildCount() - 1) root.bringToFront();
+			boolean sizeCh = (vv.getWidth() != lastW) || (vv.getHeight() != lastH) || (tv != isTv);
+			tv = isTv;
+			boolean changed = !same(p, cur);
+			if (changed || sizeCh) {
+				cur = p;
+				if (changed) remember(a, p);
+				if (sizeCh) layout(vv);
+				if ((src == null) || !inList(p)) load(p.getParent());
+				else {
+					mark();
+					center(true);
+				}
+				title.setText(p.getName());
+				if (changed) poke();
+			}
+			if ((rv != null) && radio && (rv.artKey != p)) {
+				rv.artKey = p;
+				rv.setArt(null, true);
+				logoFor(p, bm -> {
+					if ((bm != null) && (rv.artKey == p)) rv.setArt(bm, true);
+				});
+			}
+			setShown(!tv || (SystemClock.uptimeMillis() < hideAt));
+		}
+
+		static void poke() {
+			hideAt = SystemClock.uptimeMillis() + 6000;
+		}
+
+		private static boolean same(PlayableItem x, PlayableItem y) {
+			if ((x == null) || (y == null)) return x == y;
+			if (x == y || x.equals(y)) return true;
+			try {
+				return x.getId().equals(y.getId());
+			} catch (Throwable ex) {
+				return false;
+			}
+		}
+
+		private static boolean match(PlayableItem x, PlayableItem y) {
+			if (same(x, y)) return true;
+			try { // favorilerdeki öğe ile klasördeki aynı kanal
+				return (x != null) && (y != null) && x.getName().equals(y.getName());
+			} catch (Throwable ex) {
+				return false;
+			}
+		}
+
+		private static boolean inList(PlayableItem p) {
+			for (PlayableItem i : items) if (match(i, p)) return true;
+			return false;
+		}
+
+		private static SharedPreferences prefs(Context ctx) {
+			return ctx.getApplicationContext().getSharedPreferences("seyir_deck", Context.MODE_PRIVATE);
+		}
+
+		private static boolean isFav(BrowsableItem bi) {
+			return bi instanceof me.aap.fermata.media.lib.MediaLib.Favorites;
+		}
+
+		/** Son radyo / TV klasörünü hatırla (sekmeler oraya döner). */
+		private static void remember(MainActivityDelegate a, PlayableItem p) {
+			try {
+				BrowsableItem par = p.getParent();
+				if ((par == null) || isFav(par)) return;
+				prefs(a.getContext()).edit().putString(isTv(p) ? "tv" : "radio", par.getId()).apply();
+			} catch (Throwable ignore) {
+			}
+		}
+
+		private static void listVisible(BodyLayout b, boolean vis) {
+			if (b == null) return;
+			View sr = b.findViewById(R.id.swiperefresh);
+			View h = b.findViewById(R.id.split_handle);
+			if (sr == null) return;
+			if (!vis) {
+				hidList = true;
+				if (sr.getVisibility() == View.VISIBLE) sr.setVisibility(View.INVISIBLE);
+				if ((h != null) && (h.getVisibility() == View.VISIBLE)) h.setVisibility(View.GONE);
+			} else if (hidList) {
+				hidList = false;
+				if (b.isBothMode()) {
+					sr.setVisibility(View.VISIBLE);
+					if (h != null) h.setVisibility(View.VISIBLE);
+				}
+			}
+		}
+
+		private static TextView pill(Context ctx, String s, float d) {
+			TextView t = new TextView(ctx);
+			t.setText(s);
+			t.setTextSize(15);
+			t.setTypeface(Typeface.DEFAULT_BOLD);
+			t.setGravity(Gravity.CENTER);
+			t.setPadding((int) (20 * d), (int) (8 * d), (int) (20 * d), (int) (8 * d));
+			return t;
+		}
+
+		private static void build(VideoView vv) {
+			Context ctx = vv.getContext();
+			float d = ctx.getResources().getDisplayMetrics().density;
+			if ((root != null) && (root.getParent() instanceof ViewGroup g)) g.removeView(root);
+			root = new FrameLayout(ctx);
+			root.setTag(TAG);
+			root.setClipChildren(false);
+			root.setClipToPadding(false);
+
+			scrim = new View(ctx);
+			scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x00000000, 0xD905040C}));
+			root.addView(scrim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, Gravity.BOTTOM));
+
+			tabs = new LinearLayout(ctx);
+			tabs.setOrientation(LinearLayout.HORIZONTAL);
+			for (int i = 0; i < TABS.length; i++) {
+				TextView t = pill(ctx, TABS[i], d);
+				int k = i;
+				t.setOnClickListener(v -> openTab(k));
+				LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+				lp.rightMargin = (int) (10 * d);
+				tabs.addView(t, lp);
+			}
+			FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
+			tlp.leftMargin = (int) (16 * d);
+			tlp.topMargin = (int) (12 * d);
+			root.addView(tabs, tlp);
+
+			titleBox = new LinearLayout(ctx);
+			titleBox.setOrientation(LinearLayout.HORIZONTAL);
+			titleBox.setGravity(Gravity.CENTER_VERTICAL);
+			title = new TextView(ctx);
+			title.setTextColor(0xFFFFFFFF);
+			title.setTextSize(26);
+			title.setTypeface(Typeface.DEFAULT_BOLD);
+			title.setShadowLayer(8 * d, 0, 2 * d, 0xAA000000);
+			titleBox.addView(title);
+			TextView live = new TextView(ctx);
+			live.setText("CANLI");
+			live.setTextColor(0xFFFFFFFF);
+			live.setTextSize(12);
+			live.setTypeface(Typeface.DEFAULT_BOLD);
+			live.setPadding((int) (8 * d), (int) (2 * d), (int) (8 * d), (int) (2 * d));
+			GradientDrawable lb = new GradientDrawable();
+			lb.setColor(0xFFEF4444);
+			lb.setCornerRadius(6 * d);
+			live.setBackground(lb);
+			LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+			llp.leftMargin = (int) (12 * d);
+			titleBox.addView(live, llp);
+			FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START);
+			blp.leftMargin = (int) (28 * d);
+			root.addView(titleBox, blp);
+
+			sc = new android.widget.HorizontalScrollView(ctx);
+			sc.setHorizontalScrollBarEnabled(false);
+			sc.setOverScrollMode(View.OVER_SCROLL_NEVER);
+			sc.setClipChildren(false);
+			sc.setClipToPadding(false);
+			sc.setFillViewport(false);
+			row = new LinearLayout(ctx);
+			row.setOrientation(LinearLayout.HORIZONTAL);
+			row.setGravity(Gravity.CENTER_VERTICAL);
+			row.setClipChildren(false);
+			row.setClipToPadding(false);
+			sc.addView(row, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+			sc.setOnScrollChangeListener((v, x, y, ox, oy) -> scaleCards());
+			sc.setOnTouchListener((v, e) -> {
+				poke();
+				int ac = e.getActionMasked();
+				if ((ac == MotionEvent.ACTION_UP) || (ac == MotionEvent.ACTION_CANCEL)) {
+					lastScroll = -1;
+					sc.postDelayed(Deck::snap, 120);
+				}
+				return false;
+			});
+			root.addView(sc, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, Gravity.BOTTOM));
+			vv.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+			// TV: yayına dokununca kartlar çıksın
+			vv.setOnTouchListener((v, e) -> {
+				if ((e.getActionMasked() == MotionEvent.ACTION_UP) && tv) {
+					if (shown) hideAt = 0;
+					else poke();
+				}
+				return false;
+			});
+			lastW = lastH = 0;
+			shown = false;
+			root.setVisibility(View.GONE);
+			src = null;
+			items.clear();
+		}
+
+		private static void layout(VideoView vv) {
+			int w = vv.getWidth(), h = vv.getHeight();
+			lastW = w;
+			lastH = h;
+			cardH = tv ? (int) (h * 0.19f) : (int) (h * 0.30f);
+			cardW = tv ? (int) (cardH * 1.75f) : cardH;
+			gap = (int) (cardW * 0.18f);
+			int strip = (int) (cardH * 1.35f);
+			var slp = (FrameLayout.LayoutParams) sc.getLayoutParams();
+			slp.height = strip;
+			slp.bottomMargin = (int) (h * 0.03f);
+			sc.setLayoutParams(slp);
+			row.setPadding(w / 2 - cardW / 2 - gap / 2, 0, w / 2 - cardW / 2 - gap / 2, 0);
+			var clp = (FrameLayout.LayoutParams) scrim.getLayoutParams();
+			clp.height = (int) (h * 0.6f);
+			scrim.setLayoutParams(clp);
+			scrim.setVisibility(tv ? View.VISIBLE : View.GONE);
+			var blp = (FrameLayout.LayoutParams) titleBox.getLayoutParams();
+			blp.bottomMargin = strip + (int) (h * 0.05f);
+			titleBox.setLayoutParams(blp);
+			titleBox.setVisibility(tv ? View.VISIBLE : View.GONE);
+			if (!items.isEmpty()) fill();
+		}
+
+		private static void load(BrowsableItem par) {
+			if (par == null) return;
+			src = par;
+			int g = ++loadGen;
+			try {
+				par.getChildren().main().onSuccess(list -> {
+					if (g != loadGen) return;
+					items.clear();
+					for (Object o : list) {
+						if (o instanceof PlayableItem pi) items.add(pi);
+						if (items.size() >= 250) break;
+					}
+					fill();
+				});
+			} catch (Throwable ex) {
+				Guard.log("deck-load", ex);
+			}
+		}
+
+		private static void fill() {
+			if (row == null) return;
+			row.removeAllViews();
+			for (PlayableItem pi : items) row.addView(card(pi));
+			markTabs();
+			mark();
+			center(false);
+			row.post(Deck::animIn);
+		}
+
+		private static View card(PlayableItem pi) {
+			Context ctx = row.getContext();
+			float d = ctx.getResources().getDisplayMetrics().density;
+			FrameLayout c = new FrameLayout(ctx);
+			GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xE6574A96, 0xE61A1430});
+			bg.setCornerRadius(cardH * 0.16f);
+			c.setBackground(bg);
+			int logoH = tv ? (int) (cardH * 0.60f) : (int) (cardH * 0.56f);
+			int logoW = tv ? (int) (cardW * 0.80f) : logoH;
+			FrameLayout box = new FrameLayout(ctx);
+			GradientDrawable plate = new GradientDrawable();
+			plate.setColor(0xFFF4F4F6);
+			plate.setCornerRadius(logoH * 0.2f);
+			box.setBackground(plate);
+			box.setClipToOutline(true);
+			ImageView iv = new ImageView(ctx);
+			iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+			int pd = (int) (logoH * 0.08f);
+			iv.setPadding(pd, pd, pd, pd);
+			box.addView(iv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+			TextView ini = new TextView(ctx);
+			ini.setText(initials(pi.getName()));
+			ini.setTextColor(0xFF3B2F6E);
+			ini.setTypeface(Typeface.DEFAULT_BOLD);
+			ini.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, logoH * 0.36f);
+			ini.setGravity(Gravity.CENTER);
+			box.addView(ini, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+			FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(logoW, logoH, Gravity.CENTER_HORIZONTAL | Gravity.TOP);
+			blp.topMargin = (int) (cardH * 0.09f);
+			c.addView(box, blp);
+			TextView tx = new TextView(ctx);
+			tx.setText(pi.getName());
+			tx.setTextColor(0xFFFFFFFF);
+			tx.setTypeface(Typeface.DEFAULT_BOLD);
+			tx.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Math.max(11 * d, cardH * (tv ? 0.13f : 0.105f)));
+			tx.setSingleLine(true);
+			tx.setEllipsize(android.text.TextUtils.TruncateAt.END);
+			tx.setGravity(Gravity.CENTER);
+			tx.setPadding((int) (6 * d), 0, (int) (6 * d), 0);
+			FrameLayout.LayoutParams xlp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+			xlp.bottomMargin = (int) (cardH * 0.06f);
+			c.addView(tx, xlp);
+			c.setTag(new Object[]{pi, iv, ini, Boolean.FALSE, bg});
+			c.setOnClickListener(v -> play(pi));
+			LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(cardW, cardH);
+			lp.leftMargin = lp.rightMargin = gap / 2;
+			c.setLayoutParams(lp);
+			return c;
+		}
+
+		private static String initials(String n) {
+			if (n == null) return "";
+			StringBuilder b = new StringBuilder();
+			for (String w : n.trim().split("\\s+")) {
+				if (!w.isEmpty() && Character.isLetterOrDigit(w.charAt(0))) b.append(Character.toUpperCase(w.charAt(0)));
+				if (b.length() >= 2) break;
+			}
+			return b.toString();
+		}
+
+		static void logoFor(PlayableItem pi, BmCb cb) {
+			String k;
+			try {
+				k = pi.getId();
+			} catch (Throwable ex) {
+				return;
+			}
+			if (logos.containsKey(k)) {
+				android.graphics.Bitmap bm = logos.get(k);
+				if (bm != null) cb.got(bm);
+				return;
+			}
+			if (logos.size() > 400) logos.clear();
+			try {
+				pi.getIconUri().main().onSuccess(uri -> {
+					if ((uri == null) || "android.resource".equals(uri.getScheme())) {
+						logos.put(k, null);
+						return;
+					}
+					pi.getLib().getBitmap(uri.toString(), true, false).main().onSuccess(bm -> {
+						logos.put(k, bm);
+						if (bm != null) cb.got(bm);
+					});
+				});
+			} catch (Throwable ignore) {
+			}
+		}
+
+		private static void loadLogo(View c) {
+			if (!(c.getTag() instanceof Object[] h) || Boolean.TRUE.equals(h[3])) return;
+			h[3] = Boolean.TRUE;
+			ImageView iv = (ImageView) h[1];
+			View ini = (View) h[2];
+			logoFor((PlayableItem) h[0], bm -> {
+				iv.setImageBitmap(bm);
+				ini.setVisibility(View.GONE);
+			});
+		}
+
+		private static void scaleCards() {
+			if ((sc == null) || (row == null)) return;
+			float cx = sc.getScrollX() + sc.getWidth() / 2f;
+			float step = Math.max(1, cardW + gap);
+			for (int i = 0; i < row.getChildCount(); i++) {
+				View c = row.getChildAt(i);
+				float dist = Math.abs((c.getLeft() + c.getWidth() / 2f) - cx) / step;
+				float s = 1.2f - Math.min(dist, 1f) * 0.2f - Math.max(0f, Math.min(dist, 3f) - 1f) * 0.05f;
+				c.setScaleX(s);
+				c.setScaleY(s);
+				c.setTranslationZ(dist < 0.5f ? 4 : 0);
+				if (c.animate() != null && c.getTranslationY() == 0) c.setAlpha(Math.max(0.42f, 1f - Math.max(0f, dist - 0.5f) * 0.2f));
+				if (dist < 6) loadLogo(c);
+			}
+		}
+
+		private static void snap() {
+			if ((sc == null) || (row == null)) return;
+			int x = sc.getScrollX();
+			if (x != lastScroll) { // hâlâ kayıyor
+				lastScroll = x;
+				sc.postDelayed(Deck::snap, 90);
+				return;
+			}
+			int step = Math.max(1, cardW + gap);
+			int idx = Math.round((float) x / step);
+			sc.smoothScrollTo(idx * step, 0);
+		}
+
+		private static void center(boolean smooth) {
+			if ((sc == null) || (row == null)) return;
+			int idx = 0;
+			for (int i = 0; i < items.size(); i++)
+				if (match(items.get(i), cur)) {
+					idx = i;
+					break;
+				}
+			int x = idx * Math.max(1, cardW + gap);
+			sc.post(() -> {
+				if (smooth) sc.smoothScrollTo(x, 0);
+				else sc.scrollTo(x, 0);
+				scaleCards();
+			});
+		}
+
+		private static void animIn() {
+			if (row == null) return;
+			scaleCards();
+			int first = -1;
+			float cx = sc.getScrollX() + sc.getWidth() / 2f;
+			for (int i = 0; i < row.getChildCount(); i++) {
+				View c = row.getChildAt(i);
+				if (Math.abs(c.getLeft() + c.getWidth() / 2f - cx) > sc.getWidth() * 0.7f) continue;
+				if (first < 0) first = i;
+				float a0 = c.getAlpha();
+				c.setAlpha(0f);
+				c.setTranslationY(cardH * 0.45f);
+				c.animate().alpha(a0).translationY(0).setStartDelay((i - first) * 45L).setDuration(340)
+						.setInterpolator(new android.view.animation.DecelerateInterpolator(2f)).start();
+			}
+		}
+
+		private static void mark() {
+			if (row == null) return;
+			float d = row.getResources().getDisplayMetrics().density;
+			for (int i = 0; i < row.getChildCount(); i++) {
+				View c = row.getChildAt(i);
+				if (!(c.getTag() instanceof Object[] h)) continue;
+				boolean on = match((PlayableItem) h[0], cur);
+				((GradientDrawable) h[4]).setStroke(on ? (int) (3 * d) : 0, 0xFFFFFFFF);
+			}
+		}
+
+		private static void markTabs() {
+			if ((tabs == null) || (act == null)) return;
+			int sel = -1;
+			try {
+				SharedPreferences p = prefs(act.getContext());
+				if (isFav(src)) sel = 0;
+				else if ((src != null) && src.getId().equals(p.getString("tv", "-"))) sel = 2;
+				else if ((src != null) && src.getId().equals(p.getString("radio", "-"))) sel = 1;
+			} catch (Throwable ignore) {
+			}
+			float d = tabs.getResources().getDisplayMetrics().density;
+			for (int i = 0; i < tabs.getChildCount(); i++) {
+				TextView t = (TextView) tabs.getChildAt(i);
+				GradientDrawable g = new GradientDrawable();
+				g.setCornerRadius(22 * d);
+				if (i == sel) {
+					g.setColor(0xFFFFFFFF);
+					t.setTextColor(0xFF111111);
+				} else {
+					g.setColor(0x59000000);
+					g.setStroke((int) d, 0x40FFFFFF);
+					t.setTextColor(0xFFEEEEEE);
+				}
+				t.setBackground(g);
+			}
+		}
+
+		private static void openTab(int i) {
+			MainActivityDelegate a = act;
+			if (a == null) return;
+			poke();
+			try {
+				if (i == 0) {
+					load(a.getLib().getFavorites());
+					return;
+				}
+				String id = prefs(a.getContext()).getString((i == 2) ? "tv" : "radio", "");
+				if (id.isEmpty()) {
+					if (i == 2) openAddonStatic(a, "tv");
+					else a.showFragment(R.id.folders_fragment);
+					return;
+				}
+				a.getLib().getItem(id).main().onSuccess(it -> {
+					if (it instanceof BrowsableItem bi) load(bi);
+					else if (i == 2) openAddonStatic(a, "tv");
+					else a.showFragment(R.id.folders_fragment);
+				});
+			} catch (Throwable ex) {
+				Guard.log("deck-tab", ex);
+			}
+		}
+
+		private static void play(PlayableItem pi) {
+			MainActivityDelegate a = act;
+			if (a == null) return;
+			if (match(pi, cur)) {
+				if (tv) hideAt = 0;
+				return;
+			}
+			poke();
+			try {
+				a.getBody().playItem(pi);
+			} catch (Throwable ex) {
+				Guard.log("deck-play", ex);
+			}
+		}
+
+		private static void setShown(boolean vis) {
+			if (root == null) return;
+			if ((vis == shown) && (root.getVisibility() == (vis ? View.VISIBLE : View.GONE))) return;
+			shown = vis;
+			root.animate().cancel();
+			if (vis) {
+				root.setVisibility(View.VISIBLE);
+				root.setAlpha(0f);
+				root.animate().alpha(1f).setDuration(260).start();
+				sc.setTranslationY(cardH * 0.5f);
+				sc.animate().translationY(0).setDuration(320).setInterpolator(new android.view.animation.DecelerateInterpolator(2f)).start();
+			} else {
+				root.animate().alpha(0f).setDuration(320).withEndAction(() -> {
+					if (!shown) root.setVisibility(View.GONE);
+				}).start();
+			}
+		}
+	}
+
 	static final class RadioVisual extends View {
 		static final String TAG = "seyir_radio";
 		private static final int[][] SKY = {
@@ -26902,6 +27464,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private String station = "", label = "CANLI RADYO";
 		private android.graphics.Bitmap art;
 		private boolean plate;
+		/** Tasarım B (yatay ekran, kart karuseli açıkken): solda büyük logo, sağda yansımalı ekolayzer. */
+		boolean deck;
+		private int accent = 0xFF8B5CF6, shownAccent = 0xFF8B5CF6;
 		private final Paint ip = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
 		private final android.graphics.Path clip = new android.graphics.Path();
 		private final android.graphics.Rect src = new android.graphics.Rect();
@@ -26928,6 +27493,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if ((b == art) && (this.plate == plate)) return;
 			art = b;
 			this.plate = plate;
+			accent = (b == null) ? 0xFF8B5CF6 : dominant(b);
 			invalidate();
 		}
 
@@ -26936,6 +27502,118 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				label = l;
 				invalidate();
 			}
+		}
+
+		/** Logonun baskın (canlı) rengi; bulunamazsa mor. */
+		private static int dominant(android.graphics.Bitmap b) {
+			try {
+				android.graphics.Bitmap s = b;
+				if (s.getConfig() == android.graphics.Bitmap.Config.HARDWARE) s = s.copy(android.graphics.Bitmap.Config.ARGB_8888, false);
+				s = android.graphics.Bitmap.createScaledBitmap(s, 16, 16, true);
+				float[] hsv = new float[3];
+				double r = 0, g = 0, bl = 0, wsum = 0;
+				for (int y = 0; y < 16; y++)
+					for (int x = 0; x < 16; x++) {
+						int c = s.getPixel(x, y);
+						if (Color.alpha(c) < 128) continue;
+						Color.colorToHSV(c, hsv);
+						if ((hsv[1] < 0.3f) || (hsv[2] < 0.25f)) continue;
+						double w = hsv[1] * hsv[2];
+						r += Color.red(c) * w;
+						g += Color.green(c) * w;
+						bl += Color.blue(c) * w;
+						wsum += w;
+					}
+				if (wsum < 1.5) return 0xFF8B5CF6;
+				int c = Color.rgb((int) (r / wsum), (int) (g / wsum), (int) (bl / wsum));
+				Color.colorToHSV(c, hsv);
+				hsv[1] = Math.max(hsv[1], 0.55f);
+				hsv[2] = Math.max(0.55f, Math.min(hsv[2], 0.9f));
+				return Color.HSVToColor(hsv);
+			} catch (Throwable ex) {
+				return 0xFF8B5CF6;
+			}
+		}
+
+		private void drawDeck(Canvas c, int w, int h, float t) {
+			shownAccent = mix(shownAccent, accent, 0.08f);
+			int ac = shownAccent;
+			p.setShader(new LinearGradient(0, 0, w, h, new int[]{mix(0xFF0E0A1C, ac, 0.6f), 0xFF1A1030, 0xFF08060F},
+					new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+			c.drawRect(0, 0, w, h, p);
+			float L = h * 0.27f, lx = w * 0.035f, ly = h * 0.17f;
+			float gx = lx + L / 2f, gy = ly + L / 2f;
+			float glow = h * (0.55f + 0.04f * (float) Math.sin(t * 2.0));
+			p.setShader(new RadialGradient(gx, gy, glow, (ac & 0x00FFFFFF) | 0x66000000, ac & 0x00FFFFFF, Shader.TileMode.CLAMP));
+			c.drawCircle(gx, gy, glow, p);
+			p.setShader(null);
+			// Logo
+			float bump = 1f + 0.02f * (float) Math.sin(t * 2.2f);
+			float half = L / 2f * bump;
+			r.set(gx - half, gy - half, gx + half, gy + half);
+			float rad = half * 0.4f;
+			if (art != null) {
+				p.setColor(0x55000000);
+				c.drawRoundRect(r.left + half * 0.04f, r.top + half * 0.08f, r.right + half * 0.04f, r.bottom + half * 0.08f, rad, rad, p);
+				p.setColor(0xFFF4F4F6);
+				c.drawRoundRect(r, rad, rad, p);
+				int bw = art.getWidth(), bh = art.getHeight();
+				float sc = Math.min((r.width() * 0.8f) / bw, (r.height() * 0.8f) / bh);
+				float dw = bw * sc, dh = bh * sc;
+				c.save();
+				clip.reset();
+				clip.addRoundRect(r, rad, rad, android.graphics.Path.Direction.CW);
+				c.clipPath(clip);
+				c.drawBitmap(art, null, new RectF(gx - dw / 2, gy - dh / 2, gx + dw / 2, gy + dh / 2), ip);
+				c.restore();
+			} else {
+				p.setShader(new LinearGradient(r.left, r.top, r.right, r.bottom, ac, mix(ac, 0xFF1A1030, 0.5f), Shader.TileMode.CLAMP));
+				c.drawCircle(gx, gy, half, p);
+				p.setShader(null);
+				txt.setColor(0xFFFFFFFF);
+				txt.setTypeface(Typeface.DEFAULT_BOLD);
+				txt.setTextSize(half * 0.8f);
+				String ini = Deck.initials(station);
+				c.drawText(ini, gx, gy + half * 0.28f, txt);
+			}
+			// Ekolayzer (sağda, altında yansıması)
+			float eqL = w * 0.53f, eqR = w * 0.965f;
+			int n = 40;
+			float gap = (eqR - eqL) / n, bw = gap * 0.6f, base = ly + L * 0.6f, maxH = L * 0.6f;
+			for (int k = 0; k < n; k++) {
+				double v = 0.5 * Math.sin(t * 3.1 + k * 0.55) + 0.3 * Math.sin(t * 5.3 + k * 1.7)
+						+ 0.2 * Math.sin(t * 1.7 + k * 0.23);
+				float bh = maxH * (0.12f + 0.88f * (float) Math.abs(v));
+				float x = eqL + k * gap;
+				p.setShader(new LinearGradient(0, base - bh, 0, base, 0xFFFFFFFF, ac, Shader.TileMode.CLAMP));
+				r.set(x, base - bh, x + bw, base);
+				c.drawRoundRect(r, bw / 2f, bw / 2f, p);
+				p.setShader(null);
+				p.setColor((ac & 0x00FFFFFF) | 0x44000000);
+				r.set(x, base + h * 0.012f, x + bw, base + h * 0.012f + bh * 0.45f);
+				c.drawRoundRect(r, bw / 2f, bw / 2f, p);
+			}
+			// İstasyon adı ve CANLI
+			float tx0 = lx + L + w * 0.03f;
+			txt.setTextAlign(Paint.Align.LEFT);
+			txt.setColor(0xFFFFFFFF);
+			txt.setTypeface(Typeface.DEFAULT_BOLD);
+			txt.setTextSize(h * 0.085f);
+			String name = station;
+			float maxW = eqL - tx0 - w * 0.02f;
+			if (txt.measureText(name) > maxW) {
+				while (name.length() > 1 && txt.measureText(name + "…") > maxW) name = name.substring(0, name.length() - 1);
+				name = name + "…";
+			}
+			c.drawText(name, tx0, ly + L * 0.5f, txt);
+			txt.setTypeface(Typeface.DEFAULT);
+			txt.setTextSize(h * 0.036f);
+			txt.setColor(0xD9FFFFFF);
+			boolean on = ((int) (t * 1.6f)) % 2 == 0;
+			p.setColor(on ? 0xFFFF4B4B : 0x55FF4B4B);
+			c.drawCircle(tx0 + h * 0.012f, ly + L * 0.75f - h * 0.012f, h * 0.011f, p);
+			c.drawText(label, tx0 + h * 0.038f, ly + L * 0.75f, txt);
+			txt.setTextAlign(Paint.Align.CENTER);
 		}
 
 		private static int mix(int a, int b, float f) {
@@ -26951,6 +27629,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			int w = getWidth(), h = getHeight();
 			if (w == 0 || h == 0) return;
 			float t = (SystemClock.uptimeMillis() - t0) / 1000f;
+			if (deck) {
+				drawDeck(c, w, h, t);
+				if (getVisibility() == VISIBLE && isAttachedToWindow()) postInvalidateDelayed(Smooth.on(this) ? 90 : 33);
+				return;
+			}
 			float m = Math.min(w, h);
 
 			// Zemin: 3 renk paleti arasında 8 saniyede bir yumuşak geçiş
