@@ -27709,11 +27709,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			lastFrag = fid;
 			boolean secOk = section.isEmpty() || "any".equals(section) || ((p != null) && section.equals(type(p)));
 			boolean on = (b != null) && land && secOk && (vv.getVisibility() == View.VISIBLE) && (p != null)
-					&& ((radio && (b.isBothMode() || (b.isVideoMode() && !isMusic(p)))) || (isTv && (b.isBothMode() || b.isVideoMode())))
+					&& ((radio && (b.isBothMode() || b.isVideoMode())) || (isTv && (b.isBothMode() || b.isVideoMode())))
 					&& (a.getActiveMediaLibFragment() != null);
 			listVisible(b, !on);
 			boolean wasArc = arc;
-			arc = on && !isMusic(p) && (radio || p.isStream());
+			arc = on && (radio || p.isStream());
 			if (arcOn != arc) { // yan düğmeler ve alt çubuk yeni görünüme göre yerleşsin
 				arcOn = arc;
 				infoAway(arc);
@@ -27766,7 +27766,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				});
 			}
 			setShown(!tv || (SystemClock.uptimeMillis() < hideAt));
-			if (music) {
+			if (music && !arc) {
 				root.removeCallbacks(PROG);
 				heroUpdate();
 				root.postDelayed(PROG, 500);
@@ -27776,7 +27776,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		/** Müzik çalarken ilerleme, düğmeler ve başlık yarım saniyede bir yenilensin. */
 		private static final Runnable PROG = () -> {
 			try {
-				if (!music || (root == null) || (root.getVisibility() != View.VISIBLE) || !root.isAttachedToWindow()) return;
+				if (!music || Deck.arc || (root == null) || (root.getVisibility() != View.VISIBLE) || !root.isAttachedToWindow()) return;
 				heroUpdate();
 				root.postDelayed(Deck.PROG, 500);
 			} catch (Throwable ex) {
@@ -28062,8 +28062,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		/** Müzik görünümünün yerleşimi: sekmeler/kategoriler ile kartlar arasındaki alana kapak + bilgiler. */
 		private static void layoutHero(int w, int h, int strip, int bottom) {
 			if (hero == null) return;
-			hero.setVisibility(music ? View.VISIBLE : View.GONE);
-			if (!music) return;
+			hero.setVisibility((music && !arc) ? View.VISIBLE : View.GONE);
+			if (!music || arc) return;
 			float d = hero.getResources().getDisplayMetrics().density;
 			lastStrip = strip;
 			lastBottom = bottom;
@@ -28747,7 +28747,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private static final java.util.List<LineIcon> playIcs = new java.util.ArrayList<>();
 		private static final java.util.List<TextView> nameTvs = new java.util.ArrayList<>();
 		private static final java.util.List<Bars> arcBars = new java.util.ArrayList<>();
-		private static TextView favTv, progTv;
+		private static TextView favTv, progTv, artistTv, gridArtistTv;
+		private static LineIcon shufIc, repIc;
+		private static final java.util.List<View> seeks = new java.util.ArrayList<>();
 		private static LineIcon favIc;
 		private static DiscView gridDisc;
 		private static final java.util.Set<String> asked = new java.util.HashSet<>();
@@ -28919,7 +28921,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			arcBars.clear();
 			favTv = null;
 			favIc = null;
-			progTv = null;
+			progTv = artistTv = gridArtistTv = null;
+			shufIc = repIc = null;
+			seeks.clear();
 			float shift = Math.max(0, 80 * d - 100 * u) + (tv ? 0 : Math.max(0, w - 1060 * u) * 0.35f);
 			int m = (int) (24 * u);
 			if (tv) {
@@ -28974,23 +28978,48 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				nm.setPadding(0, (int) (12 * u), 0, 0);
 				nameTvs.add(nm);
 				pn.addView(nm);
-				TextView lv = label(ctx, "Canlı yayın", 19 * u, 0xB3FFFFFF, false);
+				TextView lv = label(ctx, music ? "" : "Canlı yayın", 19 * u, 0xB3FFFFFF, false);
 				lv.setPadding(0, (int) (6 * u), 0, 0);
 				pn.addView(lv);
-				Bars bars = new Bars(ctx, 0xFF38BDF8);
-				arcBars.add(bars);
-				var bp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (46 * u));
+				View bars;
+				if (music) {
+					artistTv = lv;
+					bars = new SeekLine(ctx, u, true);
+					seeks.add(bars);
+				} else {
+					Bars bb = new Bars(ctx, 0xFF38BDF8);
+					arcBars.add(bb);
+					bars = bb;
+				}
+				var bp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) ((music ? 60 : 46) * u));
 				bp.topMargin = (int) (16 * u);
 				pn.addView(bars, bp);
 				var cp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 				cp.topMargin = (int) (16 * u);
 				pn.addView(controls(ctx, u, 82, 62, 14), cp);
+				if (music) {
+					LinearLayout sr = new LinearLayout(ctx);
+					sr.setGravity(Gravity.CENTER);
+					ImageView sh = iconBtn(ctx, IC_SHUFFLE, 58 * u, 0xFF16203A, 0x807DB4E6, 0xFFFFFFFF, Deck::shuffle);
+					sh.setContentDescription("Karışık çal");
+					shufIc = (LineIcon) sh.getDrawable();
+					ImageView re = iconBtn(ctx, IC_REPEAT, 58 * u, 0xFF16203A, 0x807DB4E6, 0xFFFFFFFF, Deck::repeat);
+					re.setContentDescription("Tekrarla");
+					repIc = (LineIcon) re.getDrawable();
+					sr.addView(sh);
+					var rl = new LinearLayout.LayoutParams((int) (58 * u), (int) (58 * u));
+					rl.leftMargin = (int) (44 * u);
+					sr.addView(re, rl);
+					var sl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+					sl.topMargin = (int) (12 * u);
+					pn.addView(sr, sl);
+				}
 				pn.addView(new View(ctx), new LinearLayout.LayoutParams(1, 0, 1f));
 				favTv = textBtn(ctx, "Favorilere ekle", u, () -> toggleFav(act, cur));
-				TextView all = textBtn(ctx, "Tüm kanallar", u, () -> setGrid(true, false));
+				TextView all = textBtn(ctx, music ? "Şarkı listesi" : "Tüm kanallar", u, () -> setGrid(true, false));
 				all.setTextColor(0xFF07101F);
 				all.setBackground(round(0xFF38BDF8, 0, 30 * u, 0));
-				for (View b : new View[]{all, favTv, textBtn(ctx, "Kanal ekle", u, () -> Dock.add(act))}) {
+				for (View b : music ? new View[]{all, favTv} : new View[]{all, favTv, textBtn(ctx, "Kanal ekle", u, () -> Dock.add(act))}) {
 					var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (54 * u));
 					lp.topMargin = (int) (10 * u);
 					pn.addView(b, lp);
@@ -29003,7 +29032,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			// --- Izgara: üstte sekmeler (Deck'in kendi sekmeleri), altta ince oynatıcı
 			gridPane.setClickable(true);
 			gridPane.setBackgroundColor(tv ? 0xA8070B18 : 0xFF070B18);
-			gridView = new ChannelGrid(ctx, u, Deck::play);
+			gridView = new ChannelGrid(ctx, u, music, Deck::play);
 			int bar = (int) (92 * u);
 			var gl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
 			gl.setMargins((int) (88 * d), (int) (66 * d), (int) (12 * d), bar + (int) (20 * u));
@@ -29011,7 +29040,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			LinearLayout top = new LinearLayout(ctx);
 			top.setGravity(Gravity.CENTER_VERTICAL);
 			int[] ics = {IC_LIST, IC_ADD, IC_CLOSE};
-			String[] ds = {"Listeyi düzenle", "Kanal ekle", "Kapat"};
+			String[] ds = {"Listeyi düzenle", music ? "Klasör ekle" : "Kanal ekle", "Kapat"};
 			Runnable[] rs = {Deck::openList, () -> Dock.add(act), () -> setGrid(false, true)};
 			for (int i = 0; i < 3; i++) {
 				View b = iconBtn(ctx, ics[i], 48 * d, 0xFF16203A, 0x807DB4E6, 0xFFFFFFFF, rs[i]);
@@ -29031,10 +29060,24 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			gridDisc = new DiscView(ctx);
 			pb.addView(gridDisc, new LinearLayout.LayoutParams((int) (66 * u), (int) (66 * u)));
 			TextView nm = label(ctx, "", 25 * u, 0xFFFFFFFF, true);
-			nm.setPadding((int) (16 * u), 0, (int) (12 * u), 0);
 			nameTvs.add(nm);
-			pb.addView(nm, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-			if (!tv) {
+			LinearLayout nc = new LinearLayout(ctx);
+			nc.setOrientation(LinearLayout.VERTICAL);
+			nc.setPadding((int) (16 * u), 0, (int) (12 * u), 0);
+			nc.addView(nm);
+			if (music) {
+				gridArtistTv = label(ctx, "", 17 * u, 0xB3FFFFFF, false);
+				gridArtistTv.setPadding(0, (int) (4 * u), 0, 0);
+				nc.addView(gridArtistTv);
+			}
+			pb.addView(nc, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+			if (music) {
+				SeekLine sk = new SeekLine(ctx, u, false);
+				seeks.add(sk);
+				var bp = new LinearLayout.LayoutParams(0, (int) (60 * u), 1f);
+				bp.rightMargin = (int) (20 * u);
+				pb.addView(sk, bp);
+			} else if (!tv) {
 				Bars bars = new Bars(ctx, 0xFF38BDF8);
 				arcBars.add(bars);
 				var bp = new LinearLayout.LayoutParams(0, (int) (44 * u), 0.8f);
@@ -29065,6 +29108,19 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				for (LineIcon i : playIcs) i.setType(pl ? IC_PAUSE : IC_PLAY2);
 				for (Bars b : arcBars) b.setPlaying(pl);
 				String n = (cur == null) ? "" : cleanName(cur);
+				if (music && (cur != null)) {
+					readPos();
+					String[] sg = song(cur, root);
+					n = sg[0];
+					String ar = sg[1].isEmpty() ? "Müziklerim" : sg[1];
+					for (TextView t : new TextView[]{artistTv, gridArtistTv}) if ((t != null) && !ar.contentEquals(t.getText())) t.setText(ar);
+					var ctl = cb.getSession().getController();
+					int rm = ctl.getRepeatMode();
+					if (shufIc != null) shufIc.setColor(ctl.getShuffleMode() == android.support.v4.media.session.PlaybackStateCompat.SHUFFLE_MODE_ALL ? 0xFF38BDF8 : 0xFFFFFFFF);
+					if (repIc != null) repIc.setColor(((rm == android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_NONE) || (rm < 0)) ? 0xFFFFFFFF : 0xFF38BDF8);
+					for (View v : seeks) if (v.isShown()) v.invalidate();
+					if ((arcView != null) && arcView.isShown()) arcView.invalidate();
+				}
 				for (TextView t : nameTvs) if (!n.contentEquals(t.getText())) t.setText(n);
 				boolean fav = isFavItem(cur);
 				String fs = fav ? "Favorilerden çıkar" : "Favorilere ekle";
@@ -29128,7 +29184,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				p.setColor(((a / 5) << 24) | 0x38BDF8);
 				c.drawCircle(x, y, r * 1.13f, p);
 			}
-			if ((bm != null) && !bm.isRecycled()) {
+			if (isMusic(pi)) {
+				android.graphics.Bitmap big = (r > 70) && (bm != null) && (curArt != null) && match(pi, cur) ? curArt : bm;
+				CLIP.reset();
+				CLIP.addCircle(x, y, r, android.graphics.Path.Direction.CW);
+				songArt(c, p, pi, big, x, y, r, a, CLIP);
+			} else if ((bm != null) && !bm.isRecycled()) {
 				p.setColor((a << 24) | 0xF4F4F6);
 				c.drawCircle(x, y, r, p);
 				float bw = bm.getWidth(), bh = bm.getHeight(), k = 1.86f * r / (float) Math.hypot(bw, bh);
@@ -29151,6 +29212,170 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			p.setColor(on ? ((a << 24) | 0x38BDF8) : (((a / 4) << 24) | 0xFFFFFF));
 			c.drawCircle(x, y, r, p);
 			p.setStyle(Paint.Style.FILL);
+		}
+
+		private static final android.graphics.Path CLIP = new android.graphics.Path();
+		private static final android.graphics.Rect SR = new android.graphics.Rect();
+		private static android.graphics.Bitmap curArt;
+
+		/** Şarkı kapağı (kırpılmış); kapağı yoksa renkli zemin ve nota. */
+		private static void songArt(Canvas c, Paint p, PlayableItem pi, android.graphics.Bitmap bm, float x, float y, float r, int a, android.graphics.Path clip) {
+			c.save();
+			c.clipPath(clip);
+			DR.set(x - r, y - r, x + r, y + r);
+			if ((bm != null) && !bm.isRecycled()) {
+				int w = bm.getWidth(), h = bm.getHeight(), m = Math.min(w, h);
+				SR.set((w - m) / 2, (h - m) / 2, (w + m) / 2, (h + m) / 2);
+				p.setColor((a << 24) | 0xFFFFFF);
+				p.setFilterBitmap(true);
+				c.drawBitmap(bm, SR, DR, p);
+			} else {
+				p.setColor((a << 24) | (DISC[Math.floorMod(cleanName(pi).hashCode(), DISC.length)] & 0xFFFFFF));
+				c.drawRect(DR, p);
+				p.setColor((a << 24) | 0xFFFFFF);
+				p.setTypeface(Typeface.DEFAULT_BOLD);
+				p.setTextAlign(Paint.Align.CENTER);
+				p.setTextSize(r * 1.1f);
+				c.drawText("♪", x, y + r * 0.38f, p);
+			}
+			c.restore();
+		}
+
+		// --- Şarkı bilgisi: ad, sanatçı, süre (listede satır görününce okunur)
+		private static final java.util.Map<String, String[]> songs = new java.util.HashMap<>();
+
+		static String[] song(PlayableItem pi, View host) {
+			String id = pi.getId();
+			String[] r = songs.get(id);
+			if (r != null) return r;
+			if (songs.size() > 1500) songs.clear();
+			String[] n = {cleanName(pi), "", ""};
+			songs.put(id, n);
+			try {
+				pi.getMediaData().main().onSuccess(md -> {
+					if (md == null) return;
+					String t = md.getString(android.support.v4.media.MediaMetadataCompat.METADATA_KEY_TITLE);
+					String ar = md.getString(android.support.v4.media.MediaMetadataCompat.METADATA_KEY_ARTIST);
+					long du = md.getLong(android.support.v4.media.MediaMetadataCompat.METADATA_KEY_DURATION);
+					if ((t != null) && !t.trim().isEmpty()) n[0] = t.trim();
+					if (ar != null) n[1] = ar.trim();
+					if (du > 0) n[2] = Wave.tm(du);
+					host.postInvalidate();
+				});
+			} catch (Throwable ignore) {
+			}
+			return n;
+		}
+
+		// --- Çalma yeri (halka ve çubuk aynı bilgiyi kullanır)
+		private static long pPos, pDur, pAt;
+		private static boolean pOn;
+
+		private static void readPos() {
+			var cb = act.getMediaSessionCallback();
+			if (cb == null) return;
+			var ctl = cb.getSession().getController();
+			var md = ctl.getMetadata();
+			var st = ctl.getPlaybackState();
+			pOn = cb.isPlaying();
+			pDur = (md == null) ? 0 : Math.max(0, md.getLong(android.support.v4.media.MediaMetadataCompat.METADATA_KEY_DURATION));
+			pPos = 0;
+			pAt = SystemClock.elapsedRealtime();
+			if (st != null) {
+				pPos = st.getPosition();
+				if (pOn && (st.getLastPositionUpdateTime() > 0))
+					pPos += (long) ((pAt - st.getLastPositionUpdateTime()) * Math.max(0.1f, st.getPlaybackSpeed()));
+			}
+			curArt = (md == null) ? null : md.getBitmap(android.support.v4.media.MediaMetadataCompat.METADATA_KEY_ALBUM_ART);
+		}
+
+		private static float frac() {
+			if (pDur <= 0) return 0f;
+			long x = pPos + (pOn ? SystemClock.elapsedRealtime() - pAt : 0);
+			return Math.max(0f, Math.min(1f, (float) x / pDur));
+		}
+
+		private static void seekTo(float f) {
+			if (pDur <= 0) return;
+			try {
+				pPos = (long) (f * pDur);
+				pAt = SystemClock.elapsedRealtime();
+				act.getMediaSessionCallback().onSeekTo(pPos);
+			} catch (Throwable ex) {
+				Guard.log("ark-sar", ex);
+			}
+			root.postDelayed(Deck::arcTick, 300);
+		}
+
+		/** Süre çubuğu: dokun ya da sürükle = sar. */
+		static final class SeekLine extends View {
+			private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+			private final float u;
+			private final boolean times;
+			private float drag = -1f;
+
+			SeekLine(Context c, float u, boolean times) {
+				super(c);
+				this.u = u;
+				this.times = times;
+				setContentDescription("Şarkının süresi");
+			}
+
+			@Override
+			protected void onDraw(@NonNull Canvas c) {
+				float m = 13 * u, l = m, r = getWidth() - m, y = times ? 16 * u : getHeight() / 2f, f = (drag >= 0) ? drag : frac();
+				p.setStrokeCap(Paint.Cap.ROUND);
+				p.setStrokeWidth(8 * u);
+				p.setColor(0x33FFFFFF);
+				c.drawLine(l, y, r, y, p);
+				p.setColor(0xFF38BDF8);
+				c.drawLine(l, y, l + (r - l) * f, y, p);
+				p.setColor(0xFFFFFFFF);
+				c.drawCircle(l + (r - l) * f, y, (drag >= 0 ? 14 : 11) * u, p);
+				if (!times) return;
+				p.setTextSize(18 * u);
+				p.setTypeface(Typeface.DEFAULT_BOLD);
+				p.setColor(0xD9FFFFFF);
+				p.setTextAlign(Paint.Align.LEFT);
+				c.drawText(Wave.tm((long) (f * pDur)), 0, y + 38 * u, p);
+				p.setTextAlign(Paint.Align.RIGHT);
+				c.drawText(Wave.tm(pDur), getWidth(), y + 38 * u, p);
+			}
+
+			@Override
+			public boolean onTouchEvent(MotionEvent e) {
+				if (pDur <= 0) return false;
+				float m = 13 * u, f = Math.max(0f, Math.min(1f, (e.getX() - m) / Math.max(1f, getWidth() - 2 * m)));
+				switch (e.getActionMasked()) {
+					case MotionEvent.ACTION_DOWN -> {
+						getParent().requestDisallowInterceptTouchEvent(true);
+						drag = f;
+					}
+					case MotionEvent.ACTION_MOVE -> drag = f;
+					case MotionEvent.ACTION_UP -> {
+						drag = -1f;
+						seekTo(f);
+					}
+					case MotionEvent.ACTION_CANCEL -> drag = -1f;
+				}
+				invalidate();
+				return true;
+			}
+		}
+
+		private static void shuffle() {
+			var cb = act.getMediaSessionCallback();
+			boolean on = cb.getSession().getController().getShuffleMode() == android.support.v4.media.session.PlaybackStateCompat.SHUFFLE_MODE_ALL;
+			cb.onSetShuffleMode(on ? android.support.v4.media.session.PlaybackStateCompat.SHUFFLE_MODE_NONE : android.support.v4.media.session.PlaybackStateCompat.SHUFFLE_MODE_ALL);
+			root.postDelayed(Deck::arcTick, 250);
+		}
+
+		private static void repeat() {
+			var cb = act.getMediaSessionCallback();
+			int rm = cb.getSession().getController().getRepeatMode();
+			boolean on = (rm != android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_NONE) && (rm >= 0);
+			cb.onSetRepeatMode(on ? android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_NONE : android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_ALL);
+			root.postDelayed(Deck::arcTick, 250);
 		}
 
 		/** Sırayla dizilme: t saniye, k. öğe → 0..1. */
@@ -29187,6 +29412,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			private java.util.List<PlayableItem> it = new java.util.ArrayList<>();
 			private float pos, target, downY, downX, lastY;
 			private boolean drag, moving;
+			/** Halkadan sarma: 0..1, yoksa -1. */
+			private float seekF = -1f;
+
+			private float ringAt(float x, float y) {
+				double a = Math.toDegrees(Math.atan2(y - getHeight() / 2f, x - x0 - 20 * u)) + 90;
+				return (float) (((a % 360) + 360) % 360 / 360);
+			}
 			private long t0 = SystemClock.uptimeMillis();
 			private android.view.VelocityTracker vt;
 			private final Runnable back = this::toCurrent;
@@ -29269,7 +29501,27 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				p.setColor(0x5538BDF8);
 				DR.set(x0 - rx, cy - ry, x0 + rx, cy + ry);
 				c.drawArc(DR, -80, 160 * stag(t, 0), false, p);
-				if (!isTv) {
+				if (!isTv && music) {
+					float dx = x0 + 20 * u, r = 140 * u, f = (seekF >= 0) ? seekF : frac(), q0 = stag(t, 0);
+					p.setStrokeWidth(11 * u);
+					p.setStrokeCap(Paint.Cap.ROUND);
+					p.setColor(0x26FFFFFF);
+					c.drawCircle(dx, cy, r, p);
+					p.setColor(0xFF38BDF8);
+					DR.set(dx - r, cy - r, dx + r, cy + r);
+					c.drawArc(DR, -90, Math.max(0.5f, 360 * f * q0), false, p);
+					p.setStyle(Paint.Style.FILL);
+					double an = Math.toRadians(-90 + 360 * f * q0);
+					p.setColor(0xFFFFFFFF);
+					c.drawCircle(dx + r * (float) Math.cos(an), cy + r * (float) Math.sin(an), (seekF >= 0 ? 17 : 13) * u, p);
+					if (cur != null) disc(c, p, cur, dx, cy, 114 * u * (0.7f + 0.3f * q0), q0, false, this);
+					p.setColor(0xFF070B18);
+					c.drawCircle(dx, cy, 16 * u, p);
+					p.setStyle(Paint.Style.STROKE);
+					p.setStrokeWidth(4 * u);
+					p.setColor(0x80FFFFFF);
+					c.drawCircle(dx, cy, 17 * u, p);
+				} else if (!isTv) {
 					float dx = x0 + 20 * u, r = 128 * u;
 					p.setColor(0x6638BDF8);
 					c.drawCircle(dx, cy, r, p);
@@ -29301,7 +29553,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					p.setTextSize((ar < 1f ? 27 - 5 * ar : 22 - Math.min(2f, ar - 1f) * 1.5f) * u);
 					p.setColor(((int) (255 * al) << 24) | (on ? 0x38BDF8 : 0xFFFFFF));
 					float tx = x + r + 16 * u;
-					String nm = android.text.TextUtils.ellipsize(cleanName(pi), new android.text.TextPaint(p), Math.max(10, right - tx), android.text.TextUtils.TruncateAt.END).toString();
+					String nm = android.text.TextUtils.ellipsize(isMusic(pi) ? song(pi, this)[0] : cleanName(pi), new android.text.TextPaint(p), Math.max(10, right - tx), android.text.TextUtils.TruncateAt.END).toString();
 					c.drawText(nm, tx, cy + y + p.getTextSize() * 0.35f, p);
 				}
 				if (moving || (t < 1f)) postInvalidateDelayed(16);
@@ -29315,6 +29567,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						downX = e.getX();
 						downY = lastY = e.getY();
 						drag = false;
+						seekF = -1f;
+						double rd = Math.hypot(downX - x0 - 20 * u, downY - getHeight() / 2f);
+						if (music && !isTv && (pDur > 0) && (rd > 118 * u) && (rd < 172 * u)) seekF = ringAt(downX, downY);
 						removeCallbacks(back);
 						vt = android.view.VelocityTracker.obtain();
 						vt.addMovement(e);
@@ -29323,6 +29578,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						return true;
 					}
 					case MotionEvent.ACTION_MOVE -> {
+						if (seekF >= 0) {
+							float nf = ringAt(e.getX(), e.getY());
+							if (Math.abs(nf - seekF) < 0.5f) seekF = nf; // başla / son arasında atlamasın
+							invalidate();
+							return true;
+						}
 						if (vt != null) vt.addMovement(e);
 						if (!drag && (Math.abs(e.getY() - downY) > slop)) {
 							drag = true;
@@ -29338,7 +29599,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					}
 					case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
 						poke();
-						if (drag) {
+						if (seekF >= 0) {
+							if (e.getActionMasked() == MotionEvent.ACTION_UP) seekTo(seekF);
+							seekF = -1f;
+							invalidate();
+						} else if (drag) {
 							drag = false;
 							float v = 0;
 							if (vt != null) {
@@ -29414,6 +29679,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			private java.util.List<PlayableItem> it = new java.util.ArrayList<>();
 			private long t0;
 			private int first;
+			/** Şarkılar: kapak, ad, sanatçı ve süreli satırlar. */
+			final boolean rows;
 			private final android.widget.BaseAdapter ad = new android.widget.BaseAdapter() {
 				@Override
 				public int getCount() {
@@ -29441,10 +29708,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				}
 			};
 
-			ChannelGrid(Context c, float u, Pick pick) {
+			ChannelGrid(Context c, float u, boolean rows, Pick pick) {
 				super(c);
 				this.u = u;
-				setNumColumns(5);
+				this.rows = rows;
+				setNumColumns(rows ? 1 : 5);
 				setVerticalSpacing((int) (10 * u));
 				setSelector(new android.graphics.drawable.ColorDrawable(0));
 				setVerticalScrollBarEnabled(false);
@@ -29478,7 +29746,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						s = i;
 						break;
 					}
-				first = Math.max(0, (s / 5) * 5);
+				first = rows ? Math.max(0, s - 1) : (s / 5) * 5;
 				setSelection(first);
 				t0 = SystemClock.uptimeMillis();
 				redraw();
@@ -29502,7 +29770,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 			@Override
 			protected void onMeasure(int ws, int hs) {
-				setMeasuredDimension(MeasureSpec.getSize(ws), (int) (172 * g.u));
+				setMeasuredDimension(MeasureSpec.getSize(ws), (int) ((g.rows ? 82 : 172) * g.u));
 			}
 
 			@Override
@@ -29517,6 +29785,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				float q = stag(t, Math.min(12, Math.abs(idx - g.first)) * 0.8f);
 				float r = Math.min(56 * u, w * 0.44f) * (0.5f + 0.5f * q) * (isPressed() ? 0.92f : 1f);
 				boolean on = match(pi, cur);
+				if (g.rows) {
+					row(c, u, w, q, on);
+					if (t < 1.4f) postInvalidateDelayed(16);
+					return;
+				}
 				disc(c, p, pi, w / 2f, 66 * u, r, q, on, this);
 				p.setTypeface(Typeface.DEFAULT_BOLD);
 				p.setTextAlign(Paint.Align.CENTER);
@@ -29525,6 +29798,43 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				String nm = android.text.TextUtils.ellipsize(cleanName(pi), new android.text.TextPaint(p), w - 8 * u, android.text.TextUtils.TruncateAt.END).toString();
 				c.drawText(nm, w / 2f, 156 * u, p);
 				if (t < 1.4f) postInvalidateDelayed(16);
+			}
+
+			private void row(Canvas c, float u, float w, float q, boolean on) {
+				int a = (int) (255 * q);
+				c.save();
+				c.translate((1 - q) * 60 * u, 0);
+				float h = getHeight();
+				p.setShader(null);
+				DR.set(2 * u, 2 * u, w - 2 * u, h - 2 * u);
+				p.setStyle(Paint.Style.FILL);
+				p.setColor(((a * (isPressed() ? 60 : on ? 44 : 14) / 255) << 24) | (on ? 0x38BDF8 : 0xFFFFFF));
+				c.drawRoundRect(DR, 22 * u, 22 * u, p);
+				p.setStyle(Paint.Style.STROKE);
+				p.setStrokeWidth(1.5f * u);
+				p.setColor(((on ? a : a / 8) << 24) | (on ? 0x38BDF8 : 0xFFFFFF));
+				c.drawRoundRect(DR, 22 * u, 22 * u, p);
+				p.setStyle(Paint.Style.FILL);
+				disc(c, p, pi, 44 * u, h / 2f, 30 * u, q, false, this);
+				String[] sg = isMusic(pi) ? song(pi, this) : new String[]{cleanName(pi), "Canlı yayın", ""};
+				p.setTypeface(Typeface.DEFAULT_BOLD);
+				p.setTextAlign(Paint.Align.RIGHT);
+				p.setTextSize(20 * u);
+				p.setColor((a * 4 / 5 << 24) | 0xFFFFFF);
+				c.drawText(sg[2], w - 24 * u, h / 2f + 7 * u, p);
+				p.setTextAlign(Paint.Align.LEFT);
+				p.setTextSize(24 * u);
+				p.setColor((a << 24) | (on ? 0x38BDF8 : 0xFFFFFF));
+				float mx = Math.max(10, w - 200 * u);
+				boolean two = !sg[1].isEmpty();
+				c.drawText(android.text.TextUtils.ellipsize(sg[0], new android.text.TextPaint(p), mx, android.text.TextUtils.TruncateAt.END).toString(), 92 * u, h / 2f + (two ? -3 : 8) * u, p);
+				if (two) {
+					p.setTypeface(Typeface.DEFAULT);
+					p.setTextSize(17 * u);
+					p.setColor((a * 7 / 10 << 24) | 0xFFFFFF);
+					c.drawText(android.text.TextUtils.ellipsize(sg[1], new android.text.TextPaint(p), mx, android.text.TextUtils.TruncateAt.END).toString(), 92 * u, h / 2f + 23 * u, p);
+				}
+				c.restore();
 			}
 		}
 
@@ -29535,7 +29845,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private static ChannelGrid bGrid;
 		private static TextView bTitle;
 		private static String bKey = "";
-		private static boolean bOk;
+		private static boolean bOk, bRows, bBuiltRows;
 		private static int bW, bH;
 		private static java.util.List<PlayableItem> bItems = new java.util.ArrayList<>();
 
@@ -29559,10 +29869,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 							if (!key.equals(bKey)) return;
 							java.util.List<PlayableItem> ps = new java.util.ArrayList<>();
 							for (Object o : list) {
-								if (!(o instanceof PlayableItem pi) || !(isTv(pi) || (isRadioItem(pi) && !isMusic(pi)))) return; // klasör ya da müzik: eski liste
+								if (!(o instanceof PlayableItem pi) || !(isTv(pi) || isRadioItem(pi))) return; // klasör ya da video: eski liste
+								if (!ps.isEmpty() && (isMusic(pi) != isMusic(ps.get(0)))) return;
 								ps.add(pi);
 							}
 							if (ps.isEmpty()) return;
+							bRows = isMusic(ps.get(0));
 							bItems = ps;
 							bOk = true;
 							if (bGrid != null) bGrid.setItems(ps);
@@ -29578,7 +29890,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				}
 				int w = fl.getWidth(), h = fl.getHeight() - bottom;
 				act = a;
-				if ((bRoot == null) || (bRoot.getParent() != fl) || (bW != w) || (bH != h)) {
+				if ((bRoot == null) || (bRoot.getParent() != fl) || (bW != w) || (bH != h) || (bBuiltRows != bRows)) {
+					bBuiltRows = bRows;
 					bW = w;
 					bH = h;
 					buildBrowse(a, fl, bottom);
@@ -29607,7 +29920,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			bTitle = label(ctx, "", 30 * u, 0xFFFFFFFF, true);
 			top.addView(bTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 			int[] ics = {IC_LIST, IC_ADD};
-			String[] ds = {"Listeyi düzenle", "Kanal ekle"};
+			String[] ds = {"Listeyi düzenle", bRows ? "Klasör ekle" : "Kanal ekle"};
 			Runnable[] rs = {() -> {
 				browseOff = true;
 				fl.requestLayout();
@@ -29622,7 +29935,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			var tl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (56 * d), Gravity.TOP);
 			tl.setMargins((int) (28 * d), (int) (6 * d), (int) (16 * d), 0);
 			bRoot.addView(top, tl);
-			bGrid = new ChannelGrid(ctx, u, pi -> {
+			bGrid = new ChannelGrid(ctx, u, bRows, pi -> {
 				try {
 					a.getBody().playItem(pi);
 				} catch (Throwable ex) {
