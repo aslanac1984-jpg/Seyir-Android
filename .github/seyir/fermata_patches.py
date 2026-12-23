@@ -908,3 +908,10 @@ patch(VLE,
       "\tprivate static final java.util.concurrent.ExecutorService SEYIR_EXEC = java.util.concurrent.Executors.newSingleThreadExecutor();\n"
       "\tprivate static final android.os.Handler SEYIR_MAIN = new android.os.Handler(android.os.Looper.getMainLooper());\n",
       "seyirAsyncSetMedia")
+
+# Seyir: telefondaki sarki calarken yatay ekranda muzik calar (kart karuseli) acilsin
+patch(BL,
+      "\t\tif ((newItem == null) || !newItem.isVideo() || (eng == null) || !eng.isSplitModeSupported()) {\n\t\t\tsetMode(Mode.FRAME);\n",
+      "\t\tif ((newItem == null) || !newItem.isVideo() || (eng == null) || !eng.isSplitModeSupported()) {\n"
+      "\t\t\tsetMode(" + HF + ".Deck.musicDeck(newItem, this) ? Mode.BOTH : Mode.FRAME); // seyirMusicDeck\n",
+      "seyirMusicDeck")

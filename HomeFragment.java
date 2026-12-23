@@ -26906,9 +26906,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	 * kaydırınca ortadaki büyüyen kart karuseli. Radyoda arkada büyük logo + ekolayzer (RadioVisual.deck),
 	 * TV'de yayın tam ekran; kartlar dokununca çıkar, birkaç saniye sonra saklanır.
 	 */
-	static final class Deck {
+	public static final class Deck {
 		static final String TAG = "seyir_deck";
-		private static final String[] TABS = {"Favoriler", "Radyo", "TV"};
+		private static final String[] TABS = {"Favoriler", "Radyo", "TV", "Müzik"};
 		private static MainActivityDelegate act;
 		private static FrameLayout root;
 		private static android.widget.HorizontalScrollView sc;
@@ -26919,7 +26919,26 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private static View scrim;
 		private static BrowsableItem src;
 		private static PlayableItem cur;
-		private static boolean tv, hidList, shown;
+		private static boolean tv, hidList, shown, music;
+		private static LinearLayout hero;
+		private static ImageView heroArt;
+		private static TextView heroTitle, heroSub;
+		private static Wave heroWave;
+		private static ImageView bShuf, bPrev, bPlay, bNext, bRep;
+
+		/** Telefondaki müzik dosyası (yayın değil). */
+		static boolean isMusic(PlayableItem p) {
+			return (p != null) && !p.isStream() && !p.isVideo() && !isTv(p);
+		}
+
+		/** BodyLayout: yerel şarkı başlarken yatay ekranda müzik çalar (kart karuseli) açılsın. */
+		public static boolean musicDeck(PlayableItem p, View body) {
+			try {
+				return isMusic(p) && (body.getWidth() > body.getHeight() * 1.3f);
+			} catch (Throwable ex) {
+				return false;
+			}
+		}
 		private static long hideAt;
 		private static int lastW, lastH, cardW, cardH, gap, loadGen, lastScroll = -1;
 		/** Çalan yayının başlatıldığı bölüm: kullanıcı başka bölüme (ör. radyo çalarken TV'ye) geçerse liste görünsün. */
@@ -26967,7 +26986,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			listVisible(b, !on);
 			View ov = vv.findViewWithTag(RadioVisual.TAG);
 			RadioVisual rv = (ov instanceof RadioVisual r) ? r : null;
-			if (rv != null) rv.deck = on && radio;
+			if (rv != null) {
+				rv.deck = on && radio;
+				rv.music = on && isMusic(p);
+			}
 			if (!on) {
 				if (root != null) root.setVisibility(View.GONE);
 				shown = false;
@@ -26975,8 +26997,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 			if ((root == null) || (root.getParent() != vv)) build(vv);
 			if (vv.indexOfChild(root) != vv.getChildCount() - 1) root.bringToFront();
-			boolean sizeCh = (vv.getWidth() != lastW) || (vv.getHeight() != lastH) || (tv != isTv);
+			boolean isMus = isMusic(p);
+			boolean sizeCh = (vv.getWidth() != lastW) || (vv.getHeight() != lastH) || (tv != isTv) || (music != isMus);
 			tv = isTv;
+			music = isMus;
 			boolean changed = !same(p, cur);
 			if (changed || sizeCh) {
 				cur = p;
@@ -26998,6 +27022,341 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				});
 			}
 			setShown(!tv || (SystemClock.uptimeMillis() < hideAt));
+			if (music) {
+				root.removeCallbacks(PROG);
+				heroUpdate();
+				root.postDelayed(PROG, 500);
+			}
+		}
+
+		/** Müzik çalarken ilerleme, düğmeler ve başlık yarım saniyede bir yenilensin. */
+		private static final Runnable PROG = () -> {
+			try {
+				if (!music || (root == null) || (root.getVisibility() != View.VISIBLE) || !root.isAttachedToWindow()) return;
+				heroUpdate();
+				root.postDelayed(Deck.PROG, 500);
+			} catch (Throwable ex) {
+				Guard.log("deck-prog", ex);
+			}
+		};
+
+		private static Object heroKey;
+
+		private static void heroUpdate() {
+			MainActivityDelegate a = act;
+			if ((a == null) || (hero == null)) return;
+			var cb = a.getMediaSessionCallback();
+			if (cb == null) return;
+			var ctl = cb.getSession().getController();
+			var md = ctl.getMetadata();
+			var st = ctl.getPlaybackState();
+			PlayableItem p = cb.getCurrentItem();
+			String t = (md == null) ? null : md.getString(android.support.v4.media.MediaMetadataCompat.METADATA_KEY_TITLE);
+			if ((t == null) || t.isEmpty()) t = (p == null) ? "" : p.getName();
+			String ar = (md == null) ? null : md.getString(android.support.v4.media.MediaMetadataCompat.METADATA_KEY_ARTIST);
+			String al = (md == null) ? null : md.getString(android.support.v4.media.MediaMetadataCompat.METADATA_KEY_ALBUM);
+			StringBuilder sb = new StringBuilder();
+			if ((ar != null) && !ar.isEmpty()) sb.append(ar);
+			if ((al != null) && !al.isEmpty()) sb.append(sb.length() > 0 ? " · " : "").append(al);
+			if (sb.length() == 0) sb.append("Müziklerim");
+			if (!t.contentEquals(heroTitle.getText())) heroTitle.setText(t);
+			if (!sb.toString().contentEquals(heroSub.getText())) heroSub.setText(sb);
+			long dur = (md == null) ? 0 : md.getLong(android.support.v4.media.MediaMetadataCompat.METADATA_KEY_DURATION);
+			long pos = 0;
+			boolean playing = cb.isPlaying();
+			if (st != null) {
+				pos = st.getPosition();
+				if (playing && (st.getLastPositionUpdateTime() > 0))
+					pos += (long) ((SystemClock.elapsedRealtime() - st.getLastPositionUpdateTime()) * Math.max(0.1f, st.getPlaybackSpeed()));
+			}
+			heroWave.set(p, pos, dur);
+			bPlay.setImageResource(playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play);
+			bShuf.setAlpha(ctl.getShuffleMode() != android.support.v4.media.session.PlaybackStateCompat.SHUFFLE_MODE_NONE ? 1f : 0.45f);
+			int rm = ctl.getRepeatMode();
+			bRep.setAlpha((rm == android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_NONE) || (rm < 0) ? 0.45f : 1f);
+			if ((p != null) && (heroKey != p)) {
+				heroKey = p;
+				android.graphics.Bitmap art = null;
+				if (md != null) {
+					art = md.getBitmap(android.support.v4.media.MediaMetadataCompat.METADATA_KEY_ALBUM_ART);
+					if (art == null) art = md.getBitmap(android.support.v4.media.MediaMetadataCompat.METADATA_KEY_ART);
+					if (art == null) art = md.getBitmap(android.support.v4.media.MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON);
+				}
+				if (art != null) heroArt.setImageBitmap(art);
+				else {
+					heroArt.setImageDrawable(noteArt(p.getName()));
+					PlayableItem fp = p;
+					logoFor(p, bm -> {
+						if (heroKey == fp) heroArt.setImageBitmap(bm);
+					});
+				}
+			}
+		}
+
+		/** Kapağı olmayan şarkı için renkli kapak + nota. */
+		private static android.graphics.drawable.Drawable noteArt(String name) {
+			int hsh = (name == null) ? 0 : name.hashCode();
+			int[][] pal = {{0xFFF97316, 0xFFDB2777}, {0xFF2563EB, 0xFF7C3AED}, {0xFF10B981, 0xFF0EA5E9}, {0xFF9333EA, 0xFFEC4899},
+					{0xFFDC2626, 0xFFF59E0B}, {0xFF06B6D4, 0xFFA855F7}};
+			int[] c = pal[Math.abs(hsh % pal.length)];
+			GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, c);
+			return new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{g, new NoteD()});
+		}
+
+		private static final class NoteD extends android.graphics.drawable.Drawable {
+			private final Paint pt = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+			@Override
+			public void draw(@NonNull Canvas c) {
+				android.graphics.Rect b = getBounds();
+				pt.setColor(0xCCFFFFFF);
+				pt.setTextAlign(Paint.Align.CENTER);
+				pt.setTextSize(b.height() * 0.45f);
+				c.drawText("♪", b.exactCenterX(), b.exactCenterY() + b.height() * 0.16f, pt);
+			}
+
+			@Override
+			public void setAlpha(int alpha) {
+			}
+
+			@Override
+			public void setColorFilter(@Nullable android.graphics.ColorFilter cf) {
+			}
+
+			@Override
+			public int getOpacity() {
+				return android.graphics.PixelFormat.TRANSLUCENT;
+			}
+		}
+
+		/** Müzikle oynayan dalga çizgisi; aynı zamanda ilerleme çubuğu (dokun / sürükle = sar). */
+		static final class Wave extends View {
+			private final Paint pt = new Paint(Paint.ANTI_ALIAS_FLAG);
+			private long pos, dur;
+			private int seed;
+			private float drag = -1f;
+			private final long t0 = SystemClock.uptimeMillis();
+
+			Wave(Context c) {
+				super(c);
+			}
+
+			void set(PlayableItem p, long pos, long dur) {
+				this.pos = pos;
+				this.dur = dur;
+				seed = (p == null) ? 0 : p.getName().hashCode();
+				invalidate();
+			}
+
+			private static String tm(long ms) {
+				long s = Math.max(0, ms / 1000);
+				return (s / 60) + ":" + ((s % 60) < 10 ? "0" : "") + (s % 60);
+			}
+
+			@Override
+			protected void onDraw(@NonNull Canvas c) {
+				int w = getWidth(), h = getHeight();
+				float th = h * 0.28f, wh = h - th - h * 0.06f;
+				float f = (drag >= 0) ? drag : ((dur > 0) ? Math.min(1f, (float) pos / dur) : 0f);
+				int n = 64;
+				float step = (float) w / n, bw = step * 0.6f, cy = wh / 2f;
+				double tt = (SystemClock.uptimeMillis() - t0) / 1000.0;
+				boolean playing = (act != null) && (act.getMediaSessionCallback() != null) && act.getMediaSessionCallback().isPlaying();
+				for (int i = 0; i < n; i++) {
+					double base = 0.35 + 0.65 * Math.abs(Math.sin(i * 0.9 + seed * 0.001) * Math.cos(i * 0.31 + seed * 0.0007));
+					if (playing) base *= 0.8 + 0.2 * Math.sin(tt * 6 + i * 0.7);
+					float bh = (float) Math.max(wh * 0.12, wh * base);
+					pt.setColor(((float) i / n) < f ? 0xFFFFFFFF : 0x40FFFFFF);
+					float x = i * step;
+					c.drawRoundRect(x, cy - bh / 2, x + bw, cy + bh / 2, bw / 2, bw / 2, pt);
+				}
+				pt.setColor(0xB3FFFFFF);
+				pt.setTextSize(th * 0.85f);
+				pt.setTextAlign(Paint.Align.LEFT);
+				c.drawText(tm((drag >= 0) ? (long) (drag * dur) : pos), 0, h - h * 0.04f, pt);
+				pt.setTextAlign(Paint.Align.RIGHT);
+				c.drawText(tm(dur), w, h - h * 0.04f, pt);
+				if (playing && isShown()) postInvalidateDelayed(80);
+			}
+
+			@Override
+			public boolean onTouchEvent(MotionEvent e) {
+				if (dur <= 0) return false;
+				float f = Math.max(0f, Math.min(1f, e.getX() / Math.max(1, getWidth())));
+				switch (e.getActionMasked()) {
+					case MotionEvent.ACTION_DOWN -> {
+						getParent().requestDisallowInterceptTouchEvent(true);
+						drag = f;
+					}
+					case MotionEvent.ACTION_MOVE -> drag = f;
+					case MotionEvent.ACTION_UP -> {
+						drag = -1f;
+						pos = (long) (f * dur);
+						try {
+							act.getMediaSessionCallback().onSeekTo(pos);
+						} catch (Throwable ignore) {
+						}
+					}
+					case MotionEvent.ACTION_CANCEL -> drag = -1f;
+				}
+				invalidate();
+				return true;
+			}
+		}
+
+		private static ImageView ctlBtn(Context ctx, int res, Runnable r) {
+			ImageView b = new ImageView(ctx);
+			b.setImageResource(res);
+			b.setColorFilter(0xFFFFFFFF);
+			b.setScaleType(ImageView.ScaleType.FIT_CENTER);
+			b.setOnClickListener(v -> {
+				try {
+					r.run();
+					v.postDelayed(Deck::heroUpdate, 250);
+				} catch (Throwable ex) {
+					Guard.log("deck-btn", ex);
+				}
+			});
+			return b;
+		}
+
+		private static void buildHero(Context ctx, float d) {
+			hero = new LinearLayout(ctx);
+			hero.setOrientation(LinearLayout.HORIZONTAL);
+			hero.setGravity(Gravity.CENTER_VERTICAL);
+			heroArt = new ImageView(ctx);
+			heroArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
+			GradientDrawable ab = new GradientDrawable();
+			ab.setCornerRadius(18 * d);
+			ab.setColor(0xFF1A1430);
+			heroArt.setBackground(ab);
+			heroArt.setClipToOutline(true);
+			heroArt.setElevation(10 * d);
+			hero.addView(heroArt);
+			LinearLayout col = new LinearLayout(ctx);
+			col.setOrientation(LinearLayout.VERTICAL);
+			heroTitle = new TextView(ctx);
+			heroTitle.setTextColor(0xFFFFFFFF);
+			heroTitle.setTypeface(Typeface.DEFAULT_BOLD);
+			heroTitle.setSingleLine(true);
+			heroTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+			col.addView(heroTitle);
+			heroSub = new TextView(ctx);
+			heroSub.setTextColor(0xCCFFFFFF);
+			heroSub.setSingleLine(true);
+			heroSub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+			col.addView(heroSub);
+			heroWave = new Wave(ctx);
+			col.addView(heroWave);
+			LinearLayout ctl = new LinearLayout(ctx);
+			ctl.setOrientation(LinearLayout.HORIZONTAL);
+			ctl.setGravity(Gravity.CENTER_VERTICAL);
+			bShuf = ctlBtn(ctx, android.R.drawable.ic_menu_rotate, () -> {
+				var cb = act.getMediaSessionCallback();
+				boolean on = cb.getSession().getController().getShuffleMode() != android.support.v4.media.session.PlaybackStateCompat.SHUFFLE_MODE_NONE;
+				cb.onSetShuffleMode(on ? android.support.v4.media.session.PlaybackStateCompat.SHUFFLE_MODE_NONE : android.support.v4.media.session.PlaybackStateCompat.SHUFFLE_MODE_ALL);
+			});
+			bShuf.setImageDrawable(new GlyphD("⤨"));
+			bShuf.clearColorFilter();
+			bPrev = ctlBtn(ctx, android.R.drawable.ic_media_previous, () -> act.getMediaSessionCallback().onSkipToPrevious());
+			bPlay = ctlBtn(ctx, android.R.drawable.ic_media_play, () -> {
+				var cb = act.getMediaSessionCallback();
+				if (cb.isPlaying()) cb.onPause();
+				else cb.onPlay();
+			});
+			GradientDrawable pb = new GradientDrawable();
+			pb.setShape(GradientDrawable.OVAL);
+			pb.setColor(0xFFFB923C);
+			bPlay.setBackground(pb);
+			bPlay.setColorFilter(0xFF111111);
+			bNext = ctlBtn(ctx, android.R.drawable.ic_media_next, () -> act.getMediaSessionCallback().onSkipToNext());
+			bRep = ctlBtn(ctx, android.R.drawable.ic_menu_rotate, () -> {
+				var cb = act.getMediaSessionCallback();
+				int rm = cb.getSession().getController().getRepeatMode();
+				boolean on = (rm != android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_NONE) && (rm >= 0);
+				cb.onSetRepeatMode(on ? android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_NONE : android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_ALL);
+			});
+			bRep.setImageDrawable(new GlyphD("↻"));
+			bRep.clearColorFilter();
+			for (View v : new View[]{bShuf, bPrev, bPlay, bNext, bRep}) ctl.addView(v);
+			col.addView(ctl);
+			hero.addView(col);
+		}
+
+		/** Basit metin simgesi (karıştır / tekrarla). */
+		private static final class GlyphD extends android.graphics.drawable.Drawable {
+			private final Paint pt = new Paint(Paint.ANTI_ALIAS_FLAG);
+			private final String g;
+
+			GlyphD(String g) {
+				this.g = g;
+			}
+
+			@Override
+			public void draw(@NonNull Canvas c) {
+				android.graphics.Rect b = getBounds();
+				pt.setColor(0xFFFFFFFF);
+				pt.setTextAlign(Paint.Align.CENTER);
+				pt.setTextSize(b.height() * 0.7f);
+				c.drawText(g, b.exactCenterX(), b.exactCenterY() + b.height() * 0.25f, pt);
+			}
+
+			@Override
+			public void setAlpha(int alpha) {
+			}
+
+			@Override
+			public void setColorFilter(@Nullable android.graphics.ColorFilter cf) {
+			}
+
+			@Override
+			public int getOpacity() {
+				return android.graphics.PixelFormat.TRANSLUCENT;
+			}
+		}
+
+		/** Müzik görünümünün yerleşimi: sekmeler/kategoriler ile kartlar arasındaki alana kapak + bilgiler. */
+		private static void layoutHero(int w, int h, int strip, int bottom) {
+			if (hero == null) return;
+			hero.setVisibility(music ? View.VISIBLE : View.GONE);
+			if (!music) return;
+			float d = hero.getResources().getDisplayMetrics().density;
+			int top = (int) (104 * d);
+			int avail = h - bottom - strip - top - (int) (10 * d);
+			int hh = Math.max((int) (h * 0.16f), avail);
+			var lp = (FrameLayout.LayoutParams) hero.getLayoutParams();
+			lp.topMargin = top;
+			lp.height = hh;
+			lp.leftMargin = (int) (24 * d);
+			lp.rightMargin = (int) (24 * d);
+			hero.setLayoutParams(lp);
+			var alp = (LinearLayout.LayoutParams) heroArt.getLayoutParams();
+			alp.width = alp.height = hh;
+			alp.rightMargin = (int) (24 * d);
+			heroArt.setLayoutParams(alp);
+			View col = hero.getChildAt(1);
+			var clp = (LinearLayout.LayoutParams) col.getLayoutParams();
+			clp.width = Math.min(w - hh - (int) (72 * d), (int) (w * 0.55f));
+			clp.height = hh;
+			col.setLayoutParams(clp);
+			heroTitle.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, hh * 0.17f);
+			heroSub.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, hh * 0.09f);
+			heroWave.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (hh * 0.27f)));
+			int bs = (int) (hh * 0.26f);
+			ViewGroup ctl = (ViewGroup) col.getChildAt(3);
+			LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (hh * 0.34f));
+			cl.topMargin = (int) (hh * 0.02f);
+			ctl.setLayoutParams(cl);
+			for (int i = 0; i < ctl.getChildCount(); i++) {
+				View b = ctl.getChildAt(i);
+				boolean big = b == bPlay;
+				int sz = big ? (int) (hh * 0.33f) : bs;
+				LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(sz, sz);
+				bl.rightMargin = (int) (hh * 0.12f);
+				b.setLayoutParams(bl);
+				int pd = big ? (int) (sz * 0.24f) : (int) (sz * 0.12f);
+				b.setPadding(pd, pd, pd, pd);
+			}
 		}
 
 		static void poke() {
@@ -27057,7 +27416,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			try {
 				BrowsableItem par = p.getParent();
 				if ((par == null) || isFav(par)) return;
-				prefs(a.getContext()).edit().putString(isTv(p) ? "tv" : "radio", par.getId()).apply();
+				prefs(a.getContext()).edit().putString(isTv(p) ? "tv" : isMusic(p) ? "music" : "radio", par.getId()).apply();
 			} catch (Throwable ignore) {
 			}
 		}
@@ -27190,6 +27549,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				return false;
 			});
 			root.addView(sc, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, Gravity.BOTTOM));
+			buildHero(ctx, d);
+			hero.setVisibility(View.GONE);
+			root.addView(hero, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, 0, Gravity.TOP | Gravity.START));
 			vv.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 			// TV: yayına dokununca kartlar çıksın
 			vv.setOnTouchListener((v, e) -> {
@@ -27210,7 +27572,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			int w = vv.getWidth(), h = vv.getHeight();
 			lastW = w;
 			lastH = h;
-			cardH = tv ? (int) (h * 0.22f) : (int) (h * 0.30f);
+			cardH = tv ? (int) (h * 0.22f) : music ? (int) (h * 0.26f) : (int) (h * 0.30f);
 			cardW = tv ? (int) (cardH * 1.75f) : cardH;
 			gap = (int) (cardW * 0.18f);
 			int strip = (int) (cardH * 1.35f);
@@ -27227,6 +27589,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			blp.bottomMargin = strip + (int) (h * 0.05f);
 			titleBox.setLayoutParams(blp);
 			titleBox.setVisibility(tv ? View.VISIBLE : View.GONE);
+			layoutHero(w, h, strip, slp.bottomMargin);
 			if (!items.isEmpty()) fill();
 		}
 
@@ -27334,7 +27697,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xE6574A96, 0xE61A1430});
 			bg.setCornerRadius(cardH * 0.16f);
 			c.setBackground(bg);
-			int logoH = tv ? (int) (cardH * 0.60f) : (int) (cardH * 0.56f);
+			int logoH = tv ? (int) (cardH * 0.60f) : music ? (int) (cardH * 0.66f) : (int) (cardH * 0.56f);
 			int logoW = tv ? (int) (cardW * 0.80f) : logoH;
 			FrameLayout box = new FrameLayout(ctx);
 			GradientDrawable plate = new GradientDrawable();
@@ -27343,12 +27706,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			box.setBackground(plate);
 			box.setClipToOutline(true);
 			ImageView iv = new ImageView(ctx);
-			iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-			int pd = (int) (logoH * 0.08f);
+			iv.setScaleType(music ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
+			int pd = music ? 0 : (int) (logoH * 0.08f);
 			iv.setPadding(pd, pd, pd, pd);
+			if (music) box.setBackground(noteArt(pi.getName()));
 			box.addView(iv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 			TextView ini = new TextView(ctx);
-			ini.setText(initials(pi.getName()));
+			ini.setText(music ? "" : initials(pi.getName()));
 			ini.setTextColor(0xFF3B2F6E);
 			ini.setTypeface(Typeface.DEFAULT_BOLD);
 			ini.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, logoH * 0.36f);
@@ -27404,6 +27768,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			try {
 				pi.getMediaDescription().main().onCompletion((md, err) -> {
 					try {
+						android.graphics.Bitmap ib = (md == null) ? null : md.getIconBitmap();
+						if (ib != null) {
+							logos.put(k, ib);
+							cb.got(ib);
+							return;
+						}
 						android.net.Uri uri = (md == null) ? null : md.getIconUri();
 						if ((uri != null) && !"android.resource".equals(uri.getScheme())) fetch(pi, k, uri.toString(), cb, true);
 						else findLogo(pi, k, cb);
@@ -27417,6 +27787,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		private static void findLogo(PlayableItem pi, String k, BmCb cb) {
 			if (act == null) return;
+			if (isMusic(pi)) return; // şarkıların logosu internetten aranmaz
 			me.aap.fermata.ui.view.SeyirLogos.find(act.getContext(), pi.getName(), url -> fetch(pi, k, url, cb, false));
 		}
 
@@ -27525,6 +27896,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if (isFav(src)) sel = 0;
 				else if ((src != null) && src.getId().equals(p.getString("tv", "-"))) sel = 2;
 				else if ((src != null) && src.getId().equals(p.getString("radio", "-"))) sel = 1;
+				else if ((src != null) && src.getId().equals(p.getString("music", "-"))) sel = 3;
 			} catch (Throwable ignore) {
 			}
 			float d = tabs.getResources().getDisplayMetrics().density;
@@ -27553,7 +27925,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					load(a.getLib().getFavorites());
 					return;
 				}
-				String id = prefs(a.getContext()).getString((i == 2) ? "tv" : "radio", "");
+				String id = prefs(a.getContext()).getString((i == 2) ? "tv" : (i == 3) ? "music" : "radio", "");
 				if (id.isEmpty()) {
 					if (i == 2) openAddonStatic(a, "tv");
 					else a.showFragment(R.id.folders_fragment);
@@ -27619,7 +27991,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private android.graphics.Bitmap art;
 		private boolean plate;
 		/** Tasarım B (yatay ekran, kart karuseli açıkken): solda büyük logo, sağda yansımalı ekolayzer. */
-		boolean deck;
+		boolean deck, music;
 		private int accent = 0xFF8B5CF6, shownAccent = 0xFF8B5CF6;
 		private final Paint ip = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
 		private final android.graphics.Path clip = new android.graphics.Path();
@@ -27701,6 +28073,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			p.setShader(new RadialGradient(gx, gy, glow, (ac & 0x00FFFFFF) | 0x66000000, ac & 0x00FFFFFF, Shader.TileMode.CLAMP));
 			c.drawCircle(gx, gy, glow, p);
 			p.setShader(null);
+			if (music) return; // müzikte kapak ve bilgiler Deck'teki görünümlerde
 			// Logo
 			float bump = 1f + 0.02f * (float) Math.sin(t * 2.2f);
 			float half = L / 2f * bump;
