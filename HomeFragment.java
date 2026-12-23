@@ -242,7 +242,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			IC_PREV = 21, IC_NEXT = 22, IC_PAUSE = 23, IC_PLAY2 = 24, IC_EDIT = 25, IC_UP = 26,
 			IC_DOWN = 27, IC_CHECK = 28, IC_SPLIT = 29, IC_TIMER = 30, IC_REC = 31, IC_CLOSE = 32,
 			IC_FUEL = 33, IC_CAR = 34, IC_REFRESH = 35, IC_LOCK = 36, IC_HEART = 37, IC_REPEAT = 38, IC_SHUFFLE = 39,
-			IC_PHONE = 40, IC_MSG = 41;
+			IC_PHONE = 40, IC_MSG = 41, IC_WORK = 42;
 	// Kart simgeleri (NAMES ile aynı sırada)
 	private static final int[] CARD_ICONS =
 			{IC_TV, IC_RADIO, IC_PLAY, IC_WEB, IC_STAR, IC_LIST, IC_MIC, IC_SETTINGS, IC_APPS, IC_MUSIC, IC_YTMUSIC, IC_MAP, IC_FUEL, IC_CAR, IC_PHONE, IC_MSG, IC_TV};
@@ -8891,7 +8891,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		cover.addView(videoSlot, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 		media.addView(cover);
 		cover.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-			int hh = b - t;
+			// Kare; ama kartın yarısından çoğunu kaplamasın (şarkı adı ve düğmeler sığsın)
+			int in = media.getWidth() - media.getPaddingLeft() - media.getPaddingRight();
+			int hh = Math.min(b - t, (int) (in * 0.52f));
 			if ((hh > 0) && (v.getWidth() != hh)) {
 				var lp = v.getLayoutParams();
 				lp.width = hh;
@@ -8909,10 +8911,19 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			npArt = null;
 		}
 		if (npTitle != null) {
-			npTitle.setTextSize(24);
+			npTitle.setTextSize(19);
 			npTitle.setTextColor(0xFFFFFFFF);
+			if (ctx.getResources().getConfiguration().screenHeightDp >= 440) { // uzun şarkı adı iki satıra sığsın
+				npTitle.setSingleLine(false);
+				npTitle.setMaxLines(2);
+				npTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+			}
+			if (npTitle.getParent() instanceof View tx) tx.setPadding(0, 0, 0, 0);
 		}
-		if (npSub != null) npSub.setTextSize(15);
+		if (npSub != null) {
+			npSub.setTextSize(15);
+			npSub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+		}
 		if (npPlay != null) {
 			GradientDrawable bg = new GradientDrawable();
 			bg.setShape(GradientDrawable.OVAL);
@@ -8921,8 +8932,18 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			var lp = npPlay.getLayoutParams();
 			lp.width = dp(54);
 			lp.height = dp(54);
+			if (lp instanceof ViewGroup.MarginLayoutParams ml) ml.setMargins(dp(4), 0, dp(4), 0);
 			npPlay.setLayoutParams(lp);
 			npPlay.setPadding(dp(15), dp(15), dp(15), dp(15));
+			// Önceki / sonraki: kalan genişliği paylaşsın, kart dar olsa da kesilmesin
+			if (npPlay.getParent() instanceof ViewGroup cg) {
+				for (int k = 0; k < cg.getChildCount(); k++) {
+					View cb = cg.getChildAt(k);
+					if (cb == npPlay) continue;
+					cb.setLayoutParams(new LinearLayout.LayoutParams(0, dp(54), 1f));
+					cb.setPadding(dp(4), dp(13), dp(4), dp(13));
+				}
+			}
 		}
 		info.addView(np, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 		media.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -8952,7 +8973,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			bg.setColor((gc[k] & 0x00FFFFFF) | 0x2E000000);
 			b.setBackground(bg);
 			ImageView ic = new ImageView(ctx);
-			ic.setImageDrawable(new LineIcon(k == 0 ? IC_HOME : IC_MAP, gc[k], dp(2)));
+			ic.setImageDrawable(new LineIcon(k == 0 ? IC_HOME : IC_WORK, gc[k], dp(2)));
 			b.addView(ic, new LinearLayout.LayoutParams(dp(30), dp(30)));
 			TextView t = arkText(ctx, goes[k][1] + (has ? "" : " +"), 15, 0xFFFFFFFF, true);
 			t.setGravity(Gravity.CENTER);
@@ -8982,7 +9003,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		hint.setMaxLines(3);
 		hint.setPadding(0, dp(6), 0, 0);
 		at.addView(hint);
-		at.addView(arkText(ctx, "Dokun ya da “Hey Seyir” de", 12, 0x8CFFFFFF, false));
+		TextView say = arkText(ctx, "Dokun ya da “Hey Seyir” de", 12, 0x8CFFFFFF, false);
+		say.setSingleLine(false);
+		say.setMaxLines(2);
+		say.setPadding(0, dp(3), 0, 0);
+		at.addView(say);
 		var atl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
 		atl.rightMargin = dp(96);
 		ai.addView(at, atl);
@@ -9140,7 +9165,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private final HomeFragment hf;
 		private final LineIcon[] icons = new LineIcon[ARK_ITEMS.length];
 		private final float[] ix = new float[ARK_ITEMS.length], iy = new float[ARK_ITEMS.length];
-		private float speedTarget, speedShown, ir;
+		private float speedTarget, speedShown, ir, step;
 		private int pressed = -1;
 		private final long t0 = SystemClock.uptimeMillis();
 		private final float d;
@@ -9176,6 +9201,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			float rg = Math.min(h * 0.30f, w * 0.23f);
 			float ri = rg * 1.72f;
 			ir = Math.max(20 * d, Math.min(30 * d, rg * 0.2f));
+			// Düğmeler dikeyde eşit aralıklı: uçlarda yazılar komşu düğmenin üstüne binmesin
+			int n = ARK_ITEMS.length;
+			float ymax = Math.min(ri * 0.96f, h / 2f - ir - 8 * d);
+			step = 2 * ymax / (n - 1);
+			ir = Math.min(ir, step * 0.46f);
 			float cx = Math.max(rg + 24 * d, w - ri - ir - 92 * d);
 			float cy = h / 2f;
 			// Halkalar (yavaşça dönen kesikli halka)
@@ -9233,12 +9263,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			String line = clock + ((Extra.tripKm >= 0.5f) ? String.format(TR, "  ·  Bugün %.0f km", Extra.tripKm) : "");
 			c.drawText(line, cx, cy + rg * 0.72f, tp);
 			// Yay menü
-			int n = ARK_ITEMS.length;
-			float span = 2.7f;
+			double a0 = Math.asin(-ymax / ri);
 			for (int k = 0; k < n; k++) {
 				float fk = Math.max(0f, Math.min(1f, ease * 1.3f - k * 0.04f));
-				double a = -span / 2 + k * (span / (n - 1));
-				a = a * fk + (-span / 2) * (1 - fk);
+				double a = Math.asin((k * step - ymax) / ri);
+				a = a * fk + a0 * (1 - fk);
 				float x = cx + (float) Math.cos(a) * ri, y = cy + (float) Math.sin(a) * ri;
 				ix[k] = x;
 				iy[k] = y;
@@ -9262,13 +9291,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				c.drawText(label(ARK_ITEMS[k]), x + r + 10 * d, y + tp.getTextSize() * 0.35f, tp);
 			}
 			boolean anim = (intro < 1f) || (Math.abs(speedTarget - speedShown) > 0.3f);
-			if (isShown() && (anim || !Smooth.on(this))) postInvalidateDelayed(anim ? 16 : 60);
+			if (isShown()) {
+				if (anim || !Smooth.on(this)) postInvalidateDelayed(anim ? 16 : 60);
+				else postInvalidateDelayed(60050 - System.currentTimeMillis() % 60000); // saat geride kalmasın
+			}
 		}
 
 		private int hit(float x, float y) {
 			for (int k = 0; k < ix.length; k++) {
+				// Her düğme yalnız kendi satırında (simge + yazı); komşusunun dokunuşunu almasın
 				float dx = x - ix[k], dy = y - iy[k];
-				if ((dx > -ir * 1.4f) && (dx < ir * 4.2f) && (Math.abs(dy) < ir * 1.25f) && ((dx * dx + dy * dy) < (ir * 1.4f) * (ir * 1.4f) || dx > 0)) return k;
+				if ((dx > -ir * 1.4f) && (dx < ir * 4.2f) && (Math.abs(dy) <= step / 2)) return k;
 			}
 			return -1;
 		}
@@ -30983,6 +31016,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				case IC_ROWS -> {
 					path.addRoundRect(new RectF(4, 4.5f, 20, 9.5f), 1.5f, 1.5f, Path.Direction.CW);
 					path.addRoundRect(new RectF(4, 14.5f, 20, 19.5f), 1.5f, 1.5f, Path.Direction.CW);
+				}
+				case IC_WORK -> { // iş çantası
+					path.addRoundRect(new RectF(3, 7.5f, 21, 20), 2.5f, 2.5f, Path.Direction.CW);
+					path.moveTo(8.5f, 7.5f); path.lineTo(8.5f, 4); path.lineTo(15.5f, 4); path.lineTo(15.5f, 7.5f);
+					path.moveTo(3, 13); path.lineTo(21, 13);
 				}
 				case IC_PREV -> {
 					path.moveTo(6, 5); path.lineTo(6, 19);
