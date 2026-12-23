@@ -9033,7 +9033,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		say.setSingleLine(false);
 		say.setMaxLines(2);
 		say.setPadding(0, dp(3), 0, 0);
-		at.addView(say);
+		if (ctx.getResources().getConfiguration().screenHeightDp >= 440) at.addView(say);
+		else hint.setTextSize(14);
 		var atl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
 		atl.rightMargin = dp(96);
 		ai.addView(at, atl);
@@ -15013,7 +15014,22 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		static void add(MainActivityDelegate a) {
 			ActivityFragment f = a.getActiveFragment();
 			if (f instanceof FoldersFragment ff) {
-				ff.addFolder();
+				a.getContextMenu().show(b -> {
+					b.setTitle("Kanal / klasör ekle");
+					b.addItem(1, R.drawable.m3u, "Bağlantı ile liste ekle (M3U)").setHandler(i -> {
+						a.getHandler().postDelayed(ff::seyirAddM3u, 250);
+						return true;
+					});
+					b.addItem(2, "Telefondan klasör seç").setHandler(i -> {
+						a.getHandler().postDelayed(ff::addFolderPicker, 250);
+						return true;
+					});
+					b.addItem(3, "Diğer yollar").setHandler(i -> {
+						a.getHandler().postDelayed(ff::addFolder, 350);
+						return true;
+					});
+					b.addItem(4, "Vazgeç").setHandler(i -> true);
+				});
 				return;
 			}
 			if (f == null) return;
@@ -15021,6 +15037,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				b.setTitle("IPTV kaynağı ekle");
 				b.addItem(1, R.drawable.m3u, "Bağlantı ile liste ekle").setHandler(i -> tvAddSource(a, f));
 				b.addItem(2, R.drawable.m3u, "M3U oynatma listesi").setHandler(i -> tvAddSource(a, f));
+				b.addItem(3, "Vazgeç").setHandler(i -> true);
 			});
 		}
 
@@ -27699,6 +27716,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			arc = on && !isMusic(p) && (radio || p.isStream());
 			if (arcOn != arc) { // yan düğmeler ve alt çubuk yeni görünüme göre yerleşsin
 				arcOn = arc;
+				infoAway(arc);
 				vv.post(vv::requestLayout);
 			}
 			View ov = vv.findViewWithTag(RadioVisual.TAG);
@@ -28184,7 +28202,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			Context ctx = vv.getContext();
 			float d = ctx.getResources().getDisplayMetrics().density;
 			if ((root != null) && (root.getParent() instanceof ViewGroup g)) g.removeView(root);
-			root = new FrameLayout(ctx);
+			root = new MenuGuard(ctx);
 			root.setTag(TAG);
 			root.setClipChildren(false);
 			root.setClipToPadding(false);
@@ -28729,7 +28747,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private static final java.util.List<LineIcon> playIcs = new java.util.ArrayList<>();
 		private static final java.util.List<TextView> nameTvs = new java.util.ArrayList<>();
 		private static final java.util.List<Bars> arcBars = new java.util.ArrayList<>();
-		private static TextView favTv;
+		private static TextView favTv, progTv;
 		private static LineIcon favIc;
 		private static DiscView gridDisc;
 		private static final java.util.Set<String> asked = new java.util.HashSet<>();
@@ -28901,6 +28919,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			arcBars.clear();
 			favTv = null;
 			favIc = null;
+			progTv = null;
 			float shift = Math.max(0, 80 * d - 100 * u) + (tv ? 0 : Math.max(0, w - 1060 * u) * 0.35f);
 			int m = (int) (24 * u);
 			if (tv) {
@@ -28915,11 +28934,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				TextView nm = label(ctx, "", 32 * u, 0xFFFFFFFF, true);
 				nm.setShadowLayer(8 * u, 0, 2 * u, 0xCC000000);
 				nameTvs.add(nm);
-				tb.addView(nm);
+				tb.addView(nm, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 				TextView lv = label(ctx, "Canlı yayın", 19 * u, 0xE6FFFFFF, false);
 				lv.setShadowLayer(8 * u, 0, 2 * u, 0xCC000000);
 				lv.setPadding(0, (int) (6 * u), 0, 0);
-				tb.addView(lv);
+				progTv = lv;
+				tb.addView(lv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 				var tl = new FrameLayout.LayoutParams((int) (440 * u), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
 				tl.setMargins(0, m, m, 0);
 				arcLayer.addView(tb, tl);
@@ -29051,11 +29071,31 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if ((favTv != null) && !fs.contentEquals(favTv.getText())) favTv.setText(fs);
 				if (favIc != null) favIc.setColor(fav ? 0xFFFBBF24 : 0xFFFFFFFF);
 				if (gridDisc != null) gridDisc.set(cur);
+				infoAway(true);
 				root.removeCallbacks(ATICK);
 				root.postDelayed(ATICK, 700);
 			} catch (Throwable ex) {
 				Guard.log("ark-tick", ex);
 			}
+		}
+
+		/** Fermata'nın video üstündeki soluk kanal / program yazısı: Ark'ta ekran dışında, program adı bizim başlıkta. */
+		private static void infoAway(boolean away) {
+			if ((root == null) || !(root.getParent() instanceof VideoView vv)) return;
+			View info = vv.getVideoInfoView();
+			if (info == null) return;
+			float x = away ? -20000f : 0f;
+			if (info.getTranslationX() != x) info.setTranslationX(x);
+			if (!away || (progTv == null)) return;
+			java.util.List<String> l = new java.util.ArrayList<>();
+			Dock.collectTexts(info, l);
+			String g = "Canlı yayın";
+			for (int i = 1; i < l.size(); i++)
+				if (!l.get(i).isEmpty()) {
+					g = l.get(i);
+					break;
+				}
+			if (!g.contentEquals(progTv.getText())) progTv.setText(g);
 		}
 
 		/** "1. TRT 1" → "TRT 1". */
@@ -29339,6 +29379,31 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 		}
 
+		/** Fermata menüsü (Kanal ekle vb.) açıkken dışına dokunmak menüyü kapatır, alttaki düğmeye geçmez. */
+		static final class MenuGuard extends FrameLayout {
+			private boolean closing;
+
+			MenuGuard(Context c) {
+				super(c);
+			}
+
+			@Override
+			public boolean dispatchTouchEvent(MotionEvent e) {
+				if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+					closing = false;
+					try {
+						if ((act != null) && (act.getActiveMenu() != null)) {
+							closing = true;
+							act.hideActiveMenu();
+						}
+					} catch (Throwable ex) {
+						Guard.log("menu-kapat", ex);
+					}
+				}
+				return closing || super.dispatchTouchEvent(e);
+			}
+		}
+
 		interface Pick {
 			void on(PlayableItem p);
 		}
@@ -29533,7 +29598,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			Context ctx = fl.getContext();
 			float d = ctx.getResources().getDisplayMetrics().density, u = unit(bW, bH);
 			if ((bRoot != null) && (bRoot.getParent() instanceof ViewGroup g)) g.removeView(bRoot);
-			bRoot = new FrameLayout(ctx);
+			bRoot = new MenuGuard(ctx);
 			bRoot.setBackgroundColor(0xFF070B18);
 			bRoot.setClickable(true);
 			bRoot.setVisibility(View.GONE);

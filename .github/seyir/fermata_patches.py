@@ -915,3 +915,9 @@ patch(BL,
       "\t\tif ((newItem == null) || !newItem.isVideo() || (eng == null) || !eng.isSplitModeSupported()) {\n"
       "\t\t\tsetMode(" + HF + ".Deck.musicDeck(newItem, this) ? Mode.BOTH : Mode.FRAME); // seyirMusicDeck\n",
       "seyirMusicDeck")
+
+# Seyir: "Kanal ekle > Baglanti ile liste ekle" M3U ekranini dogrudan acsin
+patch("fermata/src/main/java/me/aap/fermata/ui/fragment/FoldersFragment.java",
+      "\tpublic void addFolderPicker() {\n",
+      "\tpublic void seyirAddM3u() {\n\t\taddFolderVfs(M3U_ID, R.string.m3u_playlist);\n\t}\n\n\tpublic void addFolderPicker() {\n",
+      "seyirAddM3u")
