@@ -5080,6 +5080,23 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 	}
 
+	private static void fixSurface(VideoView vv, boolean kick) {
+		try {
+			for (View sv : new View[]{vv.getVideoSurface(), vv.getSubtitleSurface()}) {
+				if (sv == null) continue;
+				ViewGroup.LayoutParams lp = sv.getLayoutParams();
+				if (kick || ((lp.width >= 0) && (lp.width < 8)) || ((lp.height >= 0) && (lp.height < 8))) {
+					lp.width = lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+					sv.setLayoutParams(lp);
+				}
+				if (kick) sv.setVisibility(View.GONE);
+				if (kick || (sv.getVisibility() != View.VISIBLE)) sv.post(() -> sv.setVisibility(View.VISIBLE));
+			}
+		} catch (Throwable ex) {
+			Guard.log("yuzey", ex);
+		}
+	}
+
 	/** Fermata bir öğeyi oynatmaya başlarken çağırır (BodyLayout.playItem). */
 	public static void seyirVideoPending(PlayableItem i, VideoView vv) {
 		if ((i == null) || !i.isVideo()) return;
@@ -5087,6 +5104,23 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		// kanal değişmiyordu). Yüzeyi kısa süre aç, kanal başlayınca yine gizlenir.
 		if (isRadioItem(i) && (vv != null) && vv.isSurfaceCreated()) return;
 		videoPendingUntil = SystemClock.uptimeMillis() + (isRadioItem(i) ? 2000 : 8000);
+		Deck.pendingItem = i;
+		if (vv != null) {
+			// Radyoda görüntü boyu 0 geldiği için yüzey sıfıra küçülmüş olabiliyor: o zaman hiç oluşmaz, kanal başlamazdı
+			fixSurface(vv, false);
+			vv.postDelayed(() -> {
+				if ((Deck.pendingItem == i) && !vv.isSurfaceCreated()) fixSurface(vv, true);
+			}, 1000);
+			vv.postDelayed(() -> { // yine oluşmadıysa bekleme, yayını başlat; yüzey gelince görüntü bağlanır
+				if ((Deck.pendingItem != i) || vv.isSurfaceCreated()) return;
+				try {
+					MainActivityDelegate.get(vv.getContext()).getMediaServiceBinder().playItem(i);
+				} catch (Throwable ex) {
+					Guard.log("kanal-baslat", ex);
+				}
+			}, 2200);
+			vv.postDelayed(vv::requestLayout, videoPendingUntil - SystemClock.uptimeMillis() + 50);
+		}
 		try {
 			View sv = (vv == null) ? null : vv.getVideoSurface();
 			if ((sv != null) && (sv.getVisibility() != View.VISIBLE)) sv.setVisibility(View.VISIBLE);
@@ -9372,7 +9406,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 			boolean anim = (t < 1.3f) || (Math.abs(speedTarget - speedShown) > 0.3f);
 			if (isShown()) {
-				if (anim || !Smooth.on(this)) postInvalidateDelayed(anim ? 16 : 60);
+				if (anim) postInvalidateOnAnimation();
+				else if (!Smooth.on(this)) postInvalidateDelayed(60);
 				else postInvalidateDelayed(60050 - System.currentTimeMillis() % 60000); // saat geride kalmasın
 			}
 		}
@@ -9997,14 +10032,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	private void open(int i, MainActivityDelegate a) {
 		switch (i) {
 			case 0 -> {
-				Deck.section = "tv";
-				openAddon("tv", a);
+				Deck.openSection(a, "tv");
 			}
 			case 1 -> Deck.openSection(a, "radio");
 			case 2 -> openYoutubeHome(a);
 			case 3 -> openWeb("https://www.google.com", a);
 			case 4 -> {
 				Deck.section = "any";
+				Deck.cover(a, "Favoriler");
 				a.showFragment(R.id.favorites_fragment);
 			}
 			case 5 -> a.showFragment(R.id.playlists_fragment);
@@ -10312,6 +10347,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		if (Deck.closeGrid()) return true; // kanal ızgarası açıksa önce o kapansın
 		ActivityFragment f = a.getActiveFragment();
 		if (f == null) return false;
+		if (Deck.loading && a.isVideoMode() && !(f instanceof HomeFragment)) { // açılmayan kanaldan listeye dön
+			Deck.pendingItem = null;
+			videoPendingUntil = 0;
+			BodyLayout lb = a.getBody();
+			if (lb != null) lb.setMode(BodyLayout.Mode.FRAME);
+			return true;
+		}
 		if (Deck.arcOn && a.isVideoMode() && !(f instanceof HomeFragment) && !isWeb(f)) {
 			// Liste gizli: radyoda ana ekranın küçük oynatıcısına dön, TV'de kapatıp dön
 			if (isRadioItem(a.getCurrentPlayable())) Dock.home(a);
@@ -13401,7 +13443,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			bar.setGravity(Gravity.CENTER_VERTICAL);
 			bar.setPadding(pad, pad, pad, pad);
 			bar.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-					new int[]{0x000B0B0C, 0xF00B0B0C}));
+					new int[]{0xFF070B18, 0xFF070B18}));
 			bar.setElevation(14 * d);
 			bar.setVisibility(View.GONE);
 
@@ -13413,19 +13455,19 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			pill.setPadding(pp, pp, pp, pp);
 			GradientDrawable pbg = new GradientDrawable();
 			pbg.setCornerRadius(pillH / 2f);
-			pbg.setColor(0xFF17181C);
-			pbg.setStroke((int) d, 0xFF2C2D33);
+			pbg.setColor(0xFF121A2E);
+			pbg.setStroke((int) d, 0x33FFFFFF);
 			pill.setBackground(pbg);
 
-			View back = circle(ctx, d, IC_BACK, 48, GOLD, 0xFF2A2418, GOLD, 2, v -> back(a));
+			View back = circle(ctx, d, IC_BACK, 48, 0xFFFFFFFF, 0xFF16203A, 0x807DB4E6, 1, v -> back(a));
 			pill.addView(back);
 			// Sürücüye yakın: Geri'nin hemen yanında Ana sayfa, onun yanında sesli asistan
-			View lhome = circle(ctx, d, IC_HOME, 48, 0xFFFFFFFF, 0xFF1F2025, 0xFF34353B, 1, v -> home(a));
+			View lhome = circle(ctx, d, IC_HOME, 48, 0xFFFFFFFF, 0xFF16203A, 0x807DB4E6, 1, v -> home(a));
 			lhome.setContentDescription("Ana sayfa");
 			var lhlp = new LinearLayout.LayoutParams((int) (48 * d), (int) (48 * d));
 			lhlp.setMargins((int) (6 * d), 0, 0, 0);
 			pill.addView(lhome, lhlp);
-			View lmic = circle(ctx, d, IC_MIC, 48, 0xFF111214, AMBER, AMBER, 1, v -> SeyirAi.voice(a));
+			View lmic = circle(ctx, d, IC_MIC, 48, 0xFFFFFFFF, 0xFF6D4FE0, 0xFFA78BFA, 1, v -> SeyirAi.voice(a));
 			lmic.setContentDescription("Sesli asistan");
 			var lmlp = new LinearLayout.LayoutParams((int) (48 * d), (int) (48 * d));
 			lmlp.setMargins((int) (6 * d), 0, 0, 0);
@@ -13460,19 +13502,19 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			};
 			bar.post(dtick[0]);
 
-			View add = circle(ctx, d, IC_ADD, 44, GOLD, 0xFF1F2025, 0xFF34353B, 1, v -> add(a));
-			View mic = circle(ctx, d, IC_MIC, 44, 0xFFFFFFFF, 0xFF1F2025, 0xFF34353B, 1,
+			View add = circle(ctx, d, IC_ADD, 44, 0xFFFFFFFF, 0xFF16203A, 0x807DB4E6, 1, v -> add(a));
+			View mic = circle(ctx, d, IC_MIC, 44, 0xFFFFFFFF, 0xFF16203A, 0x807DB4E6, 1,
 					v -> SeyirAi.voice(a));
 			// Liste / ızgara görünümü değiştirme düğmesi
 			LineIcon gridIcon = new LineIcon(IC_GRID, 0xFFFFFFFF, (int) (2 * d));
-			View grid = circle(ctx, d, IC_GRID, 44, 0xFFFFFFFF, 0xFF1F2025, 0xFF34353B, 1, v -> {
+			View grid = circle(ctx, d, IC_GRID, 44, 0xFFFFFFFF, 0xFF16203A, 0x807DB4E6, 1, v -> {
 				var prefs = a.getPrefs();
 				prefs.setGridViewPref(a, !prefs.getGridViewPref(a));
 				v.post(() -> v.getRootView().requestLayout());
 			});
 			((ImageView) grid).setImageDrawable(gridIcon);
 			// Ekranı böl: YouTube'da video solda / liste sağda; TV ve radyoda görüntü + liste
-			View splitBtn = circle(ctx, d, IC_SPLIT, 44, GOLD, 0xFF1F2025, 0xFF34353B, 1, v -> {
+			View splitBtn = circle(ctx, d, IC_SPLIT, 44, 0xFFFFFFFF, 0xFF16203A, 0x807DB4E6, 1, v -> {
 				if (isYoutube(a.getActiveFragment())) toggleYoutubeSplit(a);
 				else toggleSplit(a);
 			});
@@ -14284,7 +14326,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 				boolean webMin = show && isWeb(f);
 				if (home0) Deck.browseOff = false;
-				boolean arcU = Deck.arcOn && video && !home0 && !isWeb(f); // Ark kanal ekranı: alt çubuk yok
+				boolean arcU = (Deck.arcOn || Deck.loading) && video && !home0 && !isWeb(f); // Ark kanal ekranı: alt çubuk yok
 				boolean barShow = show && !webMin && !arcU;
 				boolean browser = show && WebBar.isBrowser(a, f);
 				wbar.update(browser);
@@ -14463,6 +14505,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if (!show) return;
 				CharSequence t = f.getTitle();
 				if (t == null) t = "";
+				if (Deck.goingTitle() != null) t = Deck.goingTitle();
 				if (!t.toString().contentEquals(title.getText())) title.setText(t);
 
 				BrowsableItem root = rootParent(f);
@@ -14786,6 +14829,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 																	boolean radio, boolean noPicture) {
 			BodyLayout b = a.getBody();
 			if ((b == null) || (p == null)) return;
+			if (SystemClock.uptimeMillis() < videoPendingUntil) return; // yeni kanal açılıyor: araya eski liste girmesin
 			if (radio && b.isVideoMode() && !p.equals(autoSplitItem)
 					&& (a.getActiveMediaLibFragment() != null)) {
 				autoSplitItem = p;
@@ -27613,15 +27657,22 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		/** Ana ekrandaki Radyo / Müzik kutusu: o bölümün klasörünü doğrudan aç. */
 		static void openSection(MainActivityDelegate a, String key) {
 			section = key;
-			a.showFragment(R.id.folders_fragment);
+			boolean tvs = "tv".equals(key);
+			String id = prefs(a.getContext()).getString(key, "");
+			cover(a, tvs ? "TV" : "music".equals(key) ? "Müzik" : "Radyo");
+			goKey = key;
+			goId = id;
+			goUntil = (tvs && id.isEmpty()) ? 0 : SystemClock.uptimeMillis() + 2500;
+			if (tvs) openAddonStatic(a, "tv");
+			else a.showFragment(R.id.folders_fragment);
 			try {
-				String id = prefs(a.getContext()).getString(key, "");
 				if (!id.isEmpty()) {
-					a.getLib().getItem(id).main().onSuccess(it -> {
+					a.getLib().getItem(id).main().onCompletion((it, err) -> {
 						if (it instanceof BrowsableItem bi) openIn(a, bi);
-						else findSection(a, key);
+						else if (!tvs) findSection(a, key);
+						else goUntil = 0;
 					});
-				} else findSection(a, key);
+				} else if (!tvs) findSection(a, key);
 			} catch (Throwable ex) {
 				Guard.log("deck-section", ex);
 			}
@@ -27640,6 +27691,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 							return;
 						}
 					}
+					goUntil = 0;
 				} catch (Throwable ex) {
 					Guard.log("deck-section", ex);
 				}
@@ -27660,15 +27712,36 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private static void openIn(MainActivityDelegate a, BrowsableItem bi, int n) {
 			a.getHandler().postDelayed(() -> {
 				try {
+					boolean tvs = "tv".equals(goKey);
 					if ((a.getActiveFragment() instanceof me.aap.fermata.ui.fragment.MediaLibFragment mf) && !mf.isHidden()
-							&& (mf.getView() != null) && (mf.getAdapter() != null)) {
+							&& (mf.getView() != null) && (mf.getAdapter() != null)
+							&& (tvs == mf.getClass().getSimpleName().startsWith("Tv"))) {
 						mf.openItem(bi);
-					} else if (n < 12) openIn(a, bi, n + 1);
+						goUntil = 0;
+						// Bu bölümden bir şey zaten çalıyorsa (ya da duraklatılmışsa) doğrudan oynatıcısı açılsın
+						var cb = a.getMediaSessionCallback();
+						PlayableItem c = (cb == null) ? null : cb.getCurrentItem();
+						if ((c != null) && (isTv(c) || isRadioItem(c)) && goKey.equals(type(c)) && hasPlayback(cb) && a.getBody().isFrameMode())
+							a.getBody().setMode(tvs ? BodyLayout.Mode.VIDEO : BodyLayout.Mode.BOTH);
+						a.getBody().requestLayout();
+					} else if (n < 40) openIn(a, bi, n + 1);
+					else goUntil = 0;
 				} catch (Throwable ex) {
+					goUntil = 0;
 					Guard.log("deck-section", ex);
 				}
-			}, 200);
+			}, (n == 0) ? 10 : 60);
 		}
+
+		private static String goKey = "", goId = "";
+		private static long goUntil;
+
+		/** Bölüme geçerken alt çubukta "Klasörler" gibi ara adlar yerine bölümün adı. */
+		static String goingTitle() {
+			if (SystemClock.uptimeMillis() >= goUntil) return null;
+			return "tv".equals(goKey) ? "TV" : "music".equals(goKey) ? "Müzik" : "Radyo";
+		}
+
 		private static PlayableItem fragItem;
 		private static final java.util.List<PlayableItem> items = new java.util.ArrayList<>();
 		private static final java.util.Map<String, android.graphics.Bitmap> logos = new java.util.HashMap<>();
@@ -27708,10 +27781,24 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 			lastFrag = fid;
 			boolean secOk = section.isEmpty() || "any".equals(section) || ((p != null) && section.equals(type(p)));
-			boolean on = (b != null) && land && secOk && (vv.getVisibility() == View.VISIBLE) && (p != null)
+			boolean pend = land && (pendingItem != null) && !same(pendingItem, p) && (SystemClock.uptimeMillis() < videoPendingUntil);
+			if ((pendingItem != null) && !pend) pendingItem = null;
+			if (!secOk && (b != null) && land && b.isVideoMode()) secOk = true; // tam ekranda liste yok: hep Ark
+			boolean wrong = !secOk && !pend && (b != null) && land && b.isBothMode() && (a.getActiveMediaLibFragment() != null);
+			if (wrong && (SystemClock.uptimeMillis() - wrongAt > 600)) { // başka bölüme geçildi: eski bölünmüş ekran yerine o bölümün Ark listesi
+				wrongAt = SystemClock.uptimeMillis();
+				vv.post(() -> {
+					if (b.isBothMode()) b.setMode(BodyLayout.Mode.FRAME);
+				});
+			}
+			if (loading != pend) {
+				loading = pend;
+				vv.post(vv::requestLayout);
+			}
+			boolean on = !pend && (b != null) && land && secOk && (vv.getVisibility() == View.VISIBLE) && (p != null)
 					&& ((radio && (b.isBothMode() || b.isVideoMode())) || (isTv && (b.isBothMode() || b.isVideoMode())))
 					&& (a.getActiveMediaLibFragment() != null);
-			listVisible(b, !on);
+			listVisible(b, !on && !pend && !wrong);
 			boolean wasArc = arc;
 			arc = on && (radio || p.isStream());
 			if (arcOn != arc) { // yan düğmeler ve alt çubuk yeni görünüme göre yerleşsin
@@ -27724,8 +27811,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (rv != null) {
 				rv.deck = on && radio;
 				rv.music = on && isMusic(p);
-				if (rv.plain != arc) {
-					rv.plain = arc;
+				boolean pl = arc || land;
+				PlayableItem w = pend ? pendingItem : null;
+				if ((rv.plain != pl) || (rv.wait != w)) {
+					rv.plain = pl;
+					rv.wait = w;
 					rv.invalidate();
 				}
 			}
@@ -28433,7 +28523,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		/** TV'de kartlar açıkken Fermata'nın sol üstteki yayın bilgisi sekmelerin altında kalmasın. */
 		static boolean covering() {
-			return (tv || arc) && shown && (root != null) && (root.getVisibility() == View.VISIBLE);
+			return loading || (tv || arc) && shown && (root != null) && (root.getVisibility() == View.VISIBLE);
 		}
 
 		private static void fill() {
@@ -28740,6 +28830,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		// ---- Ark tarzı kanal ekranı: kanallar yay şeklinde, "Tüm kanallar" ile yuvarlak ızgara ----
 		/** Radyo ya da canlı TV yay görünümünde (Dock: alt çubuk ve eski büyük düğmeler gizlenir). */
 		static boolean arcOn;
+		/** Açılmakta olan kanal; o sırada ekranda yalnız "açılıyor" yazar (eski ekranlar görünmez). */
+		static PlayableItem pendingItem;
+		static boolean loading;
+		private static long wrongAt;
 		private static boolean arc, gridOn, catHas;
 		private static FrameLayout arcLayer, gridPane;
 		private static ArcList arcView;
@@ -28756,7 +28850,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		/** Sol alttaki Geri / Ana sayfa / mikrofon: radyoda hep, TV'de kanallar görünürken. */
 		static boolean railShown() {
-			return arcOn && (!tv || shown);
+			return loading || (arcOn && (!tv || shown));
 		}
 
 		/** Geri tuşu: ızgara açıksa kapat. */
@@ -29032,7 +29126,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			// --- Izgara: üstte sekmeler (Deck'in kendi sekmeleri), altta ince oynatıcı
 			gridPane.setClickable(true);
 			gridPane.setBackgroundColor(tv ? 0xA8070B18 : 0xFF070B18);
-			gridView = new ChannelGrid(ctx, u, music, Deck::play);
+			gridView = new ChannelGrid(ctx, u, music, i -> {
+				if (i instanceof PlayableItem pi) play(pi);
+			});
 			int bar = (int) (92 * u);
 			var gl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
 			gl.setMargins((int) (88 * d), (int) (66 * d), (int) (12 * d), bar + (int) (20 * u));
@@ -29157,7 +29253,22 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		/** "1. TRT 1" → "TRT 1". */
 		static String cleanName(PlayableItem p) {
 			String n = p.getName();
-			return (n == null) ? "" : n.replaceFirst("^\\d+\\.\\s+", "");
+			if (n == null) return "";
+			String r = CLEAN.get(n);
+			if (r == null) {
+				if (CLEAN.size() > 2000) CLEAN.clear();
+				r = clean(n);
+				CLEAN.put(n, r);
+			}
+			return r;
+		}
+
+		private static final java.util.Map<String, String> CLEAN = new java.util.HashMap<>();
+
+		/** Baştaki sıra numarası ve dosya uzantısı (.mp3 gibi) görünmesin. */
+		private static String clean(String n) {
+			String r = n.replaceFirst("^\\d+\\.\\s+", "").replaceFirst("(?i)\\.(mp3|m4a|aac|flac|ogg|opus|wav|wma)$", "").trim();
+			return r.isEmpty() ? n : r;
 		}
 
 		/** Yuvarlak kanal logosu; logosu yoksa renkli daire ve baş harfler. */
@@ -29257,7 +29368,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					String t = md.getString(android.support.v4.media.MediaMetadataCompat.METADATA_KEY_TITLE);
 					String ar = md.getString(android.support.v4.media.MediaMetadataCompat.METADATA_KEY_ARTIST);
 					long du = md.getLong(android.support.v4.media.MediaMetadataCompat.METADATA_KEY_DURATION);
-					if ((t != null) && !t.trim().isEmpty()) n[0] = t.trim();
+					if ((t != null) && !t.trim().isEmpty()) n[0] = clean(t.trim());
 					if (ar != null) n[1] = ar.trim();
 					if (du > 0) n[2] = Wave.tm(du);
 					host.postInvalidate();
@@ -29414,6 +29525,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			private boolean drag, moving;
 			/** Halkadan sarma: 0..1, yoksa -1. */
 			private float seekF = -1f;
+			private long lastT;
 
 			private float ringAt(float x, float y) {
 				double a = Math.toDegrees(Math.atan2(y - getHeight() / 2f, x - x0 - 20 * u)) + 90;
@@ -29489,7 +29601,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			protected void onDraw(@NonNull Canvas c) {
 				float h = getHeight(), cy = h / 2f, st = stepY(), t = (SystemClock.uptimeMillis() - t0) / 1000f;
 				if (moving && !drag) {
-					pos += (target - pos) * 0.22f;
+					long nw = SystemClock.uptimeMillis();
+					float dt = Math.min(64, Math.max(1, nw - lastT));
+					lastT = nw;
+					pos += (target - pos) * (1f - (float) Math.exp(-dt / 85f)); // kare hızından bağımsız, akıcı
 					if (Math.abs(target - pos) < 0.004f) {
 						pos = target;
 						moving = false;
@@ -29515,12 +29630,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					p.setColor(0xFFFFFFFF);
 					c.drawCircle(dx + r * (float) Math.cos(an), cy + r * (float) Math.sin(an), (seekF >= 0 ? 17 : 13) * u, p);
 					if (cur != null) disc(c, p, cur, dx, cy, 114 * u * (0.7f + 0.3f * q0), q0, false, this);
-					p.setColor(0xFF070B18);
-					c.drawCircle(dx, cy, 16 * u, p);
-					p.setStyle(Paint.Style.STROKE);
-					p.setStrokeWidth(4 * u);
-					p.setColor(0x80FFFFFF);
-					c.drawCircle(dx, cy, 17 * u, p);
+					if ((cur != null) && (logos.get(cur.getId()) != null)) {
+						p.setColor(0xFF070B18);
+						c.drawCircle(dx, cy, 16 * u, p);
+						p.setStyle(Paint.Style.STROKE);
+						p.setStrokeWidth(4 * u);
+						p.setColor(0x80FFFFFF);
+						c.drawCircle(dx, cy, 17 * u, p);
+					}
 				} else if (!isTv) {
 					float dx = x0 + 20 * u, r = 128 * u;
 					p.setColor(0x6638BDF8);
@@ -29556,7 +29673,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					String nm = android.text.TextUtils.ellipsize(isMusic(pi) ? song(pi, this)[0] : cleanName(pi), new android.text.TextPaint(p), Math.max(10, right - tx), android.text.TextUtils.TruncateAt.END).toString();
 					c.drawText(nm, tx, cy + y + p.getTextSize() * 0.35f, p);
 				}
-				if (moving || (t < 1f)) postInvalidateDelayed(16);
+				if (moving || (t < 1f)) postInvalidateOnAnimation();
 			}
 
 			@Override
@@ -29670,13 +29787,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		interface Pick {
-			void on(PlayableItem p);
+			void on(Item p);
 		}
 
 		/** Yuvarlak kanal ızgarası (yalnız görünen kanallar yüklenir). */
 		static final class ChannelGrid extends android.widget.GridView {
 			private final float u;
-			private java.util.List<PlayableItem> it = new java.util.ArrayList<>();
+			private java.util.List<Item> it = new java.util.ArrayList<>();
 			private long t0;
 			private int first;
 			/** Şarkılar: kapak, ad, sanatçı ve süreli satırlar. */
@@ -29722,7 +29839,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					if (i < it.size()) pick.on(it.get(i));
 				});
 				setOnItemLongClickListener((g, v, i, id) -> {
-					if (i < it.size()) toggleFav(MainActivityDelegate.get(getContext()), it.get(i));
+					if ((i < it.size()) && (it.get(i) instanceof PlayableItem x)) toggleFav(MainActivityDelegate.get(getContext()), x);
 					return true;
 				});
 				setOnTouchListener((v, e) -> {
@@ -29731,7 +29848,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				});
 			}
 
-			void setItems(java.util.List<PlayableItem> l) {
+			void setItems(java.util.List<? extends Item> l) {
 				it = new java.util.ArrayList<>(l);
 				first = 0;
 				t0 = SystemClock.uptimeMillis();
@@ -29742,7 +29859,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			void intro(PlayableItem now) {
 				int s = 0;
 				for (int i = 0; i < it.size(); i++)
-					if (match(it.get(i), now)) {
+					if ((it.get(i) instanceof PlayableItem x) && match(x, now)) {
 						s = i;
 						break;
 					}
@@ -29760,8 +29877,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		static final class Cell extends View {
 			private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
 			private final ChannelGrid g;
-			PlayableItem pi;
+			Item pi;
 			int idx;
+			private LineIcon fic;
 
 			Cell(Context c, ChannelGrid g) {
 				super(c);
@@ -29784,10 +29902,39 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				float u = g.u, w = getWidth(), t = (SystemClock.uptimeMillis() - g.t0) / 1000f;
 				float q = stag(t, Math.min(12, Math.abs(idx - g.first)) * 0.8f);
 				float r = Math.min(56 * u, w * 0.44f) * (0.5f + 0.5f * q) * (isPressed() ? 0.92f : 1f);
+				if (!(pi instanceof PlayableItem)) { // klasör / kanal grubu
+					float x = w / 2f, y = 66 * u;
+					int a = (int) (255 * q);
+					DR.set(x - r, y - r, x + r, y + r);
+					p.setShader(null);
+					p.setStyle(Paint.Style.FILL);
+					p.setColor((a << 24) | 0x16203A);
+					c.drawRoundRect(DR, r * 0.42f, r * 0.42f, p);
+					p.setStyle(Paint.Style.STROKE);
+					p.setStrokeWidth(2 * u);
+					p.setColor((a / 2 << 24) | 0x7DB4E6);
+					c.drawRoundRect(DR, r * 0.42f, r * 0.42f, p);
+					p.setStyle(Paint.Style.FILL);
+					if (fic == null) fic = new LineIcon(bIcon, 0xFF38BDF8, Math.max(2, (int) (4 * u)));
+					fic.setType(bIcon);
+					fic.setColor((a << 24) | 0x38BDF8);
+					int k = (int) (r * 0.5f);
+					fic.setBounds((int) x - k, (int) y - k, (int) x + k, (int) y + k);
+					fic.draw(c);
+					p.setTypeface(Typeface.DEFAULT_BOLD);
+					p.setTextAlign(Paint.Align.CENTER);
+					p.setTextSize(21 * u);
+					p.setColor((a << 24) | 0xFFFFFF);
+					String fn = String.valueOf(pi.getName()).replaceFirst("^\\d+\\.\\s+", "");
+					c.drawText(android.text.TextUtils.ellipsize(fn, new android.text.TextPaint(p), w - 8 * u, android.text.TextUtils.TruncateAt.END).toString(), x, 156 * u, p);
+					if (t < 1.4f) postInvalidateOnAnimation();
+					return;
+				}
+				PlayableItem pi = (PlayableItem) this.pi;
 				boolean on = match(pi, cur);
 				if (g.rows) {
 					row(c, u, w, q, on);
-					if (t < 1.4f) postInvalidateDelayed(16);
+					if (t < 1.4f) postInvalidateOnAnimation();
 					return;
 				}
 				disc(c, p, pi, w / 2f, 66 * u, r, q, on, this);
@@ -29797,11 +29944,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				p.setColor(((int) (255 * q) << 24) | (on ? 0x38BDF8 : 0xFFFFFF));
 				String nm = android.text.TextUtils.ellipsize(cleanName(pi), new android.text.TextPaint(p), w - 8 * u, android.text.TextUtils.TruncateAt.END).toString();
 				c.drawText(nm, w / 2f, 156 * u, p);
-				if (t < 1.4f) postInvalidateDelayed(16);
+				if (t < 1.4f) postInvalidateOnAnimation();
 			}
 
 			private void row(Canvas c, float u, float w, float q, boolean on) {
 				int a = (int) (255 * q);
+				PlayableItem pi = (PlayableItem) this.pi;
 				c.save();
 				c.translate((1 - q) * 60 * u, 0);
 				float h = getHeight();
@@ -29847,57 +29995,103 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private static String bKey = "";
 		private static boolean bOk, bRows, bBuiltRows;
 		private static int bW, bH;
-		private static java.util.List<PlayableItem> bItems = new java.util.ArrayList<>();
+		private static java.util.List<Item> bItems = new java.util.ArrayList<>();
+		private static long coverUntil;
+
+		/** Bölüme geçerken: o bölümün Ark ekranı hemen (boş) gelsin, arada eski liste görünmesin. */
+		static void cover(MainActivityDelegate a, String name) {
+			try {
+				if (!(a.findViewById(android.R.id.content) instanceof FrameLayout fl) || SidePanel.on) return;
+				if (fl.getWidth() <= fl.getHeight() * 1.3f) return;
+				act = a;
+				browseOff = false;
+				float d = fl.getResources().getDisplayMetrics().density;
+				bItems = new java.util.ArrayList<>();
+				bKey = "";
+				bOk = false;
+				if ((bRoot == null) || (bRoot.getParent() != fl)) {
+					int bottom = (int) (80 * d);
+					bW = fl.getWidth();
+					bH = fl.getHeight() - bottom;
+					bBuiltRows = bRows;
+					buildBrowse(a, fl, bottom);
+				} else bGrid.setItems(bItems);
+				bTitle.setText(name);
+				bRoot.setVisibility(View.VISIBLE);
+				coverUntil = SystemClock.uptimeMillis() + 900;
+				fl.postDelayed(fl::requestLayout, 950);
+			} catch (Throwable ex) {
+				Guard.log("ark-gecis", ex);
+			}
+		}
 
 		static void browse(MainActivityDelegate a, FrameLayout fl, ActivityFragment f, boolean can, int bottom) {
 			try {
+				boolean base = can && !browseOff && !SidePanel.on && (fl.getWidth() > fl.getHeight() * 1.3f)
+						&& (f instanceof MediaLibFragment);
 				BrowsableItem par = null;
-				if (can && !browseOff && !SidePanel.on && (fl.getWidth() > fl.getHeight() * 1.3f) && (f instanceof MediaLibFragment mf) && (mf.getAdapter() != null)) {
+				if (base) {
 					ToolBarView tb = a.getToolBar();
 					View flt = (tb == null) ? null : tb.findViewById(me.aap.utils.R.id.tool_bar_filter);
-					if ((flt == null) || (flt.getVisibility() != View.VISIBLE)) par = mf.getAdapter().getParent();
+					if ((flt != null) && (flt.getVisibility() == View.VISIBLE)) base = false;
+					else if (((MediaLibFragment) f).getAdapter() != null) par = ((MediaLibFragment) f).getAdapter().getParent();
 				}
-				if (par == null) {
+				long now = SystemClock.uptimeMillis();
+				if (!base) {
+					if (!arcOn && !loading && (now < coverUntil)) return; // geçiş sürüyor
+					coverUntil = 0;
 					bKey = "";
 					bOk = false;
-				} else if (!par.getId().equals(bKey)) {
+					if ((bRoot != null) && (bRoot.getParent() == fl) && (bRoot.getVisibility() != View.GONE)) bRoot.setVisibility(View.GONE);
+					return;
+				}
+				// Bölümün klasörü açılana kadar ara klasörler (Klasörler, TV kökü) gösterilmesin
+				boolean going = (now < goUntil) && ((par == null) || goId.isEmpty() || !par.getId().equals(goId));
+				act = a;
+				if ((par != null) && !going && !par.getId().equals(bKey)) {
 					String key = par.getId();
 					bKey = key;
 					bOk = false;
 					par.getChildren().main().onSuccess(list -> {
 						try {
 							if (!key.equals(bKey)) return;
-							java.util.List<PlayableItem> ps = new java.util.ArrayList<>();
+							java.util.List<Item> ps = new java.util.ArrayList<>();
+							boolean rows = !list.isEmpty();
 							for (Object o : list) {
-								if (!(o instanceof PlayableItem pi) || !(isTv(pi) || isRadioItem(pi))) return; // klasör ya da video: eski liste
-								if (!ps.isEmpty() && (isMusic(pi) != isMusic(ps.get(0)))) return;
-								ps.add(pi);
+								if (!(o instanceof Item it)) continue;
+								ps.add(it);
+								if (!(it instanceof PlayableItem pi) || !isMusic(pi)) rows = false;
 							}
-							if (ps.isEmpty()) return;
-							bRows = isMusic(ps.get(0));
+							bRows = rows;
 							bItems = ps;
 							bOk = true;
-							if (bGrid != null) bGrid.setItems(ps);
+							if ((bGrid != null) && (bBuiltRows == rows)) {
+								bGrid.setItems(ps);
+								bGrid.intro(a.getCurrentPlayable());
+							}
 							fl.requestLayout();
 						} catch (Throwable ex) {
 							Guard.log("ark-liste", ex);
 						}
 					});
 				}
-				if (!bOk || (par == null)) {
-					if ((bRoot != null) && (bRoot.getParent() == fl) && (bRoot.getVisibility() != View.GONE)) bRoot.setVisibility(View.GONE);
-					return;
-				}
 				int w = fl.getWidth(), h = fl.getHeight() - bottom;
-				act = a;
-				if ((bRoot == null) || (bRoot.getParent() != fl) || (bW != w) || (bH != h) || (bBuiltRows != bRows)) {
+				if ((bRoot == null) || (bRoot.getParent() != fl) || (bW != w) || (bH != h) || (bOk && (bBuiltRows != bRows))) {
 					bBuiltRows = bRows;
 					bW = w;
 					bH = h;
+					CharSequence tt = (bTitle == null) ? "" : bTitle.getText();
 					buildBrowse(a, fl, bottom);
+					bTitle.setText(tt);
+					bRoot.setVisibility(View.VISIBLE);
+					bGrid.intro(a.getCurrentPlayable());
 				}
-				String n = par.getName();
-				if ((n != null) && !n.contentEquals(bTitle.getText())) bTitle.setText(n);
+				String n = going ? goingTitle() : (par == null) ? null : par.getName();
+				if (n != null) {
+					n = n.replaceFirst("^\\d+\\.\\s+", "");
+					if (!n.contentEquals(bTitle.getText())) bTitle.setText(n);
+				}
+				bIcon = f.getClass().getSimpleName().startsWith("Tv") ? IC_TV : "music".equals(section) ? IC_MUSIC : IC_LIST;
 				if (bRoot.getVisibility() != View.VISIBLE) {
 					bRoot.setVisibility(View.VISIBLE);
 					bGrid.intro(a.getCurrentPlayable());
@@ -29907,10 +30101,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 		}
 
+		private static int bIcon = IC_LIST;
+
 		private static void buildBrowse(MainActivityDelegate a, FrameLayout fl, int bottom) {
 			Context ctx = fl.getContext();
 			float d = ctx.getResources().getDisplayMetrics().density, u = unit(bW, bH);
-			if ((bRoot != null) && (bRoot.getParent() instanceof ViewGroup g)) g.removeView(bRoot);
+			// Eskisi, yenisi yerleşene kadar ekranda kalsın (arada eski liste görünmesin)
+			if ((bRoot != null) && (bRoot.getParent() instanceof ViewGroup g)) {
+				View old = bRoot;
+				if (old.getVisibility() == View.VISIBLE) g.postDelayed(() -> g.removeView(old), 50);
+				else g.removeView(old);
+			}
 			bRoot = new MenuGuard(ctx);
 			bRoot.setBackgroundColor(0xFF070B18);
 			bRoot.setClickable(true);
@@ -29935,9 +30136,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			var tl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (56 * d), Gravity.TOP);
 			tl.setMargins((int) (28 * d), (int) (6 * d), (int) (16 * d), 0);
 			bRoot.addView(top, tl);
-			bGrid = new ChannelGrid(ctx, u, bRows, pi -> {
+			bGrid = new ChannelGrid(ctx, u, bRows, it -> {
 				try {
-					a.getBody().playItem(pi);
+					if (it instanceof PlayableItem pi) a.getBody().playItem(pi);
+					else if ((it instanceof BrowsableItem bi) && (a.getActiveFragment() instanceof MediaLibFragment mf)) {
+						mf.openItem(bi);
+						fl.requestLayout();
+					}
 				} catch (Throwable ex) {
 					Guard.log("ark-liste-cal", ex);
 				}
@@ -29998,6 +30203,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		boolean cover;
 		/** Yay liste görünümü: yalnız düz zemin (logo ve düğmeler Deck'te). */
 		boolean plain;
+		PlayableItem wait;
 		private int accent = 0xFF8B5CF6, shownAccent = 0xFF8B5CF6;
 		private final Paint ip = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
 		private final android.graphics.Path clip = new android.graphics.Path();
@@ -30212,6 +30418,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			float t = (SystemClock.uptimeMillis() - t0) / 1000f;
 			if (plain) {
 				c.drawColor(0xFF070B18);
+				if (wait != null) {
+					float r0 = h * 0.15f;
+					Deck.disc(c, p, wait, w / 2f, h * 0.42f, r0, 1f, true, this);
+					txt.setTextAlign(Paint.Align.CENTER);
+					txt.setTypeface(Typeface.DEFAULT_BOLD);
+					txt.setTextSize(h * 0.05f);
+					txt.setColor(0xFFFFFFFF);
+					c.drawText(Deck.cleanName(wait) + " açılıyor…", w / 2f, h * 0.68f, txt);
+				}
 				return;
 			}
 			if (deck) {

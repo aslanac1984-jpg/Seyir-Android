@@ -921,3 +921,9 @@ patch("fermata/src/main/java/me/aap/fermata/ui/fragment/FoldersFragment.java",
       "\tpublic void addFolderPicker() {\n",
       "\tpublic void seyirAddM3u() {\n\t\taddFolderVfs(M3U_ID, R.string.m3u_playlist);\n\t}\n\n\tpublic void addFolderPicker() {\n",
       "seyirAddM3u")
+
+# Seyir: goruntusuz yayinda (radyo) olcu 0 gelince video yuzeyi 0 genislige kuculuyor, sonra TV kanali hic baslamiyordu
+patch("fermata/src/main/java/me/aap/fermata/ui/view/VideoView.java",
+      "\t\tfloat videoHeight = eng.getVideoHeight();\n",
+      "\t\tfloat videoHeight = eng.getVideoHeight();\n\t\tif ((videoWidth <= 0) || (videoHeight <= 0)) return; // seyirZeroSize\n",
+      "seyirZeroSize")
