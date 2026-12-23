@@ -25456,7 +25456,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						boolean full = hot.isEmpty();
 						java.util.Set<String> newHot = new java.util.HashSet<>();
 						for (String lg : ls) {
-							int st = scan(a, lg, team);
+							int st;
+							try { // bir lig sayfası yoksa (ör. kupa 404) diğer ligler yine taransın
+								st = scan(a, lg, team);
+							} catch (java.io.FileNotFoundException nf) {
+								continue;
+							}
 							if (st > 0) newHot.add(lg);
 							if (st == 2) live = true;
 							if (st == 3) soon = true;

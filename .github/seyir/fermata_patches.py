@@ -889,3 +889,22 @@ patch(SLG,
       "\tstatic void find(Context ctx, String rawName, Callback cb) {",
       "\tpublic static void find(Context ctx, String rawName, Callback cb) { // seyirLogosFindPublic",
       "seyirLogosFindPublic")
+
+# Seyir: VLC yeni yayini hazirlarken (setMedia) ana is parcacigi donuyordu (onceki ag yayini kapanirken
+# saniyelerce bekleyebiliyor) -> uygulama "yanit vermiyor" olup kapaniyordu. setMedia arka planda yapilir.
+VLE = "modules/vlc/src/main/java/me/aap/fermata/engine/vlc/VlcEngine.java"
+patch(VLE,
+      "\t\tthis.source = source.prepare();\n\t\tpendingPosition = -1;\n\t\tplayer.setMedia(media);\n\t\tsource.release();\n\t\tif (off > 0) player.setTime(off);\n\t\tlistener.onEnginePrepared(this);\n\t}\n",
+      "\t\tthis.source = source.prepare();\n\t\tpendingPosition = -1;\n"
+      "\t\tfinal Object prep = this.source; // seyirAsyncSetMedia\n"
+      "\t\tSEYIR_EXEC.execute(() -> {\n"
+      "\t\t\ttry {\n\t\t\t\tplayer.setMedia(media);\n\t\t\t} catch (Throwable ex) {\n\t\t\t\tandroid.util.Log.e(\"Seyir\", \"setMedia\", ex);\n\t\t\t}\n"
+      "\t\t\tSEYIR_MAIN.post(() -> {\n"
+      "\t\t\t\tsource.release();\n"
+      "\t\t\t\tif (this.source != prep) return; // bu arada baska kanal secildi\n"
+      "\t\t\t\tif (off > 0) player.setTime(off);\n"
+      "\t\t\t\tlistener.onEnginePrepared(this);\n"
+      "\t\t\t});\n\t\t});\n\t}\n\n"
+      "\tprivate static final java.util.concurrent.ExecutorService SEYIR_EXEC = java.util.concurrent.Executors.newSingleThreadExecutor();\n"
+      "\tprivate static final android.os.Handler SEYIR_MAIN = new android.os.Handler(android.os.Looper.getMainLooper());\n",
+      "seyirAsyncSetMedia")
