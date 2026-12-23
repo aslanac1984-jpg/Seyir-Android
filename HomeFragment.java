@@ -8826,6 +8826,20 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	/** Kokpit: iki yanda kartlar, ortada büyük hız göstergesi (TV çalınca yerine görüntü). */
 	// ==================== ARK (fütüristik) ana ekran ====================
 	private ArkDial arkDial;
+	private View[] arkCards;
+
+	/** Açılışta ve ana ekrana her dönüşte kartlar sırayla yerine gelir (düğmelerle birlikte). */
+	private void arkCardsIntro() {
+		if (arkCards == null) return;
+		int k = 0;
+		for (View v : arkCards) {
+			v.animate().cancel();
+			v.setAlpha(0f);
+			v.setTranslationX(dp(70));
+			v.animate().translationX(0).alpha(1f).setDuration(420).setStartDelay(200 + 150L * k++)
+					.setInterpolator(new android.view.animation.DecelerateInterpolator(2f)).start();
+		}
+	}
 	/** Ark yayındaki menü: Harita, Müzik, Radyo, TV, Telefon, Mesajlar, Favoriler, Ayarlar, Tümü (-1). */
 	private static final int[] ARK_ITEMS = {11, 9, 1, 0, 14, 15, 4, 7, -1};
 	private static final String[] ARK_HINTS = {"“Galatasaray maçı ne zaman?”", "“Eve git”", "“Mesajları oku”",
@@ -8871,7 +8885,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			} catch (Throwable ignore) {
 			}
 		});
-		row.addView(arkDial, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.5f));
+		row.addView(arkDial, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.53f));
 
 		// Sağ: oynatıcı, yol ve asistan kartları
 		LinearLayout right = col(ctx);
@@ -9043,13 +9057,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		hint.setText(ARK_HINTS[hi[0]++ % ARK_HINTS.length]);
 		hint.postDelayed(rot[0], 6000);
 
-		row.addView(right, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.5f));
+		row.addView(right, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.47f));
 		root.addView(row, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-		// Açılış: kartlar sağdan kayarak gelsin
-		right.setTranslationX(dp(60));
-		right.setAlpha(0f);
-		right.animate().translationX(0).alpha(1f).setDuration(520).setStartDelay(120)
-				.setInterpolator(new android.view.animation.DecelerateInterpolator(2f)).start();
+		arkCards = new View[]{media, go, ai};
 		return root;
 	}
 
@@ -9128,11 +9138,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			c.drawColor(0xFF070B18);
 			float d = getResources().getDisplayMetrics().density;
 			// Yıldızlar yalnız sol tarafın üst ve alt kenarında; yazıların ve kartların arkasında değil
-			for (int i = 0; i < 28; i++) {
-				p.setColor(((60 + (i % 4) * 30) << 24) | 0xFFFFFF);
-				float y = ((i * 83.7f) % 100f) / 100f * h * 0.09f + 4 * d;
+			java.util.Random rnd = new java.util.Random(11);
+			for (int i = 0; i < 26; i++) {
+				p.setColor(((60 + rnd.nextInt(110)) << 24) | 0xFFFFFF);
+				float x = rnd.nextFloat() * w * 0.5f, y = 4 * d + rnd.nextFloat() * h * 0.1f;
 				if (i % 2 == 1) y = h - y;
-				c.drawCircle(((i * 197.3f) % 100f) / 100f * w * 0.48f, y, (0.8f + (i % 3) * 0.3f) * d, p);
+				c.drawCircle(x, y, (0.6f + rnd.nextFloat() * 0.9f) * d, p);
 			}
 		}
 	}
@@ -9178,8 +9189,60 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private final float[] ix = new float[ARK_ITEMS.length], iy = new float[ARK_ITEMS.length];
 		private float speedTarget, speedShown, ir, step;
 		private int pressed = -1;
-		private final long t0 = SystemClock.uptimeMillis();
+		private long t0 = SystemClock.uptimeMillis();
+		private boolean covered;
 		private final float d;
+		private final android.view.ViewTreeObserver.OnPreDrawListener watch = () -> {
+			// Üstteki ekran (açılış, Telefon, Mesajlar, Tümü...) kapanınca düğmeler yeniden dizilsin
+			boolean cv = isCovered();
+			if (covered && !cv) intro();
+			covered = cv;
+			return true;
+		};
+
+		void intro() {
+			long now = SystemClock.uptimeMillis();
+			if ((introAt != 0) && (now - introAt < 500)) return;
+			introAt = t0 = now;
+			hf.arkCardsIntro();
+			invalidate();
+		}
+
+		private long introAt;
+
+		private boolean isCovered() {
+			View v = this;
+			while (v.getParent() instanceof ViewGroup g) {
+				float area = 0.6f * g.getWidth() * g.getHeight();
+				int at = g.indexOfChild(v);
+				for (int k = 0; k < g.getChildCount(); k++) {
+					View o = g.getChildAt(k);
+					if ((o == v) || (o.getVisibility() != VISIBLE) || (o.getBackground() == null) || (o.getAlpha() < 0.6f)) continue;
+					if ((k < at) && (o.getZ() <= v.getZ())) continue;
+					if ((float) o.getWidth() * o.getHeight() >= area) return true;
+				}
+				v = g;
+			}
+			return false;
+		}
+
+		@Override
+		protected void onAttachedToWindow() {
+			super.onAttachedToWindow();
+			getViewTreeObserver().addOnPreDrawListener(watch);
+		}
+
+		@Override
+		protected void onDetachedFromWindow() {
+			getViewTreeObserver().removeOnPreDrawListener(watch);
+			super.onDetachedFromWindow();
+		}
+
+		@Override
+		public void onVisibilityAggregated(boolean vis) {
+			super.onVisibilityAggregated(vis);
+			if (vis) post(this::intro); // başka bölümden ana ekrana dönüş
+		}
 
 		ArkDial(Context c, HomeFragment hf) {
 			super(c);
@@ -9209,27 +9272,30 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			float t = (SystemClock.uptimeMillis() - t0) / 1000f;
 			float intro = Math.min(1f, t / 0.9f);
 			float ease = 1f - (float) Math.pow(1f - intro, 3);
-			float rg = Math.min(h * 0.30f, w * 0.23f);
-			float ri = rg * 1.72f;
-			ir = Math.max(20 * d, Math.min(30 * d, rg * 0.2f));
-			// Düğmeler dikeyde eşit aralıklı: uçlarda yazılar komşu düğmenin üstüne binmesin
+			float rg = Math.min(h * 0.30f, w * 0.235f);
+			// Menü, ekranın bütün yüksekliğini kullanan uzun bir yay: düğmeler büyük, aralıkları eşit
 			int n = ARK_ITEMS.length;
-			float ymax = Math.min(ri * 0.96f, h / 2f - ir - 8 * d);
+			float half = h / 2f - 8 * d;
+			ir = Math.min(38 * d, half / 1.115f * 0.115f);
+			float ymax = Math.min(half - ir, rg * 2.6f);
 			step = 2 * ymax / (n - 1);
 			ir = Math.min(ir, step * 0.46f);
-			float cx = Math.max(rg + 24 * d, w - ri - ir - 92 * d);
+			float ri = Math.max(rg * 1.72f, rg * 1.40f + ir + 4 * d), ry = ymax / 0.96f;
+			float cx = Math.max(rg * 1.38f + 2 * d, w - ri - ir - 100 * d);
 			float cy = h / 2f;
 			// Halkalar (yavaşça dönen kesikli halka)
 			p.setStyle(Paint.Style.STROKE);
 			p.setStrokeWidth(1.5f * d);
-			for (int k = 0; k < 3; k++) {
+			for (int k = 0; k < 2; k++) {
 				p.setColor(((int) ((0.25f - k * 0.07f) * 255) << 24) | 0x38BDF8);
-				c.drawCircle(cx, cy, rg * (1.22f + k * 0.26f), p);
+				c.drawCircle(cx, cy, rg * (1.22f + k * 0.18f), p);
 			}
+			p.setColor(0x4038BDF8);
+			c.drawArc(new android.graphics.RectF(cx - ri, cy - ry, cx + ri, cy + ry), -80, 160 * ease, false, p);
 			p.setColor(0x5538BDF8);
 			p.setStrokeWidth(2.5f * d);
 			p.setPathEffect(new android.graphics.DashPathEffect(new float[]{6 * d, 14 * d}, t * 12 * d));
-			c.drawCircle(cx, cy, rg * 1.36f, p);
+			c.drawCircle(cx, cy, rg * 1.31f, p);
 			p.setPathEffect(null);
 			// Hız yayı (0-200 km/s, 270°)
 			speedShown += (speedTarget - speedShown) * 0.15f;
@@ -9274,34 +9340,36 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			String line = clock + ((Extra.tripKm >= 0.5f) ? String.format(TR, "  ·  Bugün %.0f km", Extra.tripKm) : "");
 			c.drawText(line, cx, cy + rg * 0.72f, tp);
 			// Yay menü
-			double a0 = Math.asin(-ymax / ri);
 			for (int k = 0; k < n; k++) {
-				float fk = Math.max(0f, Math.min(1f, ease * 1.3f - k * 0.04f));
-				double a = Math.asin((k * step - ymax) / ri);
-				a = a * fk + a0 * (1 - fk);
-				float x = cx + (float) Math.cos(a) * ri, y = cy + (float) Math.sin(a) * ri;
-				ix[k] = x;
-				iy[k] = y;
+				// Sırayla: her düğme göstergeden çıkıp yerine oturur, hafifçe büyüyüp durulur
+				float q = Math.max(0f, Math.min(1f, (t - 0.12f - k * 0.075f) / 0.42f));
+				float fk = 1f - (float) Math.pow(1f - q, 3);
+				float pop = 0.4f + 0.6f * fk + 0.14f * (float) Math.sin(Math.PI * q);
+				double a = Math.asin((k * step - ymax) / ry);
+				ix[k] = cx + (float) Math.cos(a) * ri;
+				iy[k] = cy + (float) Math.sin(a) * ry;
+				if (q <= 0f) continue;
+				float x = cx + (ix[k] - cx) * (0.55f + 0.45f * fk), y = cy + (iy[k] - cy) * (0.55f + 0.45f * fk);
 				boolean pr = k == pressed;
-				float r = ir * (pr ? 1.12f : 1f);
-				p.setColor(pr ? 0x4038BDF8 : 0x14FFFFFF);
+				float r = ir * pop * (pr ? 1.12f : 1f);
+				p.setColor(pr ? 0xFF1B5C80 : ((int) (255 * fk) << 24) | 0x16203A);
 				c.drawCircle(x, y, r, p);
 				p.setStyle(Paint.Style.STROKE);
 				p.setStrokeWidth(1.5f * d);
-				p.setColor(pr ? 0xFF38BDF8 : 0x30FFFFFF);
+				p.setColor(pr ? 0xFF38BDF8 : ((int) (0x80 * fk) << 24) | 0x7DB4E6);
 				c.drawCircle(x, y, r, p);
 				p.setStyle(Paint.Style.FILL);
-				int s = (int) (r * 1.0f);
+				int s = (int) (r * 1.08f);
 				icons[k].setBounds((int) (x - s / 2f), (int) (y - s / 2f), (int) (x + s / 2f), (int) (y + s / 2f));
 				icons[k].setAlpha((int) (255 * fk));
 				icons[k].draw(c);
 				tp.setTextAlign(Paint.Align.LEFT);
 				tp.setTypeface(Typeface.DEFAULT_BOLD);
-				tp.setTextSize(Math.max(14 * d, ir * 0.52f));
+				tp.setTextSize(Math.max(14 * d, Math.min(17 * d, ir * 0.52f)));
 				tp.setColor(((int) (0xF2 * fk) << 24) | 0xFFFFFF);
 				c.drawText(label(ARK_ITEMS[k]), x + r + 10 * d, y + tp.getTextSize() * 0.35f, tp);
 			}
-			boolean anim = (intro < 1f) || (Math.abs(speedTarget - speedShown) > 0.3f);
+			boolean anim = (t < 1.3f) || (Math.abs(speedTarget - speedShown) > 0.3f);
 			if (isShown()) {
 				if (anim || !Smooth.on(this)) postInvalidateDelayed(anim ? 16 : 60);
 				else postInvalidateDelayed(60050 - System.currentTimeMillis() % 60000); // saat geride kalmasın
@@ -28821,9 +28889,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				}
 				c.restore();
 			} else {
-				p.setColor(accent);
+				p.setColor(mix(accent, 0xFF0B1020, 0.4f)); // gece göz almasın
 				c.drawRoundRect(r, rad, rad, p);
-				LineIcon ic = new LineIcon(IC_MUSIC, 0xFFFFFFFF, Math.max(2, (int) (dw * 0.02f)));
+				LineIcon ic = new LineIcon(label.contains("RADYO") ? IC_RADIO : IC_MUSIC, 0xFFFFFFFF, Math.max(2, (int) (dw * 0.02f)));
 				int q = (int) (dw * 0.2f);
 				ic.setBounds((int) cx - q, (int) cy - q, (int) cx + q, (int) cy + q);
 				ic.draw(c);
