@@ -27002,7 +27002,23 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		static void poke() {
 			hideAt = SystemClock.uptimeMillis() + 6000;
+			if (root != null) {
+				root.removeCallbacks(HIDE);
+				root.postDelayed(HIDE, 6100);
+			}
 		}
+
+		/** TV'de süre dolunca kartları ve yazıları kendiliğinden sakla (ekran yenilenmesini beklemeden). */
+		private static final Runnable HIDE = () -> {
+			try {
+				if (!tv || (root == null)) return;
+				long left = hideAt - SystemClock.uptimeMillis();
+				if (left > 0) root.postDelayed(Deck.HIDE, left + 50);
+				else setShown(false);
+			} catch (Throwable ex) {
+				Guard.log("deck-hide", ex);
+			}
+		};
 
 		private static boolean same(PlayableItem x, PlayableItem y) {
 			if ((x == null) || (y == null)) return x == y;
