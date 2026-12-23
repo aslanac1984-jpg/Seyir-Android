@@ -4997,7 +4997,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		// Radyo (görüntüsü olmayan yayın): küçük ekrana oynatıcı yüzeyi (VideoView) KONMAZ, yalnızca
 		// animasyon. Önceden radyo için de yüzey açılıyordu; ana sayfadan çıkınca oynatıcı o yüzeye
 		// bağlı kalıyor, sonra TV kanalı seçilince açılmıyor ve radyo çalmaya devam ediyordu.
-		boolean radioOnly = visible && !yt && !vid && (p != null) && p.isStream();
+		boolean radioOnly = visible && !yt && !vid && (p != null) && (p.isStream() || Deck.isMusic(p)); // şarkılar da küçük ekranda
 		if (visible) pollYtMusic(a);
 		// YT Müzik Fermata'nın oynatıcısında değil, kendi sayfasında çalıyor: Fermata'da çalan yoksa
 		// küçük ekranda onun kartı (dokununca YT Müzik'e döner, X ile durur)
@@ -5715,6 +5715,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		if (rv.artKey == p) return;
 		rv.artKey = p;
 		rv.setArt(null, false);
+		if (Deck.isMusic(p)) { // şarkı: albüm kapağı, adı ve "MÜZİKLERİM"
+			rv.setLabel("MÜZİKLERİM");
+			Deck.logoFor(p, b -> {
+				if (rv.artKey == p) rv.setArt(b, false);
+			});
+			return;
+		}
+		rv.setLabel("CANLI RADYO");
 		try {
 			p.getIconUri().main().onSuccess(uri -> {
 				if ((uri == null) || "android.resource".equals(uri.getScheme()) || (rv.artKey != p)) return;
@@ -26999,13 +27007,21 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		private static void openIn(MainActivityDelegate a, BrowsableItem bi) {
+			openIn(a, bi, 0);
+		}
+
+		/** Bölüm sayfası hazır olana kadar birkaç kez dene, sonra klasörü aç. */
+		private static void openIn(MainActivityDelegate a, BrowsableItem bi, int n) {
 			a.getHandler().postDelayed(() -> {
 				try {
-					if (a.getActiveFragment() instanceof me.aap.fermata.ui.fragment.MediaLibFragment mf) mf.openItem(bi);
+					if ((a.getActiveFragment() instanceof me.aap.fermata.ui.fragment.MediaLibFragment mf) && !mf.isHidden()
+							&& (mf.getView() != null) && (mf.getAdapter() != null)) {
+						mf.openItem(bi);
+					} else if (n < 12) openIn(a, bi, n + 1);
 				} catch (Throwable ex) {
 					Guard.log("deck-section", ex);
 				}
-			}, 150);
+			}, 200);
 		}
 		private static PlayableItem fragItem;
 		private static final java.util.List<PlayableItem> items = new java.util.ArrayList<>();
@@ -27394,7 +27410,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			lastBottom = bottom;
 			int tb = (tabs == null) ? 0 : tabs.getBottom();
 			int cbt = ((catSc != null) && (catSc.getVisibility() == View.VISIBLE)) ? catSc.getBottom() : 0;
-			int top = (tb <= 0) ? (int) (100 * d) : Math.max(tb, cbt) + (int) (10 * d);
+			int top = (tb <= 0) ? (int) (92 * d) : Math.max(tb, cbt) + (int) (6 * d);
 			int avail = h - bottom - strip - top - (int) (10 * d);
 			int hh = Math.max((int) (h * 0.16f), avail);
 			var lp = (FrameLayout.LayoutParams) hero.getLayoutParams();
@@ -27412,8 +27428,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			clp.width = Math.min(w - hh - (int) (72 * d), (int) (w * 0.55f));
 			clp.height = hh;
 			col.setLayoutParams(clp);
-			heroTitle.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, hh * 0.17f);
-			heroSub.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, hh * 0.09f);
+			heroTitle.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, hh * 0.2f);
+			heroSub.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, hh * 0.11f);
 			heroWave.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (hh * 0.27f)));
 			int bs = (int) (hh * 0.26f);
 			ViewGroup ctl = (ViewGroup) col.getChildAt(3);
