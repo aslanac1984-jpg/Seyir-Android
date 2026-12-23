@@ -9372,15 +9372,21 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 	private void open(int i, MainActivityDelegate a) {
 		switch (i) {
-			case 0 -> openAddon("tv", a);
-			case 1 -> a.showFragment(R.id.folders_fragment);
+			case 0 -> {
+				Deck.section = "tv";
+				openAddon("tv", a);
+			}
+			case 1 -> Deck.openSection(a, "radio");
 			case 2 -> openYoutubeHome(a);
 			case 3 -> openWeb("https://www.google.com", a);
-			case 4 -> a.showFragment(R.id.favorites_fragment);
+			case 4 -> {
+				Deck.section = "any";
+				a.showFragment(R.id.favorites_fragment);
+			}
 			case 5 -> a.showFragment(R.id.playlists_fragment);
 			case 6 -> openAssistant(a);
 			case 8 -> openPhoneApps(a);
-			case 9 -> a.showFragment(R.id.folders_fragment);
+			case 9 -> Deck.openSection(a, "music");
 			case 10 -> {
 				// Telefonda: YouTube Müzik uygulamasının kendisi açılır (şarkı seçmek için);
 				// araçta: Seyir'in büyük müzik ekranı (uygulama arkada çalar)
@@ -26942,7 +26948,65 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private static long hideAt;
 		private static int lastW, lastH, cardW, cardH, gap, loadGen, lastScroll = -1;
 		/** Çalan yayının başlatıldığı bölüm: kullanıcı başka bölüme (ör. radyo çalarken TV'ye) geçerse liste görünsün. */
-		private static int playFrag, lastFrag;
+		private static int playFrag, lastFrag, lastStrip, lastBottom;
+		/** Kullanıcının girdiği bölüm (radio / music / tv / any): radyo çalarken Müzik'e girince müzik listesi görünür. */
+		static String section = "";
+
+		static String type(PlayableItem p) {
+			return isTv(p) ? "tv" : isMusic(p) ? "music" : "radio";
+		}
+
+		/** Ana ekrandaki Radyo / Müzik kutusu: o bölümün klasörünü doğrudan aç. */
+		static void openSection(MainActivityDelegate a, String key) {
+			section = key;
+			a.showFragment(R.id.folders_fragment);
+			try {
+				String id = prefs(a.getContext()).getString(key, "");
+				if (!id.isEmpty()) {
+					a.getLib().getItem(id).main().onSuccess(it -> {
+						if (it instanceof BrowsableItem bi) openIn(a, bi);
+						else findSection(a, key);
+					});
+				} else findSection(a, key);
+			} catch (Throwable ex) {
+				Guard.log("deck-section", ex);
+			}
+		}
+
+		private static void findSection(MainActivityDelegate a, String key) {
+			a.getLib().getFolders().getChildren().main().onSuccess(list -> {
+				try {
+					for (Object o : list) {
+						if (!(o instanceof BrowsableItem bi)) continue;
+						String n = norm(bi.getName());
+						boolean hit = "music".equals(key) ? (n.contains("muzik") || n.contains("music") || n.contains("sarki"))
+								: (n.contains("radyo") || n.contains("radio"));
+						if (hit) {
+							openIn(a, bi);
+							return;
+						}
+					}
+				} catch (Throwable ex) {
+					Guard.log("deck-section", ex);
+				}
+			});
+		}
+
+		private static String norm(String s) {
+			if (s == null) return "";
+			return s.toLowerCase(new java.util.Locale("tr")).replace('ü', 'u').replace('ı', 'i').replace('ş', 's').replace('ğ', 'g')
+					.replace('ö', 'o').replace('ç', 'c');
+		}
+
+		private static void openIn(MainActivityDelegate a, BrowsableItem bi) {
+			a.getHandler().postDelayed(() -> {
+				try {
+					if (a.getActiveFragment() instanceof me.aap.fermata.ui.fragment.MediaLibFragment mf) mf.openItem(bi);
+				} catch (Throwable ex) {
+					Guard.log("deck-section", ex);
+				}
+			}, 150);
+		}
 		private static PlayableItem fragItem;
 		private static final java.util.List<PlayableItem> items = new java.util.ArrayList<>();
 		private static final java.util.Map<String, android.graphics.Bitmap> logos = new java.util.HashMap<>();
@@ -26975,12 +27039,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				fid = (af == null) ? 0 : af.getFragmentId();
 			} catch (Throwable ignore) {
 			}
-			if (!same(p, fragItem)) { // yeni yayın: bulunduğu bölümde kartlar açılsın
+			if (!same(p, fragItem)) { // yeni yayın: kartlar onun türüne göre açılsın
 				fragItem = p;
 				playFrag = fid;
+				if (p != null) section = type(p);
 			}
 			lastFrag = fid;
-			boolean on = (b != null) && land && (fid == playFrag) && (vv.getVisibility() == View.VISIBLE) && (p != null)
+			boolean secOk = section.isEmpty() || "any".equals(section) || ((p != null) && section.equals(type(p)));
+			boolean on = (b != null) && land && secOk && (vv.getVisibility() == View.VISIBLE) && (p != null)
 					&& ((radio && b.isBothMode()) || (isTv && (b.isBothMode() || b.isVideoMode())))
 					&& (a.getActiveMediaLibFragment() != null);
 			listVisible(b, !on);
@@ -27005,7 +27071,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (changed || sizeCh) {
 				cur = p;
 				if (changed) remember(a, p);
-				if (sizeCh) layout(vv);
+				if (sizeCh) {
+					layout(vv);
+					if (music) root.post(() -> layoutHero(lastW, lastH, lastStrip, lastBottom));
+				}
 				if ((src == null) || !inList(p)) load(p.getParent());
 				else {
 					mark();
@@ -27321,7 +27390,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			hero.setVisibility(music ? View.VISIBLE : View.GONE);
 			if (!music) return;
 			float d = hero.getResources().getDisplayMetrics().density;
-			int top = (int) (104 * d);
+			lastStrip = strip;
+			lastBottom = bottom;
+			int tb = (tabs == null) ? 0 : tabs.getBottom();
+			int cbt = ((catSc != null) && (catSc.getVisibility() == View.VISIBLE)) ? catSc.getBottom() : 0;
+			int top = (tb <= 0) ? (int) (100 * d) : Math.max(tb, cbt) + (int) (10 * d);
 			int avail = h - bottom - strip - top - (int) (10 * d);
 			int hh = Math.max((int) (h * 0.16f), avail);
 			var lp = (FrameLayout.LayoutParams) hero.getLayoutParams();
@@ -27572,7 +27645,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			int w = vv.getWidth(), h = vv.getHeight();
 			lastW = w;
 			lastH = h;
-			cardH = tv ? (int) (h * 0.22f) : music ? (int) (h * 0.26f) : (int) (h * 0.30f);
+			cardH = tv ? (int) (h * 0.22f) : music ? (int) (h * 0.22f) : (int) (h * 0.30f);
 			cardW = tv ? (int) (cardH * 1.75f) : cardH;
 			gap = (int) (cardW * 0.18f);
 			int strip = (int) (cardH * 1.35f);
@@ -27661,6 +27734,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						}
 					}
 					catSc.setVisibility(View.VISIBLE);
+					if (music) root.post(() -> layoutHero(lastW, lastH, lastStrip, lastBottom));
 					catSc.setAlpha(0f);
 					catSc.animate().alpha(1f).setDuration(250).start();
 				} catch (Throwable ex) {
@@ -27697,7 +27771,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xE6574A96, 0xE61A1430});
 			bg.setCornerRadius(cardH * 0.16f);
 			c.setBackground(bg);
-			int logoH = tv ? (int) (cardH * 0.60f) : music ? (int) (cardH * 0.66f) : (int) (cardH * 0.56f);
+			int logoH = tv ? (int) (cardH * 0.60f) : isMusic(pi) ? (int) (cardH * 0.66f) : (int) (cardH * 0.56f);
 			int logoW = tv ? (int) (cardW * 0.80f) : logoH;
 			FrameLayout box = new FrameLayout(ctx);
 			GradientDrawable plate = new GradientDrawable();
@@ -27706,13 +27780,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			box.setBackground(plate);
 			box.setClipToOutline(true);
 			ImageView iv = new ImageView(ctx);
-			iv.setScaleType(music ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
-			int pd = music ? 0 : (int) (logoH * 0.08f);
+			boolean mus = isMusic(pi);
+			iv.setScaleType(mus ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
+			int pd = mus ? 0 : (int) (logoH * 0.08f);
 			iv.setPadding(pd, pd, pd, pd);
-			if (music) box.setBackground(noteArt(pi.getName()));
+			if (mus) box.setBackground(noteArt(pi.getName()));
 			box.addView(iv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 			TextView ini = new TextView(ctx);
-			ini.setText(music ? "" : initials(pi.getName()));
+			ini.setText(isMusic(pi) ? "" : initials(pi.getName()));
 			ini.setTextColor(0xFF3B2F6E);
 			ini.setTypeface(Typeface.DEFAULT_BOLD);
 			ini.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, logoH * 0.36f);
@@ -28469,6 +28544,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			PlayableItem cur = cb.getCurrentItem();
 			int st = cb.getPlaybackState().getState();
 			long now = SystemClock.uptimeMillis();
+			if ((cur != null) && !cur.isStream()) { // telefondaki şarkı çalıyor: radyoya geri dönme
+				want = null;
+				tries = 0;
+				return;
+			}
 			if ((cur != null) && cur.isStream() && !isWeb(cb.getEngine())) {
 				if (isRadioItem(cur)) lastRadio = cur;
 				if (st == android.support.v4.media.session.PlaybackStateCompat.STATE_PLAYING) {
