@@ -14029,6 +14029,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (vv == null) return;
 			View info = vv.getVideoInfoView();
 			if (info == null) return;
+			if (Deck.covering()) {
+				if (info.getAlpha() != 0f) info.setAlpha(0f);
+				return;
+			}
 			if (barShown) {
 				java.util.List<String> texts = new java.util.ArrayList<>();
 				collectTexts(info, texts);
@@ -26903,7 +26907,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private static MainActivityDelegate act;
 		private static FrameLayout root;
 		private static android.widget.HorizontalScrollView sc;
-		private static LinearLayout row, tabs, titleBox;
+		private static LinearLayout row, tabs, titleBox, cats;
+		private static android.widget.HorizontalScrollView catSc;
+		private static int catGen;
 		private static TextView title;
 		private static View scrim;
 		private static BrowsableItem src;
@@ -27077,6 +27083,23 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			tlp.topMargin = (int) (12 * d);
 			root.addView(tabs, tlp);
 
+			// Kategoriler (Ulusal, Haber, Spor, Çocuk…): aynı kaynaktaki diğer gruplar
+			catSc = new android.widget.HorizontalScrollView(ctx);
+			catSc.setHorizontalScrollBarEnabled(false);
+			catSc.setOverScrollMode(View.OVER_SCROLL_NEVER);
+			cats = new LinearLayout(ctx);
+			cats.setOrientation(LinearLayout.HORIZONTAL);
+			catSc.addView(cats);
+			catSc.setOnTouchListener((v, e) -> {
+				poke();
+				return false;
+			});
+			FrameLayout.LayoutParams clp0 = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
+			clp0.leftMargin = (int) (16 * d);
+			clp0.topMargin = (int) (60 * d);
+			catSc.setVisibility(View.GONE);
+			root.addView(catSc, clp0);
+
 			titleBox = new LinearLayout(ctx);
 			titleBox.setOrientation(LinearLayout.HORIZONTAL);
 			titleBox.setGravity(Gravity.CENTER_VERTICAL);
@@ -27115,7 +27138,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			row.setClipChildren(false);
 			row.setClipToPadding(false);
 			sc.addView(row, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
-			sc.setOnScrollChangeListener((v, x, y, ox, oy) -> scaleCards());
+			sc.setOnScrollChangeListener((v, x, y, ox, oy) -> {
+				try {
+					scaleCards();
+				} catch (Throwable ex) {
+					Guard.log("deck-scale", ex);
+				}
+			});
 			sc.setOnTouchListener((v, e) -> {
 				poke();
 				int ac = e.getActionMasked();
@@ -27146,7 +27175,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			int w = vv.getWidth(), h = vv.getHeight();
 			lastW = w;
 			lastH = h;
-			cardH = tv ? (int) (h * 0.19f) : (int) (h * 0.30f);
+			cardH = tv ? (int) (h * 0.22f) : (int) (h * 0.30f);
 			cardW = tv ? (int) (cardH * 1.75f) : cardH;
 			gap = (int) (cardW * 0.18f);
 			int strip = (int) (cardH * 1.35f);
@@ -27172,17 +27201,79 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			int g = ++loadGen;
 			try {
 				par.getChildren().main().onSuccess(list -> {
-					if (g != loadGen) return;
-					items.clear();
-					for (Object o : list) {
-						if (o instanceof PlayableItem pi) items.add(pi);
-						if (items.size() >= 250) break;
+					try {
+						if (g != loadGen) return;
+						items.clear();
+						for (Object o : list) {
+							if (o instanceof PlayableItem pi) items.add(pi);
+							if (items.size() >= 250) break;
+						}
+						fill();
+						loadCats(par);
+					} catch (Throwable ex) {
+						Guard.log("deck-fill", ex);
 					}
-					fill();
 				});
 			} catch (Throwable ex) {
 				Guard.log("deck-load", ex);
 			}
+		}
+
+		private static void loadCats(BrowsableItem par) {
+			if (cats == null) return;
+			int g = ++catGen;
+			cats.removeAllViews();
+			catSc.setVisibility(View.GONE);
+			BrowsableItem up;
+			try {
+				up = isFav(par) ? null : par.getParent();
+			} catch (Throwable ex) {
+				up = null;
+			}
+			if (up == null) return;
+			up.getChildren().main().onSuccess(list -> {
+				try {
+					if ((g != catGen) || (cats == null)) return;
+					java.util.List<BrowsableItem> bs = new java.util.ArrayList<>();
+					for (Object o : list) if (o instanceof BrowsableItem bi) bs.add(bi);
+					if (bs.size() < 2) return;
+					Context ctx = cats.getContext();
+					float d = ctx.getResources().getDisplayMetrics().density;
+					for (BrowsableItem bi : bs) {
+						TextView t = pill(ctx, bi.getName(), d);
+						t.setTextSize(14);
+						t.setPadding((int) (16 * d), (int) (6 * d), (int) (16 * d), (int) (6 * d));
+						boolean on = bi.getId().equals(par.getId());
+						GradientDrawable gd = new GradientDrawable();
+						gd.setCornerRadius(18 * d);
+						gd.setColor(on ? 0xE6A78BFA : 0x4D000000);
+						if (!on) gd.setStroke((int) d, 0x33FFFFFF);
+						t.setBackground(gd);
+						t.setTextColor(on ? 0xFF111111 : 0xFFEEEEEE);
+						t.setOnClickListener(v -> {
+							poke();
+							load(bi);
+						});
+						LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+						lp.rightMargin = (int) (8 * d);
+						cats.addView(t, lp);
+						if (on) {
+							View tv0 = t;
+							catSc.post(() -> catSc.smoothScrollTo(Math.max(0, tv0.getLeft() - (int) (40 * d)), 0));
+						}
+					}
+					catSc.setVisibility(View.VISIBLE);
+					catSc.setAlpha(0f);
+					catSc.animate().alpha(1f).setDuration(250).start();
+				} catch (Throwable ex) {
+					Guard.log("deck-cats", ex);
+				}
+			});
+		}
+
+		/** TV'de kartlar açıkken Fermata'nın sol üstteki yayın bilgisi sekmelerin altında kalmasın. */
+		static boolean covering() {
+			return tv && shown && (root != null) && (root.getVisibility() == View.VISIBLE);
 		}
 
 		private static void fill() {
@@ -27192,7 +27283,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			markTabs();
 			mark();
 			center(false);
-			row.post(Deck::animIn);
+			row.post(() -> {
+				try {
+					animIn();
+				} catch (Throwable ex) {
+					Guard.log("deck-anim", ex);
+				}
+			});
 		}
 
 		private static View card(PlayableItem pi) {
@@ -27268,19 +27365,37 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				return;
 			}
 			if (logos.size() > 400) logos.clear();
+			// Listedeki gibi: önce öğenin kendi simgesi, yoksa Seyir'in internetten bulduğu logo
 			try {
-				pi.getIconUri().main().onSuccess(uri -> {
-					if ((uri == null) || "android.resource".equals(uri.getScheme())) {
-						logos.put(k, null);
-						return;
+				pi.getMediaDescription().main().onCompletion((md, err) -> {
+					try {
+						android.net.Uri uri = (md == null) ? null : md.getIconUri();
+						if ((uri != null) && !"android.resource".equals(uri.getScheme())) fetch(pi, k, uri.toString(), cb, true);
+						else findLogo(pi, k, cb);
+					} catch (Throwable ex) {
+						Guard.log("deck-logo", ex);
 					}
-					pi.getLib().getBitmap(uri.toString(), true, false).main().onSuccess(bm -> {
-						logos.put(k, bm);
-						if (bm != null) cb.got(bm);
-					});
 				});
 			} catch (Throwable ignore) {
 			}
+		}
+
+		private static void findLogo(PlayableItem pi, String k, BmCb cb) {
+			if (act == null) return;
+			me.aap.fermata.ui.view.SeyirLogos.find(act.getContext(), pi.getName(), url -> fetch(pi, k, url, cb, false));
+		}
+
+		private static void fetch(PlayableItem pi, String k, String url, BmCb cb, boolean retry) {
+			pi.getLib().getBitmap(url, true, true).main().onCompletion((bm, err) -> {
+				try {
+					if (bm != null) {
+						logos.put(k, bm);
+						cb.got(bm);
+					} else if (retry) findLogo(pi, k, cb);
+				} catch (Throwable ex) {
+					Guard.log("deck-logo", ex);
+				}
+			});
 		}
 
 		private static void loadLogo(View c) {
@@ -27410,9 +27525,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					return;
 				}
 				a.getLib().getItem(id).main().onSuccess(it -> {
-					if (it instanceof BrowsableItem bi) load(bi);
-					else if (i == 2) openAddonStatic(a, "tv");
-					else a.showFragment(R.id.folders_fragment);
+					try {
+						if (it instanceof BrowsableItem bi) load(bi);
+						else if (i == 2) openAddonStatic(a, "tv");
+						else a.showFragment(R.id.folders_fragment);
+					} catch (Throwable ex) {
+						Guard.log("deck-tab", ex);
+					}
 				});
 			} catch (Throwable ex) {
 				Guard.log("deck-tab", ex);
@@ -27541,7 +27660,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			p.setShader(new LinearGradient(0, 0, w, h, new int[]{mix(0xFF0E0A1C, ac, 0.6f), 0xFF1A1030, 0xFF08060F},
 					new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
 			c.drawRect(0, 0, w, h, p);
-			float L = h * 0.27f, lx = w * 0.035f, ly = h * 0.17f;
+			float L = h * 0.25f, lx = w * 0.035f, ly = h * 0.255f;
 			float gx = lx + L / 2f, gy = ly + L / 2f;
 			float glow = h * (0.55f + 0.04f * (float) Math.sin(t * 2.0));
 			p.setShader(new RadialGradient(gx, gy, glow, (ac & 0x00FFFFFF) | 0x66000000, ac & 0x00FFFFFF, Shader.TileMode.CLAMP));

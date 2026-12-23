@@ -878,3 +878,14 @@ patch(BL,
       "\t\tgl.setLayoutParams(lp);\n\t\ta.fireBroadcastEvent(MODE_CHANGED);",
       "\t\tgl.setLayoutParams(lp);\n\t\t" + HF + ".seyirOverlaySplit(this, mode == Mode.BOTH); // seyirOverlaySplit\n\t\ta.fireBroadcastEvent(MODE_CHANGED);",
       "seyirOverlaySplit")
+
+# Seyir: kart karuselinde logolar icin SeyirLogos'u disaridan kullanilabilir yap
+SLG = "fermata/src/main/java/me/aap/fermata/ui/view/SeyirLogos.java"
+patch(SLG,
+      "final class SeyirLogos {\n\tinterface Callback {",
+      "public final class SeyirLogos { // seyirLogosPublic\n\tpublic interface Callback {",
+      "seyirLogosPublic")
+patch(SLG,
+      "\tstatic void find(Context ctx, String rawName, Callback cb) {",
+      "\tpublic static void find(Context ctx, String rawName, Callback cb) { // seyirLogosFindPublic",
+      "seyirLogosFindPublic")
