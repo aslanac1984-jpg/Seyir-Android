@@ -27334,7 +27334,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			alp.width = alp.height = hh;
 			alp.rightMargin = (int) (24 * d);
 			heroArt.setLayoutParams(alp);
-			View col = hero.getChildAt(1);
+			ViewGroup col = (ViewGroup) hero.getChildAt(1);
 			var clp = (LinearLayout.LayoutParams) col.getLayoutParams();
 			clp.width = Math.min(w - hh - (int) (72 * d), (int) (w * 0.55f));
 			clp.height = hh;
