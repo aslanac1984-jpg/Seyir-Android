@@ -26917,6 +26917,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private static boolean tv, hidList, shown;
 		private static long hideAt;
 		private static int lastW, lastH, cardW, cardH, gap, loadGen, lastScroll = -1;
+		/** Çalan yayının başlatıldığı bölüm: kullanıcı başka bölüme (ör. radyo çalarken TV'ye) geçerse liste görünsün. */
+		private static int playFrag, lastFrag;
+		private static PlayableItem fragItem;
 		private static final java.util.List<PlayableItem> items = new java.util.ArrayList<>();
 		private static final java.util.Map<String, android.graphics.Bitmap> logos = new java.util.HashMap<>();
 
@@ -26942,7 +26945,18 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			PlayableItem p = a.getCurrentPlayable();
 			boolean land = (vv.getHeight() > 0) && (vv.getWidth() > vv.getHeight() * 1.3f);
 			boolean isTv = isTv(p), radio = isRadioItem(p);
-			boolean on = (b != null) && land && (vv.getVisibility() == View.VISIBLE) && (p != null)
+			int fid = 0;
+			try {
+				var af = a.getActiveMainActivityFragment();
+				fid = (af == null) ? 0 : af.getFragmentId();
+			} catch (Throwable ignore) {
+			}
+			if (!same(p, fragItem)) { // yeni yayın: bulunduğu bölümde kartlar açılsın
+				fragItem = p;
+				playFrag = fid;
+			}
+			lastFrag = fid;
+			boolean on = (b != null) && land && (fid == playFrag) && (vv.getVisibility() == View.VISIBLE) && (p != null)
 					&& ((radio && b.isBothMode()) || (isTv && (b.isBothMode() || b.isVideoMode())))
 					&& (a.getActiveMediaLibFragment() != null);
 			listVisible(b, !on);
