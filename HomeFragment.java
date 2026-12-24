@@ -32300,7 +32300,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private static View bBar;
 		private static DiscView bDisc;
 		private static TextView bNm, bSub;
-		private static LineIcon bPlay;
+		private static LineIcon bPlayIc;
 		private static Bars bBars;
 
 		private static boolean tuneOn() {
@@ -32355,7 +32355,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				int k = ks[i], sz = (int) ((up ? (m ? 66 : 54) : (m ? 72 : 58)) * u);
 				ImageView b = iconBtn(ctx, ics[i], sz, m ? 0xFF38BDF8 : 0xFF16203A, m ? 0xFF38BDF8 : 0x807DB4E6, m ? 0xFF07101F : 0xFFFFFFFF, () -> bCtl(k));
 				b.setContentDescription(ds[i]);
-				if (m) bPlay = (LineIcon) b.getDrawable();
+				if (m) bPlayIc = (LineIcon) b.getDrawable();
 				var lp = new LinearLayout.LayoutParams(sz, sz);
 				lp.leftMargin = (int) ((i == 0 ? 0 : up ? 10 : 14) * u);
 				pb.addView(b, lp);
@@ -32395,7 +32395,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if (!sb.contentEquals(bSub.getText())) bSub.setText(sb);
 				bDisc.setVisibility(tune ? View.GONE : View.VISIBLE);
 				if (!tune) bDisc.set(p);
-				bPlay.setType(pl ? IC_PAUSE : IC_PLAY2);
+				bPlayIc.setType(pl ? IC_PAUSE : IC_PLAY2);
 				if (bBars != null) bBars.setPlaying(pl);
 			} catch (Throwable ex) {
 				Guard.log("ark-liste-cubuk", ex);
