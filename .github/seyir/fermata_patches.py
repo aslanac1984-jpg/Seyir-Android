@@ -927,3 +927,30 @@ patch("fermata/src/main/java/me/aap/fermata/ui/view/VideoView.java",
       "\t\tfloat videoHeight = eng.getVideoHeight();\n",
       "\t\tfloat videoHeight = eng.getVideoHeight();\n\t\tif ((videoWidth <= 0) || (videoHeight <= 0)) return; // seyirZeroSize\n",
       "seyirZeroSize")
+
+# Seyir: Ayarlar'in Ark ekrani ayni ayar tanimlarini okusun; kucuk pencereler alttan buyuk dugmelerle acilsin
+patch("depends/utils/src/main/java/me/aap/utils/pref/PreferenceSet.java",
+      "\tList<Supplier<? extends PreferenceView.Opts>> getPreferences() {\n",
+      "\tpublic List<Supplier<? extends PreferenceView.Opts>> seyirPrefs() {\n\t\treturn preferences;\n\t}\n\n"
+      "\tList<Supplier<? extends PreferenceView.Opts>> getPreferences() {\n",
+      "seyirPrefs")
+OMV = "depends/utils/src/main/java/me/aap/utils/ui/menu/OverlayMenuView.java"
+patch(OMV,
+      "\t\tbuilder.consumer.apply(builder).main().onSuccess(ignore -> {\n",
+      "\t\tbuilder.consumer.apply(builder).main().onSuccess(ignore -> {\n"
+      "\t\t\tif ((seyirHook != null) && (this.builder == builder)) seyirHook.accept(this, true); // seyirSheetOpen\n",
+      "seyirSheetOpen")
+patch(OMV,
+      "\t\tif (ch != null) ch.menuClosed(this);\n\t\tif (f != null) f.requestFocus();\n",
+      "\t\tif (seyirHook != null) seyirHook.accept(this, false); // seyirSheetClose\n"
+      "\t\tif (ch != null) ch.menuClosed(this);\n\t\tif (f != null) f.requestFocus();\n",
+      "seyirSheetClose")
+patch(OMV,
+      "\t@Nullable\n\tMenuBuilder builder;\n",
+      "\tpublic static java.util.function.BiConsumer<OverlayMenuView, Boolean> seyirHook; // seyirHookField\n\n"
+      "\t@Nullable\n\tMenuBuilder builder;\n",
+      "seyirHookField")
+patch("depends/utils/src/main/java/me/aap/utils/ui/menu/OverlayMenuItemView.java",
+      "\t\tsetRightIcon(checked ? R.drawable.check_box : R.drawable.check_box_blank);\n",
+      "\t\tsetTag(checked); // seyirChecked\n\t\tsetRightIcon(checked ? R.drawable.check_box : R.drawable.check_box_blank);\n",
+      "seyirChecked")
