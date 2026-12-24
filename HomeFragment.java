@@ -144,8 +144,48 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	}
 
 	/** Seçili temanın renklerini bütün Seyir ekranlarına uygular (yeni açılan ekranlar). */
+	/** Elle seçilen görünüm ayarları: her tema kendininkini hatırlar. */
+	private static final String[] LOOK_KEYS = {"accent_color", "card_color", "border_color", "player_color",
+			"bg_tint", "bg", "bg_all", "bg_level", "order", "hidden"};
+
+	/** Tema değiştiyse eskisinin ayarlarını sakla, yenisininkileri geri getir (ilk açılışta renkler temanın kendi rengi). */
+	private static void swapLook(Context ctx, int now) {
+		try {
+			SharedPreferences p = homePrefs(ctx);
+			int last = p.getInt("look_theme", -1);
+			if (last == now) return;
+			SharedPreferences.Editor e = p.edit().putInt("look_theme", now);
+			if (last >= 0) {
+				java.util.Map<String, ?> all = p.getAll();
+				org.json.JSONObject o = new org.json.JSONObject();
+				for (String k : LOOK_KEYS) {
+					Object v = all.get(k);
+					if (v != null) o.put(k, v);
+				}
+				e.putString("look_" + last, o.toString());
+				String sv = p.getString("look_" + now, null);
+				org.json.JSONObject n = (sv == null) ? null : new org.json.JSONObject(sv);
+				for (String k : LOOK_KEYS) {
+					if (n == null) {
+						if (!k.equals("order") && !k.equals("hidden")) e.remove(k);
+						continue;
+					}
+					Object v = n.opt(k);
+					if (v instanceof Integer i) e.putInt(k, i);
+					else if (v instanceof Boolean b) e.putBoolean(k, b);
+					else if (v instanceof String t) e.putString(k, t);
+					else e.remove(k);
+				}
+			}
+			e.apply();
+		} catch (Throwable ex) {
+			Guard.log("tema-ayar", ex);
+		}
+	}
+
 	static void applyTheme(Context ctx) {
 		themeId = prefTheme(ctx);
+		swapLook(ctx, themeId);
 		int[] c = THEME_COLORS[themeId];
 		CARD = c[1];
 		CARD_STROKE = c[2];
