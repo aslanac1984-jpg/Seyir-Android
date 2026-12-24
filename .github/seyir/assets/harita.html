@@ -201,6 +201,73 @@
   #arr .flag svg { width:34px; height:34px; stroke:#fff; fill:none; stroke-width:3; stroke-linecap:round; stroke-linejoin:round; }
   #arrT { font-size:24px; font-weight:800; } #arrN { font-size:17px; font-weight:600; } #arrS { font-size:14px; color:var(--dim); }
   #arr .row { display:flex; gap:10px; }
+
+  /* ================= Ark görünümü: lacivert kartlar, yuvarlak düğmeler ================= */
+  body.ark, body.ark.night { --card:#121a2ef5; --txt:#fff; --dim:#ffffffa6; --line:#ffffff1f; --chip:#1a2440; --sh:0 2px 12px rgba(0,0,0,.35);
+    --blue:#38bdf8; --green:#4ade80; --nav:#121a2ef5; --bg:#0e1526; }
+  body.ark.night .maplibregl-canvas { filter:none; }
+  body.ark.night.rast .maplibregl-canvas { filter:invert(1) hue-rotate(180deg) brightness(.9) contrast(.85) saturate(.6); }
+  body.ark .maplibregl-ctrl-attrib { background:#0b112099; color:#ffffff80; } body.ark .maplibregl-ctrl-attrib a { color:inherit; }
+  body.ark #sbox, body.ark .chip, body.ark #card, body.ark #banner, body.ark #sheet, body.ark #prefs, body.ark #park, body.ark #arr, body.ark #res, body.ark #toast
+    { border:1.5px solid #ffffff2e; }
+  body.ark .chip { background:#16203af5; height:46px; border-radius:23px; font-size:16px; font-weight:700; border-color:#7db4e64d; }
+  body.ark #res, body.ark #sheet, body.ark #card, body.ark #banner, body.ark #prefs, body.ark #park { border-radius:26px; }
+  body.ark #q { font-size:19px; } body.ark #sbox { height:58px; border-radius:29px; } body.ark #sbox svg { stroke:var(--blue); }
+  body.ark .rb { width:56px; height:56px; background:#16203af0; border:1.5px solid #7db4e680; color:#fff; box-shadow:none; }
+  body.ark .rb.on { color:var(--blue); border-color:var(--blue); }
+  body.ark #bMic { background:#6d4fe0; border-color:#a78bfa; color:#fff; }
+  body.ark #go, body.ark .pbtn.pri, body.ark #shBtns button.pri { background:var(--blue); color:#07101f; }
+  body.ark #cx { background:#d93b3b; color:#fff; } body.ark #stop, body.ark #cx { width:58px; height:58px; border-radius:50%; }
+  body.ark #stop { align-items:center; justify-content:center; } body.ark #prefs, body.ark #arr, body.ark #res { background:#121a2e; }
+  body.ark #go { height:58px; border-radius:29px; font-size:19px; padding:0 28px; }
+  body.ark #cTime { font-size:27px; } body.ark #cSub { font-size:16px; }
+  body.ark #bMain { padding:14px 20px 14px 14px; } body.ark #arrow { width:76px; height:76px; border-radius:22px; background:var(--blue); display:flex; align-items:center; justify-content:center; }
+  body.ark #arrow svg { width:54px; height:54px; stroke:#07101f; stroke-width:5; }
+  body.ark #bDist { font-size:34px; }
+  body.ark #spd { width:88px; height:88px; border:5px solid #22d3ee; } body.ark #spd b { font-size:30px; } body.ark #spd span { font-size:12px; }
+  body.ark #spd.over { border-color:#d93b3b; }
+  body.ark .me .ring { background:#38bdf8; box-shadow:0 0 0 9px #38bdf833; }
+  body.ark #lim { bottom:auto; }
+  /* Sol altta mikrofon, ana sayfa, geri; sağ üstte harita düğmeleri */
+  #tools { position:absolute; z-index:5; right:16px; top:16px; display:flex; flex-direction:column; gap:10px; }
+  body:not(.ark) #tools, body:not(.ark) #bMic { display:none; }
+  body.ark #rail { left:16px; right:auto; top:auto; bottom:16px; flex-direction:column-reverse; gap:12px; }
+  body.ark #rail .sp { display:none; }
+  body.ark:not(.wide) #rail { flex-direction:row; }
+  body.ark #tools .rb { width:50px; height:50px; }
+  body.ark.wide #top, body.ark.wide #banner, body.ark.wide #card, body.ark.wide #sheet, body.ark.wide #park, body.ark.wide #prefs { left:88px; right:86px; max-width:560px!important; }
+  body.ark.wide #top, body.ark.wide #banner, body.ark.wide #prefs { top:16px; } body.ark.wide #card, body.ark.wide #sheet, body.ark.wide #prefs { bottom:16px; }
+  body.ark.wide #banner { max-width:460px!important; } body.ark.wide #park { bottom:110px; }
+  body.ark.wide #spd { bottom:16px; right:16px; } body.ark.wide #lim { bottom:26px; right:114px; top:auto; }
+  body.ark.wide.card #spd { display:none; }
+  @media (min-width:780px) { body.ark.wide.card #spd { display:flex; } }
+  body.ark:not(.wide) #top, body.ark:not(.wide) #banner { left:12px; right:12px; top:12px; max-width:none!important; }
+  body.ark:not(.wide) #card, body.ark:not(.wide) #sheet { left:12px; right:12px; bottom:86px; max-width:none!important; }
+  body.ark:not(.wide) #prefs { left:12px; right:12px; top:12px; bottom:86px; } body.ark:not(.wide) #park { left:12px; right:12px; bottom:180px; }
+  body.ark:not(.wide) #tools { top:146px; right:12px; } body.ark:not(.wide) #spd { bottom:86px; right:12px; } body.ark:not(.wide) #lim { bottom:101px; right:110px; }
+  body.ark:not(.wide).card #lim { bottom:190px; right:12px; }
+  @media (max-height:400px) { body.ark #tools { gap:7px; } body.ark #tools .rb { width:42px; height:42px; } body.ark.wide #spd { width:72px; height:72px; } body.ark #spd b { font-size:25px; } body.ark.wide #lim { right:98px; } }
+  @media (max-height:520px) {
+    body.ark:not(.wide) #tools #bTheme, body.ark:not(.wide) #tools #bCompass { display:none; }
+    body.ark #arrow { width:60px; height:60px; border-radius:18px; } body.ark #arrow svg { width:42px; height:42px; } body.ark #bMain { padding:10px 16px 10px 10px; } body.ark #bDist { font-size:28px; }
+  }
+  /* Yakındakiler: solda yay, sağda harita */
+  #arcP { position:absolute; z-index:4; display:none; touch-action:none; overflow:hidden; }
+  body.arc #arcP { display:block; } body.arc #top, body.arc #spd, body.arc #lim, body.arc #tools > :not(#bCenter), body.arc #banner, body.arc #card { display:none!important; }
+  body.wide #arcP { left:0; top:0; bottom:0; width:min(52%,540px); background:linear-gradient(90deg,#070b18 0,#070b18f5 70%,#070b1800 100%); }
+  body:not(.wide) #arcP { left:0; right:0; bottom:0; height:56%; background:linear-gradient(0deg,#070b18 0,#070b18f7 88%,#070b1800 100%); }
+  #arcP svg.line { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+  .ai { position:absolute; left:0; top:0; display:flex; align-items:center; gap:14px; white-space:nowrap; will-change:transform; }
+  .ai .c { border-radius:50%; background:#b4610a; border:2px solid #ffffff40; display:flex; align-items:center; justify-content:center; color:#fff; flex:none; }
+  .ai svg, .pinA svg { width:48%; height:48%; stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  .ai b { display:block; font-size:19px; overflow:hidden; text-overflow:ellipsis; } .ai span { display:block; font-size:15px; color:#ffffffb3; margin-top:3px; }
+  .ai.on .c { background:#38bdf8; border-color:#fff; color:#07101f; } .ai.on b { color:#38bdf8; font-size:23px; }
+  #arcB { position:absolute; z-index:6; right:16px; bottom:16px; display:none; gap:12px; } body.arc #arcB { display:flex; }
+  #arcB button { height:62px; border-radius:31px; border:1.5px solid #7db4e680; background:#1a2440; color:#fff; font-size:21px; font-weight:800; padding:0 28px; }
+  #arcB #aGo { background:#38bdf8; border-color:#38bdf8; color:#07101f; }
+  body:not(.wide) #arcB button { height:56px; padding:0 18px; font-size:18px; } body:not(.wide) #arcB { gap:8px; right:12px; }
+  .pinA { width:42px; height:42px; border-radius:50% 50% 50% 8px; background:#b4610a; color:#fff; border:2.5px solid #fff; display:flex; align-items:center; justify-content:center; }
+  .pinA.on { background:#38bdf8; color:#07101f; width:56px; height:56px; z-index:3; }
 </style>
 </head>
 <body class="car">
@@ -217,7 +284,11 @@
   <div class="rb" id="bMute" title="Sesli yönlendirme"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path id="mw" d="M16 9a4 4 0 010 6M18.5 6.5a7.5 7.5 0 010 11"/></svg></div>
   <div class="rb" id="bPrefs" title="Rota ayarları ve internetsiz harita"><svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></div>
   <div class="rb" id="bGoogle" title="Google Haritalar">G</div>
+  <div class="rb" id="bMic" title="Sesli asistan"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/></svg></div>
 </div>
+<div id="tools"></div>
+<div id="arcP"><svg class="line"><path fill="none" stroke="#38bdf8" stroke-opacity=".35" stroke-width="1.5"/></svg></div>
+<div id="arcB"><button id="aGo">Git</button><button id="aLog">+ Dolum</button></div>
 
 <div id="top">
   <div id="sbox">
@@ -272,6 +343,7 @@
     <button class="pbtn" id="offStop" style="display:none">Durdur</button><button class="pbtn" id="offDel">Kayıtlı haritayı sil</button>
     <button class="pbtn pri" id="prefsX">Tamam</button>
   </div>
+  <div id="arkMore" style="display:none;gap:8px;flex-wrap:wrap"></div>
 </div>
 <div id="jv"><svg id="jvSvg" viewBox="0 0 200 180"></svg><div id="jvBar"><div></div></div></div>
 <div id="park"><div class="pi">P</div><div class="pt"><b id="parkN"></b><span id="parkS"></span></div>
@@ -290,6 +362,19 @@ const isCar = (() => { try { return S.isCar(); } catch (e) { return true; } })()
 const $ = id => document.getElementById(id);
 document.body.classList.add(isCar ? 'car' : 'phone');
 document.body.classList.remove(isCar ? 'phone' : 'car');
+// Seyir'in Ark teması: lacivert görünüm; geniş / dar ekrana göre yerleşim
+const ARK = (() => { try { return !!S.isArk(); } catch (e) { return false; } })();
+function layoutArk() { document.body.classList.toggle('wide', innerWidth > innerHeight * 1.1); }
+if (ARK) {
+  document.body.classList.add('ark'); layoutArk(); addEventListener('resize', layoutArk);
+  ['bCenter', 'bCompass', 'bTheme', 'bMute', 'bPrefs'].forEach(i => $('tools').appendChild($(i)));
+  const more = $('arkMore'); more.style.display = 'flex';
+  const mv = (id, t) => { $(id).style.display = 'none'; const b = document.createElement('button'); b.className = 'pbtn'; b.textContent = t; b.onclick = () => { closePrefs(); $(id).onclick(); }; more.appendChild(b); };
+  if (isCar) mv('bSplit', 'Bölünmüş ekran'); else $('bSplit').style.display = 'none';
+  mv('bGoogle', 'Google Haritalar');
+  $('q').placeholder = 'Nereye gidelim?';
+}
+$('bMic').onclick = () => { try { S.mic(); } catch (e) {} };
 
 function toast(t, ms) {
   const el = $('toast'); el.textContent = t; el.style.display = 'block';
@@ -299,24 +384,32 @@ function store(k, v) { try { if (v === undefined) return JSON.parse(localStorage
 
 // ---------- Gündüz / Gece ----------
 // 0 gündüz (varsayılan, Google gibi beyaz) · 1 gece · 2 otomatik (19:00-07:00 gece)
-let theme = store('seyir_map_theme2'); if (theme == null) theme = 0;
+const TKEY = ARK ? 'seyir_map_theme_ark' : 'seyir_map_theme2';
+let theme = store(TKEY); if (theme == null) theme = ARK ? 1 : 0;
 const TH_IC = [
   '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/>',
   '<path d="M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z"/>',
   '<path d="M12 3a9 9 0 100 18z" style="fill:currentColor"/><circle cx="12" cy="12" r="9"/>'];
 function isNight() { if (theme === 1) return true; if (theme === 0) return false; const h = new Date().getHours(); return h >= 19 || h < 7; }
-function paintTheme() { document.body.classList.toggle('night', isNight()); $('thIc').innerHTML = TH_IC[theme]; }
+let wasNight = null;
+function paintTheme() {
+  const n = isNight(); document.body.classList.toggle('night', n); $('thIc').innerHTML = TH_IC[theme];
+  // Ark'ta gece haritası renkleriyle çizilir (ters çevirme yok): değişince harita yeniden yüklenir
+  if (ARK && wasNight !== null && wasNight !== n && styleOk) { styleOk = false; map.setStyle(STYLE, { diff:false }); }
+  wasNight = n;
+}
+const STYLE = 'https://tiles.openfreemap.org/styles/liberty';
+let styleOk = false;
 paintTheme(); setInterval(paintTheme, 60000);
-$('bTheme').onclick = () => { theme = (theme + 1) % 3; store('seyir_map_theme2', theme); paintTheme();
+$('bTheme').onclick = () => { theme = (theme + 1) % 3; store(TKEY, theme); paintTheme();
   toast(['Gündüz haritası', 'Gece haritası', 'Otomatik: akşam 19:00\'dan sonra gece'][theme], 1600); };
 
 // ---------- Harita (OpenFreeMap vektör; açılmazsa OpenStreetMap) ----------
 const last = store('seyir_last') || [41.0082, 28.9784];
 const RASTER = { version:8, sources:{ osm:{ type:'raster', tileSize:256, attribution:'© OpenStreetMap',
   tiles:['https://tile.openstreetmap.org/{z}/{x}/{y}.png'] } }, layers:[{ id:'osm', type:'raster', source:'osm' }] };
-const map = new maplibregl.Map({ container:'map', style:'https://tiles.openfreemap.org/styles/liberty',
+const map = new maplibregl.Map({ container:'map', style:STYLE,
   center:[last[1], last[0]], zoom:15, attributionControl:{ compact:true }, pitchWithRotate:false, fadeDuration:0 });
-let styleOk = false;
 // ---- Harita süsü (B · Canlı doğa): ev gibi binalar, ağaçlı parklar, dalgalı su ----
 // Desenler tuvalde çizilir (internetten resim gerekmez). pixelRatio 2: keskin görünür.
 function patImg(w, h, draw) {
@@ -411,7 +504,35 @@ function buildings3d() {
     map.setLight({ anchor:'viewport', position:[1.3, 210, 35], color:'#fff8ec', intensity:0.4 });
   } catch (e) { console.log('bina', e); }
 }
-map.on('style.load', () => { styleOk = true; buildings3d(); addRouteLayers(); });
+// Ark gecesi: lacivert zemin, açık mavi yollar, okunur yazılar
+function arkNight() {
+  const st = map.getStyle(); if (!st || !st.layers) return;
+  const set = (id, k, v) => { try { map.setPaintProperty(id, k, v); } catch (e) {} };
+  st.layers.forEach(l => {
+    const id = l.id, sl = l['source-layer'] || '';
+    if (l.type === 'background') set(id, 'background-color', '#0e1526');
+    else if (l.type === 'fill') {
+      set(id, 'fill-pattern', undefined);
+      const c = (sl === 'water' || /^water/.test(id)) ? '#123250' : (sl === 'park' || /park|wood|forest|grass|meadow|garden|cemetery|golf|pitch/.test(id)) ? '#13302c'
+        : /building/.test(id) ? '#1b2642' : /road|pier|bridge|aeroway/.test(id) ? '#1f2c49' : '#121b30';
+      set(id, 'fill-color', c); set(id, 'fill-outline-color', c);
+    } else if (l.type === 'line') {
+      const c = /casing/.test(id) ? '#0a1020' : /water/.test(id) ? '#123250' : /boundary/.test(id) ? '#46577f' : /park/.test(id) ? '#1d4a40'
+        : /motorway/.test(id) ? '#4a66a0' : /trunk|primary/.test(id) ? '#3d5487' : /secondary|tertiary/.test(id) ? '#31436c' : '#25345a';
+      set(id, 'line-color', c);
+    } else if (l.type === 'symbol') {
+      set(id, 'text-color', /water/.test(id) ? '#7fb6dd' : '#d5e2f5'); set(id, 'text-halo-color', '#0b1120'); set(id, 'text-halo-width', 1.4);
+    } else if (l.type === 'fill-extrusion') { set(id, 'fill-extrusion-pattern', undefined); set(id, 'fill-extrusion-color', '#22304f'); set(id, 'fill-extrusion-opacity', .85); }
+  });
+}
+map.on('style.load', () => {
+  styleOk = true;
+  const raster = !(map.getStyle().layers || []).some(l => l.type === 'background');
+  document.body.classList.toggle('rast', raster);
+  if (ARK && isNight()) { if (!raster) arkNight(); } else buildings3d();
+  addRouteLayers();
+  if (arcOn) arcShow(true);
+});
 setTimeout(() => { if (!styleOk) map.setStyle(RASTER); }, 9000);
 map.on('error', e => { if (!styleOk && e && e.error && /style/i.test(String(e.error.message || ''))) map.setStyle(RASTER); });
 
@@ -658,8 +779,8 @@ async function nearby(name, tag) {
                sub:[t['addr:street'], t['addr:district'] || t['addr:city']].filter(Boolean).join(', ') || name, lat, lon };
     }).filter(x => x.lat != null).sort((a, b) => dist(c, [a.lat, a.lon]) - dist(c, [b.lat, b.lon])).slice(0, 15);
     if (!items.length) { toast('Yakında ' + name.toLocaleLowerCase('tr') + ' bulunamadı'); return; }
-    showList(items, 'YAKINDAKİ ' + name.toLocaleUpperCase('tr'));
-  } catch (e) { toast('Yakındakiler yüklenemedi'); }
+    if (ARK) arcOpen(name, items); else showList(items, 'YAKINDAKİ ' + name.toLocaleUpperCase('tr'));
+  } catch (e) { toast('Yakındakiler yüklenemedi: internet?'); }
 }
 function paintChips() {
   const ch = $('chips'); ch.innerHTML = '';
@@ -699,7 +820,127 @@ function closeSearch() {
 }
 map.on('click', closeSearch);
 
+// ======================= Yakındakiler yayda (Ark) =======================
+const AIC = {
+  'Benzinlik':'<path d="M5 20V5.500a2 2 0 0 1 2-2h5a2 2 0 0 1 2 2V20M3.500 20h12M7.500 7.500h4v3h-4zM14 11.500h2a1.500 1.500 0 0 1 1.500 1.500v3.500a1.500 1.500 0 0 0 3 0V9l-3-3"/>',
+  'Otopark':'<path d="M8 20V4.500h5a4.500 4.500 0 0 1 0 9H8"/>', 'Şarj':'<path d="M13 3 5 13.500h6L10 21l8-10.500h-6z"/>',
+  '':'<path d="M12 21s7-6.500 7-11.500a7 7 0 0 0-14 0C5 14.500 12 21 12 21z"/><circle cx="12" cy="9.500" r="2.500"/>' };
+let arcOn = false, arcDirect = false, arcIt = [], arcName = '', arcPos = 0, arcSel = 0, arcEls = [], arcPins = [], arcRaf = 0, arcSeq = 0;
+const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+function arcOpen(name, items) {
+  if (!nav && route) clearRoute();
+  closeSearch(); arcDrop();
+  arcOn = true; arcName = name; arcIt = items; arcPos = 0; arcSel = 0; $('arcP')._t0 = performance.now();
+  document.body.classList.add('arc');
+  $('aLog').style.display = name === 'Benzinlik' ? '' : 'none';
+  $('aGo').textContent = nav ? 'Durak ekle' : 'Git';
+  const ic = '<svg viewBox="0 0 24 24">' + (AIC[name] || AIC['']) + '</svg>';
+  items.forEach((it, i) => {
+    const e = document.createElement('div'); e.className = 'ai';
+    e.innerHTML = '<div class="c">' + ic + '</div><div class="t"><b>' + esc(it.name) + '</b><span></span></div>';
+    $('arcP').appendChild(e); arcEls.push(e);
+    const m = document.createElement('div'); m.className = 'pinA'; m.innerHTML = ic;
+    m.addEventListener('click', ev => { ev.stopPropagation(); arcTo(i); });
+    arcPins.push(new maplibregl.Marker({ element:m, anchor:'bottom' }).setLngLat([it.lon, it.lat]).addTo(map));
+  });
+  arcSub(); arcDraw(); arcTimes(); arcShow(true);
+}
+function arcSub() {
+  const h0 = here();
+  arcIt.forEach((it, i) => { arcEls[i].querySelector('span').textContent = it.min ? fmtDist(it.m) + ' · ' + it.min + ' dk' : fmtDist(dist(h0, [it.lat, it.lon])) + ' (kuş uçuşu)'; });
+}
+// Gerçek yol mesafesi ve süresi (tek istekle hepsi); gelmezse kuş uçuşu kalır
+async function arcTimes() {
+  const my = ++arcSeq, c = here();
+  try {
+    const j = await fetchJ('https://router.project-osrm.org/table/v1/driving/' + [[c[1], c[0]]].concat(arcIt.map(i => [i.lon, i.lat])).map(x => x[0].toFixed(5) + ',' + x[1].toFixed(5)).join(';')
+      + '?sources=0&annotations=duration,distance', 12000);
+    if (my !== arcSeq || !arcOn) return;
+    arcIt.forEach((it, i) => { const s = j.durations[0][i + 1], m = j.distances[0][i + 1]; if (s != null && m != null) { it.min = Math.max(1, Math.round(s / 60)); it.m = m; } });
+    arcSub();
+  } catch (e) {}
+}
+function arcGeo() {
+  const el = $('arcP'), w = el.clientWidth, h = el.clientHeight, wide = document.body.classList.contains('wide');
+  const bot = wide ? 0 : 84, H = h - bot - (wide ? 0 : 34), top = wide ? 0 : 34;
+  const half = H < 300 ? 1 : 2;
+  return { w, cy:top + H / 2, st:(H - 90) / (2 * half), ry:H / 2 - 14, x0:wide ? 100 : 14, rx:wide ? Math.min(100, w * .2) : 70, half };
+}
+function arcDraw() {
+  if (!arcOn) return;
+  const g = arcGeo(), t = (performance.now() - $('arcP')._t0) / 1000;
+  $('arcP').querySelector('.line path').setAttribute('d', 'M' + g.x0 + ' ' + (g.cy - g.ry) + 'A' + g.rx + ' ' + g.ry + ' 0 0 1 ' + g.x0 + ' ' + (g.cy + g.ry));
+  arcEls.forEach((e, i) => {
+    const r = i - arcPos, a = Math.abs(r);
+    if (a > g.half + .5) { e.style.display = 'none'; return; }
+    const on = i === arcSel, y = r * g.st, k = y / g.ry, x = g.x0 + g.rx * Math.sqrt(Math.max(0, 1 - k * k));
+    const s = Math.min(g.st * .8, Math.max(46, 76 - 12 * a)), q = 1 - Math.pow(1 - Math.max(0, Math.min(1, (t - .05 - (r + g.half) * .06) / .4)), 3);
+    e.style.display = 'flex'; e.classList.toggle('on', on);
+    e.style.opacity = q * (a > g.half ? (g.half + .5 - a) * 2 : 1 - .1 * a);
+    const c = e.firstChild; c.style.width = c.style.height = s + 'px';
+    e.lastChild.style.maxWidth = Math.max(80, g.w - x - s / 2 - 24) + 'px';
+    e.style.transform = 'translate(' + (x - s / 2 - (1 - q) * 60) + 'px,' + (g.cy + y) + 'px) translateY(-50%)';
+  });
+  if (t < 1) { cancelAnimationFrame(arcRaf); arcRaf = requestAnimationFrame(arcDraw); }
+}
+function arcTo(i) {
+  i = Math.max(0, Math.min(arcIt.length - 1, i));
+  const from = arcPos, t0 = performance.now(), ch = i !== arcSel; arcSel = i;
+  cancelAnimationFrame(arcRaf);
+  const step = n => { const t = Math.min(1, (n - t0) / 260); arcPos = from + (i - from) * (1 - Math.pow(1 - t, 3)); arcDraw(); if (t < 1) arcRaf = requestAnimationFrame(step); };
+  arcRaf = requestAnimationFrame(step);
+  if (ch) arcShow(false);
+}
+let arcRS = 0;
+async function arcShow(all) {
+  if (!arcOn || !arcIt.length) return;
+  arcPins.forEach((m, i) => m.getElement().classList.toggle('on', i === arcSel));
+  const it = arcIt[arcSel], wide = document.body.classList.contains('wide'), W = innerWidth, H = innerHeight;
+  if (nav) return; // yol tarifi sürerken harita ve rota yerinde kalsın
+  follow = false; $('bCenter').classList.remove('on');
+  const b = new maplibregl.LngLatBounds(); b.extend([here()[1], here()[0]]); b.extend([it.lon, it.lat]);
+  if (all) arcIt.slice(0, 4).forEach(x => b.extend([x.lon, x.lat]));
+  map.fitBounds(b, { padding:wide ? { top:70, bottom:100, left:Math.min(W * .52, 540) + 20, right:90 } : { top:70, bottom:H * .56 + 20, left:50, right:80 },
+    maxZoom:16.5, bearing:0, pitch:0, duration:600 });
+  const my = ++arcRS;
+  if (!pos) return;
+  try {
+    const r = await getRoutes(pos, it, false);
+    if (my === arcRS && arcOn && map.getSource('route')) { passRoute(0); passFrac = -1; map.getSource('route').setData(feat(r[0], 0)); }
+  } catch (e) {}
+}
+function arcDrop() { arcEls.forEach(e => e.remove()); arcPins.forEach(m => m.remove()); arcEls = []; arcPins = []; }
+/** true: haritada kal; false: doğrudan Benzinlik'ten gelinmişti, ana sayfaya dönülsün */
+function arcClose() {
+  const stay = !arcDirect || nav; arcDirect = false; arcOn = false; arcSeq++; arcRS++; arcDrop(); arcIt = [];
+  document.body.classList.remove('arc');
+  if (!nav && !route && map.getSource('route')) map.getSource('route').setData(EMPTY);
+  return stay;
+}
+$('aGo').onclick = () => { const it = arcIt[arcSel]; if (it) pick({ name:it.name, sub:it.sub, lat:it.lat, lon:it.lon }, true); };
+$('aLog').onclick = () => { arcClose(); try { S.fuelLog(); } catch (e) {} };
+(() => {
+  const el = $('arcP'); let y0 = 0, p0 = 0, dn = false, mv = false, vy = 0, ly = 0, lt = 0;
+  el.addEventListener('pointerdown', e => { dn = true; mv = false; y0 = ly = e.clientY; p0 = arcPos; vy = 0; lt = e.timeStamp; cancelAnimationFrame(arcRaf); try { el.setPointerCapture(e.pointerId); } catch (x) {} });
+  el.addEventListener('pointermove', e => {
+    if (!dn) return; const dy = e.clientY - y0;
+    if (!mv && Math.abs(dy) < 8) return; mv = true;
+    vy = (e.clientY - ly) / Math.max(1, e.timeStamp - lt); ly = e.clientY; lt = e.timeStamp;
+    arcPos = Math.max(-.4, Math.min(arcIt.length - .6, p0 - dy / arcGeo().st)); arcDraw();
+  });
+  const up = e => {
+    if (!dn) return; dn = false; const g = arcGeo();
+    if (mv) arcTo(Math.round(arcPos - vy * 120 / g.st)); else if (e.type === 'pointerup') {
+      const i = Math.round(arcPos + (e.clientY - el.getBoundingClientRect().top - g.cy) / g.st);
+      if (i >= 0 && i < arcIt.length) arcTo(i);
+    }
+  };
+  el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+  addEventListener('resize', () => { if (arcOn) { arcDraw(); arcShow(false); } });
+})();
+
 // ---------- Rota (OSRM, alternatiflerle) ----------
+const RC = ARK ? '#0b5f86' : '#1967d2', RL = ARK ? '#38bdf8' : '#4285f4';
 function addRouteLayers() {
   if (map.getSource('alts')) return;
   map.addSource('alts', { type:'geojson', data:EMPTY });
@@ -707,8 +948,8 @@ function addRouteLayers() {
   const lay = { 'line-cap':'round', 'line-join':'round' };
   map.addLayer({ id:'alts-case', type:'line', source:'alts', layout:lay, paint:{ 'line-color':'#7f868c', 'line-width':10 } });
   map.addLayer({ id:'alts-line', type:'line', source:'alts', layout:lay, paint:{ 'line-color':'#bcc5ce', 'line-width':6 } });
-  map.addLayer({ id:'route-case', type:'line', source:'route', layout:lay, paint:{ 'line-color':'#1967d2', 'line-width':12 } });
-  map.addLayer({ id:'route-line', type:'line', source:'route', layout:lay, paint:{ 'line-color':'#4285f4', 'line-width':8 } });
+  map.addLayer({ id:'route-case', type:'line', source:'route', layout:lay, paint:{ 'line-color':RC, 'line-width':12 } });
+  map.addLayer({ id:'route-line', type:'line', source:'route', layout:lay, paint:{ 'line-color':RL, 'line-width':8 } });
   passFrac = -1;
   paintRoutes();
 }
@@ -727,7 +968,7 @@ function passRoute(frac) {
   const g = c => frac <= 0 ? null : ['step', ['line-progress'], 'rgba(0,0,0,0)', frac, c];
   try {
     if (frac <= 0) { map.setPaintProperty('route-line', 'line-gradient', undefined); map.setPaintProperty('route-case', 'line-gradient', undefined); }
-    else { map.setPaintProperty('route-line', 'line-gradient', g('#4285f4')); map.setPaintProperty('route-case', 'line-gradient', g('#1967d2')); }
+    else { map.setPaintProperty('route-line', 'line-gradient', g(RL)); map.setPaintProperty('route-case', 'line-gradient', g(RC)); }
   } catch (e) {}
 }
 function trimRoute() {
@@ -807,6 +1048,7 @@ $('stop').onclick = () => {
   toast('Durak için bir yer seçin', 1800);
 };
 async function pick(it, start) {
+  if (arcOn) arcClose();
   if (nav) { addStop(it); return; }
   dest = it; addRecent(it); q.value = it.name; $('qx').style.display = 'flex';
   placeDest(it);
@@ -1066,11 +1308,12 @@ map.on('click', () => { if ($('sheet').style.display === 'flex' && Date.now() - 
 // ---------- Düğmeler ----------
 $('bBack').onclick = () => {
   if ($('sheet').style.display === 'flex') { closeSheet(); return; }
+  if (arcOn) { if (arcClose()) return; try { S.back(); } catch (e) {} return; }
   if (res.style.display === 'block') { closeSearch(); return; }
   if (route && !nav) { clearRoute(); return; }
   try { S.back(); } catch (e) {}
 };
-$('bHome').onclick = () => { try { S.home(); } catch (e) {} };
+$('bHome').onclick = () => { if (arcOn) arcClose(); try { S.home(); } catch (e) {} };
 $('bGoogle').onclick = () => { try { S.google(dest ? dest.name : '', dest ? dest.lat : 0, dest ? dest.lon : 0); } catch (e) {} };
 
 // ---------- Hız sınırı ve radar (OpenStreetMap) ----------
@@ -1156,7 +1399,8 @@ window.seyirSplit = function (on) {
 // Java'dan: ana sayfadaki Benzinlik kartı vb. → yakındakiler listesi
 window.seyirNearby = function (name) {
   const c = CATS.find(x => x[0] === name); if (!c) return;
-  const go = () => { $('top').style.display = ''; nearby(c[0], c[1]); };
+  arcDirect = ARK && !nav;
+  const go = () => { if (!ARK) $('top').style.display = ''; nearby(c[0], c[1]); };
   if (pos) go(); else { toast('Konumun bekleniyor…', 3000); waitPosThen(go); }
 };
 // Java'dan: Jarvis'in bulduğu yere (en yakın eczane vb.) doğrudan rota
@@ -1356,7 +1600,7 @@ $('arrPark').onclick = async () => {
   try {
     const l = await findParking(c, 1200); $('toast').style.display = 'none';
     if (!l.length) { toast('Yakında otopark bulunamadı'); return; }
-    showList(l.slice(0, 12), 'YAKINDAKİ OTOPARKLAR'); $('top').style.display = '';
+    if (ARK) arcOpen('Otopark', l.slice(0, 15)); else { showList(l.slice(0, 12), 'YAKINDAKİ OTOPARKLAR'); $('top').style.display = ''; }
   } catch (e) { toast('Otoparklar yüklenemedi'); }
 };
 
@@ -1364,6 +1608,7 @@ window.seyirBackKey = function () {
   if ($('arr').style.display === 'flex') { $('arr').style.display = 'none'; return true; }
   if ($('prefs').style.display === 'flex') { closePrefs(); return true; }
   if ($('sheet').style.display === 'flex') { closeSheet(); return true; }
+  if (arcOn) return arcClose();
   if (res.style.display === 'block') { closeSearch(); return true; }
   if (route && !nav) { clearRoute(); return true; }
   return false;

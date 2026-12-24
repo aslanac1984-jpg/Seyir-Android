@@ -10157,8 +10157,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if (SeyirMap.enabled(a)) SeyirMap.show(a, null);
 				else if (!seyirCarMaps(a)) openWeb("https://www.google.com/maps", a);
 			}
-			case 12 -> Fuel.show(a);
-			case 13 -> Park.show(a);
+			case 12 -> {
+				if ((THEME_LAYOUT[themeId] == L_ARK) && SeyirMap.enabled(a)) openFuelStatic(a); // yakındakiler yayda; dolum kaydı oradan
+				else Fuel.show(a);
+			}
+			case 13 -> {
+				if (!ParkArk.show(a)) Park.show(a);
+			}
 			case 14 -> Phone.show(a);
 			case 15 -> MsgScreen.show(a);
 			case 16 -> {
@@ -10440,6 +10445,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		if (a.getActiveMenu() != null) return false;
 		if (HomeEditor.hide(a)) return true;
 		if (Perms.hide(a)) return true;
+		if (ParkArk.hide(a)) return true;
 		if (SetArk.hide(a)) return true;
 		if (SeyirMap.back(a)) return true;
 		if (MusicApp.hide(a)) return true;
@@ -11342,6 +11348,30 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			public boolean isCar() {
 				MainActivityDelegate a = act;
 				return (a == null) || !phoneRail(a);
+			}
+
+			/** Ark teması: harita sayfası lacivert görünüme geçer. */
+			@android.webkit.JavascriptInterface
+			public boolean isArk() {
+				return THEME_LAYOUT[themeId] == L_ARK;
+			}
+
+			@android.webkit.JavascriptInterface
+			public void mic() {
+				MAPS_H.post(() -> {
+					if (act != null) SeyirAi.voice(act);
+				});
+			}
+
+			/** Benzinlik ekranındaki "+ Dolum": yakıt defteri. */
+			@android.webkit.JavascriptInterface
+			public void fuelLog() {
+				MAPS_H.post(() -> {
+					MainActivityDelegate a = act;
+					if (a == null) return;
+					hide(a);
+					Fuel.show(a);
+				});
 			}
 
 			@android.webkit.JavascriptInterface
@@ -33243,6 +33273,394 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			try {
 				Toast.makeText(ctx.getApplicationContext(), m, Toast.LENGTH_SHORT).show();
 			} catch (Throwable ignore) {
+			}
+		}
+	}
+
+	/** Arabam nerede (Ark): arabayı gösteren büyük ok, mesafe ve küçük harita. */
+	static final class ParkArk {
+		private static final String TAG = "seyir_park";
+
+		static boolean show(MainActivityDelegate a) {
+			try {
+				if ((THEME_LAYOUT[themeId] != L_ARK) || !(a.findViewById(android.R.id.content) instanceof FrameLayout fl)) return false;
+				build(a, fl);
+				return true;
+			} catch (Throwable ex) {
+				Guard.log("park-ark", ex);
+				return false;
+			}
+		}
+
+		static boolean hide(MainActivityDelegate a) {
+			if (!(a.findViewById(android.R.id.content) instanceof FrameLayout fl)) return false;
+			View v = fl.findViewWithTag(TAG);
+			if (v == null) return false;
+			fl.removeView(v);
+			return true;
+		}
+
+		private static void build(MainActivityDelegate a, FrameLayout fl) {
+			View old = fl.findViewWithTag(TAG);
+			if (old != null) fl.removeView(old);
+			Context ctx = fl.getContext();
+			float d = ctx.getResources().getDisplayMetrics().density;
+			boolean up = fl.getHeight() > fl.getWidth();
+			double[] car = Park.saved(ctx);
+			LinearLayout root = new LinearLayout(ctx);
+			root.setTag(TAG);
+			root.setOrientation(up ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+			root.setBackgroundColor(0xFF070B18);
+			root.setClickable(true);
+			root.setElevation(24 * d);
+			LinearLayout rail = new LinearLayout(ctx);
+			rail.setOrientation(up ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+			Phone.arkRail(rail, a, d, () -> hide(a), () -> {
+				fl.removeView(root);
+				Dock.home(a);
+			});
+			if (!up) root.addView(rail, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+			Dial dial = new Dial(ctx, a, car);
+			root.addView(dial, up ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.1f)
+					: new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.25f));
+
+			LinearLayout side = new LinearLayout(ctx);
+			side.setOrientation(LinearLayout.VERTICAL);
+			int m = (int) (16 * d);
+			side.setPadding(up ? m : 0, up ? 0 : m, m, up ? 0 : m);
+			MiniMap mm = new MiniMap(ctx, car);
+			dial.map = mm;
+			mm.setClipToOutline(true);
+			mm.setOutlineProvider(new android.view.ViewOutlineProvider() {
+				@Override
+				public void getOutline(View v, android.graphics.Outline o) {
+					o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), 28 * d);
+				}
+			});
+			side.addView(mm, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+			TextView t = new TextView(ctx);
+			t.setText((car == null) ? "Kayıtlı park yeri yok. Araç bağlıyken durunca yer kendiliğinden kaydedilir." : cap(Park.when(ctx)) + " park edildi");
+			t.setTextSize(16);
+			t.setTextColor(0xCCFFFFFF);
+			t.setMaxLines(3);
+			t.setPadding((int) (8 * d), (int) (10 * d), 0, (int) (10 * d));
+			side.addView(t);
+			boolean low = ctx.getResources().getConfiguration().screenHeightDp < 440;
+			LinearLayout br = new LinearLayout(ctx);
+			br.setOrientation(low ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+			int bh = (int) ((low ? 58 : 68) * d);
+			if (car != null) br.addView(Phone.pill(ctx, d, IC_CAR, low ? "Götür" : "Arabama götür", low ? 18 : 21, 0xFF38BDF8, 0, 0xFF07101F, v -> go(a, car)),
+					low ? new LinearLayout.LayoutParams(0, bh, 1f) : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, bh));
+			var sl = low ? new LinearLayout.LayoutParams(0, bh, 1.1f) : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (60 * d));
+			if (car != null) {
+				if (low) sl.leftMargin = (int) (10 * d);
+				else sl.topMargin = (int) (10 * d);
+			}
+			br.addView(Phone.pill(ctx, d, IC_ADD, low ? "Kaydet" : "Burayı kaydet", low ? 17 : 19, 0xFF1A2440, 0x807DB4E6, 0xFFFFFFFF, v -> {
+				if (car == null) {
+					Park.save(ctx, true);
+					build(a, fl);
+					return;
+				}
+				new android.app.AlertDialog.Builder(ctx).setTitle("Park yeri değişsin mi?")
+						.setMessage("Kayıtlı yer silinir, şu an bulunduğun yer kaydedilir.")
+						.setPositiveButton("Burayı kaydet", (x, w) -> {
+							Park.save(ctx, true);
+							if (root.getParent() == fl) build(a, fl);
+						}).setNegativeButton("Vazgeç", null).show();
+			}), sl);
+			side.addView(br);
+			root.addView(side, up ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+					: new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+			if (up) root.addView(rail, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+			fl.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+			root.addOnLayoutChangeListener((v, l1, t1, r1, b1, ol, ot, or, ob) -> {
+				if ((r1 - l1 > 0) && (b1 - t1 > 0) && ((b1 - t1 > r1 - l1) != up)) v.post(() -> {
+					if (root.getParent() == fl) build(a, fl);
+				});
+			});
+		}
+
+		private static String cap(String s) {
+			return s.isEmpty() ? "" : s.substring(0, 1).toUpperCase(TR) + s.substring(1);
+		}
+
+		/** Telefonda yürüyüş tarifi (Google Haritalar); araçta Seyir Harita ile. */
+		private static void go(MainActivityDelegate a, double[] car) {
+			if (a.isCarActivity() && SeyirMap.enabled(a)) {
+				hide(a);
+				SeyirMap.show(a, null);
+				SeyirMap.whenReady("window.seyirGoTo&&seyirGoTo(" + car[0] + "," + car[1] + ",'Arabam')");
+			} else Park.go(a);
+		}
+
+		private static String dist(float m) {
+			return (m >= 1000) ? String.format(TR, "%.1f km", m / 1000) : Math.round(m) + " m";
+		}
+
+		/** Pusula: ok her zaman arabaya bakar. Telefonda pusula, araçta gidiş yönü kullanılır. */
+		static final class Dial extends View implements android.hardware.SensorEventListener {
+			private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+			private final android.graphics.Path path = new android.graphics.Path();
+			private final MainActivityDelegate a;
+			private final double[] car;
+			private final float[] rot = new float[9], rm = new float[9], ori = new float[3], out = new float[2];
+			private android.hardware.SensorManager sm;
+			private float head = Float.NaN, shown = Float.NaN;
+			private long at;
+			MiniMap map;
+
+			Dial(Context c, MainActivityDelegate a, double[] car) {
+				super(c);
+				this.a = a;
+				this.car = car;
+			}
+
+			private final Runnable tick = new Runnable() {
+				@Override
+				public void run() {
+					if (!isAttachedToWindow()) return;
+					invalidate();
+					if (map != null) map.here(Park.here(getContext()));
+					postDelayed(this, 1000);
+				}
+			};
+
+			@Override
+			protected void onAttachedToWindow() {
+				super.onAttachedToWindow();
+				post(tick);
+				if (a.isCarActivity()) return;
+				sm = (android.hardware.SensorManager) getContext().getSystemService(Context.SENSOR_SERVICE);
+				var s = (sm == null) ? null : sm.getDefaultSensor(android.hardware.Sensor.TYPE_ROTATION_VECTOR);
+				if (s != null) sm.registerListener(this, s, android.hardware.SensorManager.SENSOR_DELAY_UI);
+			}
+
+			@Override
+			protected void onDetachedFromWindow() {
+				if (sm != null) sm.unregisterListener(this);
+				super.onDetachedFromWindow();
+			}
+
+			@Override
+			public void onAccuracyChanged(android.hardware.Sensor s, int acc) {
+			}
+
+			@Override
+			public void onSensorChanged(android.hardware.SensorEvent e) {
+				try {
+					android.hardware.SensorManager.getRotationMatrixFromVector(rot, e.values);
+					int r = (getDisplay() == null) ? 0 : getDisplay().getRotation();
+					int ax = android.hardware.SensorManager.AXIS_X, ay = android.hardware.SensorManager.AXIS_Y;
+					if (r == android.view.Surface.ROTATION_90) {
+						ax = android.hardware.SensorManager.AXIS_Y;
+						ay = android.hardware.SensorManager.AXIS_MINUS_X;
+					} else if (r == android.view.Surface.ROTATION_180) {
+						ax = android.hardware.SensorManager.AXIS_MINUS_X;
+						ay = android.hardware.SensorManager.AXIS_MINUS_Y;
+					} else if (r == android.view.Surface.ROTATION_270) {
+						ax = android.hardware.SensorManager.AXIS_MINUS_Y;
+						ay = android.hardware.SensorManager.AXIS_X;
+					}
+					android.hardware.SensorManager.remapCoordinateSystem(rot, ax, ay, rm);
+					android.hardware.SensorManager.getOrientation(rm, ori);
+					float h = (float) Math.toDegrees(ori[0]);
+					if (car != null) h += new android.hardware.GeomagneticField((float) car[0], (float) car[1], 0, System.currentTimeMillis()).getDeclination();
+					head = h;
+					long now = SystemClock.uptimeMillis();
+					if (now - at > 45) {
+						at = now;
+						invalidate();
+					}
+				} catch (Throwable ignore) {
+				}
+			}
+
+			@Override
+			protected void onDraw(@NonNull Canvas c) {
+				float w = getWidth(), h = getHeight(), cx = w / 2, cy = h / 2, r = Math.min(w, h) * 0.38f, u = r / 200f;
+				p.setStyle(Paint.Style.STROKE);
+				p.setStrokeWidth(1.5f * u);
+				p.setColor(0x4D38BDF8);
+				c.drawCircle(cx, cy, r * 1.1f, p);
+				p.setStrokeWidth(2.5f * u);
+				p.setColor(0x8038BDF8);
+				p.setPathEffect(new android.graphics.DashPathEffect(new float[]{6 * u, 14 * u}, 0));
+				c.drawCircle(cx, cy, r * 1.21f, p);
+				p.setPathEffect(null);
+				float hd = a.isCarActivity() ? Extra.bearing : head;
+				boolean dir = !Float.isNaN(hd);
+				p.setStrokeWidth(2 * u);
+				for (int k = 0; k < 72; k++) {
+					double an = Math.toRadians(k * 5 - (dir ? hd : 0));
+					float s = (float) Math.sin(an), o = (float) -Math.cos(an), r1 = r * ((k % 6 == 0) ? 0.86f : 0.91f);
+					p.setColor((k == 0) && dir ? 0xFFF43F5E : 0x55FFFFFF);
+					c.drawLine(cx + s * r1, cy + o * r1, cx + s * r, cy + o * r, p);
+				}
+				p.setStyle(Paint.Style.FILL);
+				p.setTextAlign(Paint.Align.CENTER);
+				p.setTypeface(Typeface.DEFAULT_BOLD);
+				double[] me = Park.here(getContext());
+				String big, sub;
+				if (car == null) {
+					big = "—";
+					sub = "Park yeri yok";
+				} else if (me == null) {
+					big = "…";
+					sub = "Konum bekleniyor";
+				} else {
+					Location.distanceBetween(me[0], me[1], car[0], car[1], out);
+					big = dist(out[0]);
+					sub = (out[0] < 15) ? "Araban burada" : (out[0] < 5000) ? "Yürüyerek yaklaşık " + Math.max(1, Math.round(out[0] * 1.3f / 80)) + " dk" : "Kuş uçuşu";
+					if (dir && (out[0] >= 15)) {
+						float to = out[1] - hd;
+						if (Float.isNaN(shown)) shown = to;
+						float df = ((to - shown) % 360 + 540) % 360 - 180; // en kısa yoldan dön
+						shown += df * 0.25f;
+						if (Math.abs(df) > 0.5f) postInvalidateOnAnimation();
+						c.save();
+						c.rotate(shown, cx, cy);
+						path.reset();
+						path.moveTo(cx, cy - r * 0.8f);
+						path.lineTo(cx + r * 0.21f, cy - r * 0.39f);
+						path.lineTo(cx, cy - r * 0.49f);
+						path.lineTo(cx - r * 0.21f, cy - r * 0.39f);
+						path.close();
+						p.setColor(0xFF38BDF8);
+						c.drawPath(path, p);
+						c.restore();
+					} else if (!dir && (out[0] >= 15)) sub += a.isCarActivity() ? " · yön için ilerle" : "";
+				}
+				p.setColor(0xFFFFFFFF);
+				p.setTextSize(r * 0.31f);
+				c.drawText(big, cx, cy + r * 0.12f, p);
+				p.setTypeface(Typeface.DEFAULT);
+				p.setTextSize(r * 0.105f);
+				p.setColor(0xCCFFFFFF);
+				c.drawText(sub, cx, cy + r * 0.32f, p);
+			}
+		}
+
+		/** Küçük harita (OpenStreetMap karoları, lacivert): sen ve araban. */
+		static final class MiniMap extends View {
+			private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), tint = new Paint(Paint.FILTER_BITMAP_FLAG);
+			private final RectF rf = new RectF();
+			private final double[] car;
+			private final LineIcon ic;
+			private final float d;
+			private final java.util.Map<String, android.graphics.Bitmap> tiles = new java.util.concurrent.ConcurrentHashMap<>();
+			private final java.util.Set<String> asked = java.util.concurrent.ConcurrentHashMap.newKeySet();
+			private final java.util.concurrent.ExecutorService ex = java.util.concurrent.Executors.newFixedThreadPool(2);
+			private double[] me;
+
+			MiniMap(Context c, double[] car) {
+				super(c);
+				this.car = car;
+				d = c.getResources().getDisplayMetrics().density;
+				ic = new LineIcon(IC_CAR, 0xFFFFFFFF, (int) (2.4f * d));
+				// Açık haritayı ters çevir, griye yaklaştır, maviye boya
+				float k = -0.26f;
+				tint.setColorFilter(new android.graphics.ColorMatrixColorFilter(new float[]{
+						k * 0.8f, k * 1.5f, k * 0.5f, 0, 202,
+						k * 0.9f, k * 1.7f, k * 0.6f, 0, 238,
+						k * 1.2f, k * 2.2f, k * 0.8f, 0, 324,
+						0, 0, 0, 1, 0}));
+				setContentDescription("Arabanın yeri");
+			}
+
+			void here(double[] m) {
+				me = m;
+				invalidate();
+			}
+
+			@Override
+			protected void onDetachedFromWindow() {
+				ex.shutdownNow();
+				super.onDetachedFromWindow();
+			}
+
+			private static double mx(double lon) {
+				return (lon + 180) / 360;
+			}
+
+			private static double my(double lat) {
+				double r = Math.toRadians(lat);
+				return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2;
+			}
+
+			private void load(int z, int x, int y) {
+				String k = z + "/" + x + "/" + y;
+				if (tiles.containsKey(k) || !asked.add(k)) return;
+				try {
+					ex.execute(() -> {
+						byte[] b = SeyirMap.OffMap.download("https://tile.openstreetmap.org/" + k + ".png", 8000);
+						android.graphics.Bitmap bm = (b == null) ? null : android.graphics.BitmapFactory.decodeByteArray(b, 0, b.length);
+						if (bm != null) {
+							tiles.put(k, bm);
+							postInvalidate();
+						} else postDelayed(() -> asked.remove(k), 5000);
+					});
+				} catch (Throwable ignore) {
+				}
+			}
+
+			@Override
+			protected void onDraw(@NonNull Canvas c) {
+				float w = getWidth(), h = getHeight();
+				c.drawColor(0xFF0E1526);
+				double[] q = (car != null) ? car : me;
+				if (q == null) return;
+				double[] o = (me != null) ? me : q;
+				double x1 = mx(q[1]), y1 = my(q[0]), x2 = mx(o[1]), y2 = my(o[0]);
+				float ts = 256 * Math.max(1f, d * 0.75f);
+				int z = 17;
+				while ((z > 4) && ((Math.abs(x1 - x2) * (1 << z) * ts > w - 110 * d) || (Math.abs(y1 - y2) * (1 << z) * ts > h - 120 * d))) z--;
+				double n = 1 << z, px = (x1 + x2) / 2 * n * ts - w / 2, py = (y1 + y2) / 2 * n * ts - h / 2;
+				for (int tx = (int) Math.floor(px / ts); tx * ts < px + w; tx++)
+					for (int ty = (int) Math.floor(py / ts); ty * ts < py + h; ty++) {
+						if ((tx < 0) || (ty < 0) || (tx >= n) || (ty >= n)) continue;
+						android.graphics.Bitmap b = tiles.get(z + "/" + tx + "/" + ty);
+						if (b == null) {
+							load(z, tx, ty);
+							continue;
+						}
+						float l = (float) (tx * (double) ts - px), t = (float) (ty * (double) ts - py);
+						rf.set(l, t, l + ts, t + ts);
+						c.drawBitmap(b, null, rf, tint);
+					}
+				float ax = (float) (x1 * n * ts - px), ay = (float) (y1 * n * ts - py), bx = (float) (x2 * n * ts - px), by = (float) (y2 * n * ts - py);
+				if ((car != null) && (me != null)) {
+					p.setStyle(Paint.Style.STROKE);
+					p.setStrokeWidth(4 * d);
+					p.setStrokeCap(Paint.Cap.ROUND);
+					p.setColor(0xFF38BDF8);
+					p.setPathEffect(new android.graphics.DashPathEffect(new float[]{1, 10 * d}, 0));
+					c.drawLine(bx, by, ax, ay, p);
+					p.setPathEffect(null);
+				}
+				p.setStyle(Paint.Style.FILL);
+				if (me != null) {
+					p.setColor(0x4038BDF8);
+					c.drawCircle(bx, by, 18 * d, p);
+					p.setColor(0xFFFFFFFF);
+					c.drawCircle(bx, by, 10 * d, p);
+					p.setColor(0xFF38BDF8);
+					c.drawCircle(bx, by, 7.5f * d, p);
+				}
+				if (car != null) {
+					p.setColor(0xFFFFFFFF);
+					c.drawCircle(ax, ay, 21 * d, p);
+					p.setColor(0xFF6D4FE0);
+					c.drawCircle(ax, ay, 18.5f * d, p);
+					int k = (int) (11 * d);
+					ic.setBounds((int) ax - k, (int) ay - k, (int) ax + k, (int) ay + k);
+					ic.draw(c);
+				}
+				p.setTextAlign(Paint.Align.RIGHT);
+				p.setTypeface(Typeface.DEFAULT);
+				p.setTextSize(9 * d);
+				p.setColor(0x99FFFFFF);
+				c.drawText("© OpenStreetMap", w - 12 * d, h - 9 * d, p);
 			}
 		}
 	}
