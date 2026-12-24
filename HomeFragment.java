@@ -79,10 +79,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 	// ---- Temalar: renkler + ana sayfa düzeni (Ana sayfayı düzenle > TEMA) ----
 	static final String[] THEME_NAMES = {"Karbon", "Neon Gece", "Kokpit", "Okyanus", "Büyük düğmeler", "Kaydırmalı",
-			"Elektrik Mavisi", "Analog Gösterge", "Spor", "Gösterge Paneli", "Görev çubuğu", "Ark", "Sade"};
+			"Elektrik Mavisi", "Analog Gösterge", "Spor", "Gösterge Paneli", "Görev çubuğu", "Ark", "Sade", "Kristal"};
 	static final String[] THEME_SUBS = {"Kartlar · altın", "Kartlar · neon", "Ortada hız göstergesi",
 			"Yan menü", "6 dev düğme", "Yana kaydırmalı kartlar", "Parçalı mavi halka", "İbreli kadran",
-			"Hız + pusula", "Hız · harita · yolculuk", "Pencereler · baloncuk", "Fütüristik · hız yayı", "Büyük düğmeler · turuncu"};
+			"Hız + pusula", "Hız · harita · yolculuk", "Pencereler · baloncuk", "Fütüristik · hız yayı", "Büyük düğmeler · turuncu", "Mağara · renkli taşlar"};
 	// bg, kart, çerçeve, vurgu, metin, soluk metin
 	static final int[][] THEME_COLORS = {
 			{0xFF111214, 0xFF1A1B1F, 0xFF2B2C31, 0xFFE0A34A, 0xFFE6E6E8, 0xFF9A9BA1},
@@ -97,22 +97,34 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			{0xFF0A0F2E, 0xFF151C4A, 0xFF2E3A7A, 0xFF8B7CF6, 0xFFF4F5FF, 0xFF9AA3D0},
 			{0xFF0D0E10, 0xFF1A1B20, 0xFF2B2D33, 0xFFF2B227, 0xFFF1F1F1, 0xFF8D9097},
 			{0xFF070B18, 0xFF121A2E, 0xFF2A3B5E, 0xFF38BDF8, 0xFFF1F5F9, 0xFF94A3B8},
-			{0xFF0D0B0A, 0xFF1A1512, 0xFF4A3626, 0xFFFF8A1F, 0xFFFFF4E8, 0xFFC9B8A8}};
-	static final int L_CARDS = 0, L_COCKPIT = 1, L_SIDE = 2, L_BIG = 3, L_CAROUSEL = 4, L_DASH = 5, L_TASK = 6, L_ARK = 7, L_SADE = 8;
-	static final int T_ARK = 11, T_SADE = 12;
+			{0xFF0D0B0A, 0xFF1A1512, 0xFF4A3626, 0xFFFF8A1F, 0xFFFFF4E8, 0xFFC9B8A8},
+			{0xFF150F2C, 0xFF1F1842, 0xFF4B3D82, 0xFFB78CFF, 0xFFF6F1FF, 0xFFBDB0E2}};
+	static final int L_CARDS = 0, L_COCKPIT = 1, L_SIDE = 2, L_BIG = 3, L_CAROUSEL = 4, L_DASH = 5, L_TASK = 6, L_ARK = 7, L_SADE = 8, L_KRISTAL = 9;
+	static final int T_ARK = 11, T_SADE = 12, T_KRISTAL = 13;
 	static final int[] THEME_LAYOUT = {L_CARDS, L_CARDS, L_COCKPIT, L_SIDE, L_BIG, L_CAROUSEL,
-			L_COCKPIT, L_COCKPIT, L_COCKPIT, L_DASH, L_TASK, L_ARK, L_SADE};
+			L_COCKPIT, L_COCKPIT, L_COCKPIT, L_DASH, L_TASK, L_ARK, L_SADE, L_KRISTAL};
 	/** Kokpit göstergesi: 0 düz halka, 1 parçalı halka, 2 ibreli kadran, 3 halka + pusula. */
-	static final int[] THEME_GAUGE = {0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 0, 0, 0};
+	static final int[] THEME_GAUGE = {0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 0, 0, 0, 0};
 
 	/** Ark ya da Sade: iç ekranlar (radyo, müzik, telefon, ayarlar...) aynı yapıda. */
 	static boolean arkish() {
 		int l = THEME_LAYOUT[themeId];
-		return (l == L_ARK) || (l == L_SADE);
+		return (l == L_ARK) || (l == L_SADE) || (l == L_KRISTAL);
 	}
 
 	/** Ark renginin Sade temadaki karşılığı (saydamlığı korunur). */
 	static int ak(int c) {
+		if (themeId == T_KRISTAL) return (c & 0xFF000000) | switch (c & 0xFFFFFF) {
+			case 0x38BDF8 -> 0xB78CFF;
+			case 0x070B18, 0x0B1224, 0x0B1020 -> 0x150F2C;
+			case 0x121A2E, 0x0F1730 -> 0x1F1842;
+			case 0x16203A -> 0x33285F;
+			case 0x7DB4E6 -> 0xA48BE0;
+			case 0x6D4FE0 -> 0x5A3FA8;
+			case 0xA78BFA -> 0xCDB6FF;
+			case 0x07101F -> 0x1B0F33;
+			default -> c & 0xFFFFFF;
+		};
 		if (themeId != T_SADE) return c;
 		int r = switch (c & 0xFFFFFF) {
 			case 0x38BDF8 -> 0xFF8A1F;
@@ -392,6 +404,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			homePrefs(ctx).edit().putInt("theme", T_ARK).putBoolean("ark_v1", true).apply();
 		arkDial = null;
 		sadeDial = null;
+		krDial = null;
 		applyTheme(ctx);
 		restoreYoutube();
 		releaseMiniVideo(null);
@@ -415,7 +428,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				? homeBackground(prefBg(ctx)) : themeBackground());
 		View body;
 		int lay = THEME_LAYOUT[themeId];
-		if (lay == L_SADE) body = buildSade(ctx, !land);
+		if (lay == L_KRISTAL) body = buildKristal(ctx, !land);
+		else if (lay == L_SADE) body = buildSade(ctx, !land);
 		else if (!land && (lay == L_ARK) && (ctx.getResources().getConfiguration().screenHeightDp >= 680)) body = buildArk(ctx, true);
 		else if (!land) body = (lay == L_BIG) ? buildBig(ctx, false) : buildPortrait(ctx);
 		else if (lay == L_COCKPIT) body = buildCockpit(ctx);
@@ -5628,7 +5642,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				videoSlot.removeAllViews();
 				RadioVisual rv = new RadioVisual(ctx);
 				rv.setTag(YTM_TAG);
-				rv.cover = (arkDial != null) || (sadeDial != null); // Ark: ad ve dalga zaten yanda
+				rv.cover = (arkDial != null) || (sadeDial != null) || (krDial != null); // Ark: ad ve dalga zaten yanda
 				videoSlot.addView(rv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 						ViewGroup.LayoutParams.MATCH_PARENT));
 				FrameLayout touch = new FrameLayout(ctx);
@@ -5717,7 +5731,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				videoSlot.removeAllViews();
 				RadioVisual rv = new RadioVisual(ctx);
 				rv.setTag(EXT_TAG);
-				rv.cover = (arkDial != null) || (sadeDial != null); // Ark: ad ve dalga zaten yanda
+				rv.cover = (arkDial != null) || (sadeDial != null) || (krDial != null); // Ark: ad ve dalga zaten yanda
 				videoSlot.addView(rv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 						ViewGroup.LayoutParams.MATCH_PARENT));
 				FrameLayout touch = new FrameLayout(ctx);
@@ -5897,7 +5911,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				videoSlot.removeAllViews();
 				RadioVisual rv = new RadioVisual(ctx);
 				rv.setTag(RADIO_ONLY_TAG);
-				rv.cover = (arkDial != null) || (sadeDial != null); // Ark: ad ve dalga zaten yanda
+				rv.cover = (arkDial != null) || (sadeDial != null) || (krDial != null); // Ark: ad ve dalga zaten yanda
 				videoSlot.addView(rv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 						ViewGroup.LayoutParams.MATCH_PARENT));
 				FrameLayout touch = new FrameLayout(ctx);
@@ -5951,7 +5965,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 		if (radio && (ov == null)) {
 			ov = new RadioVisual(videoSlot.getContext());
-			((RadioVisual) ov).cover = (arkDial != null) || (sadeDial != null);
+			((RadioVisual) ov).cover = (arkDial != null) || (sadeDial != null) || (krDial != null);
 			int idx = videoSlot.indexOfChild(miniVideo) + 1;
 			videoSlot.addView(ov, idx, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 					ViewGroup.LayoutParams.MATCH_PARENT));
@@ -9412,12 +9426,727 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 	}
 
-	/** Ark ile Sade arasında geçiş ("Diğer" ekranındaki düğme). */
-	private void swapTheme(Context ctx) {
-		boolean toArk = themeId == T_SADE;
-		homePrefs(ctx).edit().putInt("theme", toArk ? T_ARK : T_SADE).apply();
+	// ==================== KRİSTAL MAĞARA: menüler kesme taş, hız kristal halkada (çizimler Seyir'e özgü) ====================
+	private Kristal.Dial krDial;
+	private static final int[] KR_ITEMS = {11, 1, 14, 2, 0, 15, 9, -1};
+	private static final String[] KR_NAMES = {"Harita", "Radyo", "Telefon", "YouTube", "TV", "Mesaj", "Müzik", "Diğer"};
+	private static final int[] KR_COLS = {0, 2, 1, 6, 4, 5, 3, 7};
+
+	private View buildKristal(Context ctx, boolean up) {
+		MainActivityDelegate a = MainActivityDelegate.get(ctx);
+		speed = null;
+		gauge = null;
+		compass = null;
+		Kristal.Home home = new Kristal.Home(ctx, up);
+		if (a.isCarActivity()) home.post(() -> { // Ayarlar > Seyir Auto sürümü altında gösterilir
+			try {
+				android.graphics.Point sz = new android.graphics.Point();
+				home.getDisplay().getRealSize(sz);
+				homePrefs(ctx).edit().putString("car_res", sz.x + " x " + sz.y).apply();
+			} catch (Throwable ignore) {
+			}
+		});
+		krDial = new Kristal.Dial(ctx);
+		krDial.setSpeed(Extra.speedKmh);
+		home.addView(home.dial = krDial);
+		for (int k = 0; k < 8; k++) {
+			int id = KR_ITEMS[k];
+			Kristal.Gem g = new Kristal.Gem(ctx, (id == -1) ? IC_GRID : CARD_ICONS[id], KR_NAMES[k], Kristal.COLS[KR_COLS[k]]);
+			g.setOnClickListener(v -> arkOpen(id));
+			Phone.pressable(g);
+			home.gems[k] = g;
+			home.addView(g);
+		}
+		// Oynatıcı levhası
+		LinearLayout media = arkMedia(ctx, a, up);
+		npBars = null;
+		View cover = media.getChildAt(0);
+		ViewGroup ctrls = (ViewGroup) npPlay.getParent();
+		for (View v : new View[]{cover, npTitle, npSub, ctrls}) if (v.getParent() instanceof ViewGroup g) g.removeView(v);
+		LinearLayout bar = row(ctx);
+		bar.setGravity(Gravity.CENTER_VERTICAL);
+		bar.setBackground(new Kristal.Slab(0xFF1F1842, 0xFF7C68B8, dp(14)));
+		int ph = home.barH = dp(up ? 122 : 78), in = dp(up ? 11 : 9);
+		bar.setPadding(dp(14), in, dp(12), in);
+		int ch = ph - 2 * in;
+		bar.addView(cover, new LinearLayout.LayoutParams(up ? ch : ch * 3 / 2, ch));
+		npTitle.setTextSize(up ? 20 : 19);
+		npTitle.setSingleLine(true);
+		npTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+		npTitle.setGravity(Gravity.START);
+		npSub.setGravity(Gravity.START);
+		npSub.setSingleLine(true);
+		npSub.setTextColor(0xFFCBBDF0);
+		LinearLayout tx = col(ctx);
+		tx.setPadding(dp(12), 0, dp(8), 0);
+		var full = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+		tx.addView(npTitle, full);
+		tx.addView(npSub, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+		LinearLayout cr = row(ctx);
+		cr.setGravity(Gravity.CENTER_VERTICAL);
+		for (int k = 0, n = ctrls.getChildCount(); k < n; k++) {
+			View b = ctrls.getChildAt(0);
+			ctrls.removeViewAt(0);
+			boolean m = b == npPlay;
+			int s = dp(up ? (m ? 56 : 48) : (m ? 58 : 50)), p = (int) (s * 0.28f);
+			b.setBackground(new Kristal.Octa(m ? 0xFFECB45C : 0xFF41347A));
+			b.setPadding(p, p, p, p);
+			Phone.pressable(b);
+			var bl = new LinearLayout.LayoutParams(s, s);
+			if (k > 0) bl.leftMargin = dp(up ? 12 : 10);
+			cr.addView(b, bl);
+		}
+		if (npPlayIcon != null) npPlayIcon.setColor(0xFF2A1806);
+		if (up) {
+			var cl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+			cl.topMargin = dp(5);
+			tx.addView(cr, cl);
+		}
+		bar.addView(tx, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		if (!up) bar.addView(cr);
+		// Konuş
+		LinearLayout mic = row(ctx);
+		mic.setGravity(Gravity.CENTER);
+		mic.setPadding(dp(14), 0, dp(16), 0);
+		mic.setBackground(new Kristal.Slab(0xFF5A3FA8, 0xFFB79BF2, dp(12)));
+		ImageView mi = new ImageView(ctx);
+		mi.setImageDrawable(new LineIcon(IC_MIC, 0xFFFFFFFF, dp(2)));
+		mic.addView(mi, new LinearLayout.LayoutParams(dp(26), dp(26)));
+		TextView mt = arkText(ctx, "Konuş", 18, 0xFFFFFFFF, true);
+		mt.setPadding(dp(8), 0, 0, 0);
+		mic.addView(mt);
+		mic.setContentDescription("Konuş");
+		mic.setOnClickListener(v -> openAssistant(a));
+		Phone.pressable(mic);
+		if (up) {
+			home.addView(home.top = arkTop(ctx));
+			home.addView(home.mic = mic);
+		} else {
+			var ml = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(56));
+			ml.leftMargin = dp(16);
+			bar.addView(mic, ml);
+		}
+		home.addView(home.bar = bar);
+		arkCards = null;
+		return home;
+	}
+
+	static final class Kristal {
+		static final int[] COLS = {0xFF45C4B8, 0xFF6D95EE, 0xFFDBA052, 0xFFB47AE0, 0xFF62BE80, 0xFFE0719D, 0xFFE07A5F, 0xFF8F97B8};
+		private static final int DK = 0xFF150F2C, WH = 0xFFFFFFFF;
+
+		static int mix(int a, int b, float t) {
+			int r = 0xFF;
+			for (int s = 16; s >= 0; s -= 8) {
+				int x = (a >> s) & 0xFF, y = (b >> s) & 0xFF;
+				r = (r << 8) | Math.max(0, Math.min(255, Math.round(x + (y - x) * t)));
+			}
+			return r;
+		}
+
+		static int shade(int c, float v) {
+			return (v > 0) ? mix(c, WH, v) : mix(c, DK, -v);
+		}
+
+		/** Düz renkli çokgen: x, y, x, y... */
+		static void poly(Canvas c, Paint p, Path t, int col, float... q) {
+			t.rewind();
+			t.moveTo(q[0], q[1]);
+			for (int i = 2; i < q.length; i += 2) t.lineTo(q[i], q[i + 1]);
+			t.close();
+			p.setColor(col);
+			c.drawPath(t, p);
+		}
+
+		static void star(Canvas c, Paint p, Path t, float x, float y, float r, int alpha) {
+			t.rewind();
+			t.moveTo(x, y - r);
+			t.quadTo(x, y, x + r, y);
+			t.quadTo(x, y, x, y + r);
+			t.quadTo(x, y, x - r, y);
+			t.quadTo(x, y, x, y - r);
+			t.close();
+			p.setColor((alpha << 24) | 0xFFFFFF);
+			c.drawPath(t, p);
+		}
+
+		/** Köşeleri kesik taş levha. */
+		static final class Slab extends Drawable {
+			private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+			private final Path t = new Path();
+			private final int col, edge;
+			private final float cut;
+
+			Slab(int col, int edge, float cut) {
+				this.col = col;
+				this.edge = edge;
+				this.cut = cut;
+			}
+
+			@Override
+			public void draw(@NonNull Canvas c) {
+				Rect b = getBounds();
+				float l = b.left + 1.5f, y = b.top + 1.5f, r = b.right - 1.5f, m = b.bottom - 1.5f, k = cut * 0.36f;
+				p.setStyle(Paint.Style.FILL);
+				float[] q = {l + cut, y, r - cut, y, r, y + cut, r, m - cut, r - cut, m, l + cut, m, l, m - cut, l, y + cut};
+				poly(c, p, t, col, q);
+				poly(c, p, t, 0x24FFFFFF, l + cut, y, r - cut, y, r, y + cut, r - k, y + cut + k / 2, r - cut - k / 2, y + k,
+						l + cut + k / 2, y + k, l + k, y + cut + k / 2, l, y + cut);
+				p.setStyle(Paint.Style.STROKE);
+				p.setStrokeWidth(Math.max(1.5f, cut * 0.1f));
+				poly(c, p, t, edge, q);
+			}
+
+			@Override
+			public void setAlpha(int alpha) {
+			}
+
+			@Override
+			public void setColorFilter(ColorFilter f) {
+			}
+
+			@Override
+			public int getOpacity() {
+				return PixelFormat.TRANSLUCENT;
+			}
+		}
+
+		/** Sekizgen taş düğme. */
+		static final class Octa extends Drawable {
+			private static final float[] L = {-0.05f, -0.2f, -0.32f, -0.3f, -0.05f, 0.28f, 0.42f, 0.2f};
+			private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+			private final Path t = new Path();
+			private final int col;
+
+			Octa(int col) {
+				this.col = col;
+			}
+
+			@Override
+			public void draw(@NonNull Canvas c) {
+				Rect b = getBounds();
+				float cx = b.exactCenterX(), cy = b.exactCenterY(), R = Math.min(b.width(), b.height()) / 2f, r = R * 0.76f;
+				float[] in = new float[16];
+				for (int k = 0; k < 8; k++) { // açı: 22,5°'den saat yönünde
+					double a = Math.toRadians(22.5 + 45 * k - 45), e = a + Math.toRadians(45);
+					float x0 = (float) Math.cos(a), y0 = (float) Math.sin(a), x1 = (float) Math.cos(e), y1 = (float) Math.sin(e);
+					poly(c, p, t, shade(col, L[k]), cx + x0 * R, cy + y0 * R, cx + x1 * R, cy + y1 * R, cx + x1 * r, cy + y1 * r, cx + x0 * r, cy + y0 * r);
+					in[2 * k] = cx + x0 * r;
+					in[2 * k + 1] = cy + y0 * r;
+				}
+				poly(c, p, t, col, in);
+			}
+
+			@Override
+			public void setAlpha(int alpha) {
+			}
+
+			@Override
+			public void setColorFilter(ColorFilter f) {
+			}
+
+			@Override
+			public int getOpacity() {
+				return PixelFormat.TRANSLUCENT;
+			}
+		}
+
+		/** Kesme taş kart: altı kenarı ışık alır, simge ve ad düz yüzünde. Yalnız taşın içine dokununca basılır. */
+		static final class Gem extends View {
+			private static final float[] L = {0.42f, 0.16f, -0.12f, -0.34f, -0.16f, 0.26f};
+			private static final float[] HX = {0, 1, 1, 0, -1, -1}, HY = {-1, -0.5f, 0.5f, 1, 0.5f, -0.5f};
+			private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), tp = new Paint(Paint.ANTI_ALIAS_FLAG);
+			private final Path t = new Path();
+			private final int icon, col;
+			private final String name;
+			private LineIcon li;
+			private int liSize;
+
+			Gem(Context c, int icon, String name, int col) {
+				super(c);
+				this.icon = icon;
+				this.name = name;
+				this.col = col;
+				tp.setTypeface(Typeface.DEFAULT_BOLD);
+				tp.setTextAlign(Paint.Align.CENTER);
+				tp.setColor(WH);
+				setContentDescription(name);
+				setClickable(true);
+				setFocusable(true);
+			}
+
+			@Override
+			public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+				if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
+					float x = Math.abs(e.getX() / Math.max(1, getWidth()) - 0.5f) * 2, y = Math.abs(e.getY() / Math.max(1, getHeight()) - 0.5f) * 2;
+					if ((x > 1) || (y > 1 - x * 0.5f)) return false; // köşe boşluğu: alttaki taşa geçsin
+				}
+				return super.dispatchTouchEvent(e);
+			}
+
+			@Override
+			protected void onDraw(@NonNull Canvas c) {
+				float cx = getWidth() / 2f, cy = getHeight() / 2f, w = cx - 2, h = cy - 2, k = 0.74f;
+				if ((w <= 0) || (h <= 0)) return;
+				float[] ox = new float[6], oy = new float[6], ix = new float[6], iy = new float[6];
+				for (int i = 0; i < 6; i++) {
+					ox[i] = cx + HX[i] * w;
+					oy[i] = cy + HY[i] * h;
+					ix[i] = cx + HX[i] * w * k;
+					iy[i] = cy + HY[i] * h * k;
+				}
+				p.setStyle(Paint.Style.FILL);
+				int b = mix(col, DK, 0.22f);
+				for (int i = 0; i < 6; i++) {
+					int j = (i + 1) % 6;
+					float mx = (ox[i] + ox[j]) / 2, my = (oy[i] + oy[j]) / 2;
+					poly(c, p, t, shade(b, L[i] + 0.02f), ox[i], oy[i], ox[j], oy[j], ix[j], iy[j], ix[i], iy[i]);
+					poly(c, p, t, shade(b, L[i] + 0.10f), ox[i], oy[i], mx, my, ix[i], iy[i]);
+					poly(c, p, t, shade(b, L[i] - 0.05f), mx, my, ix[j], iy[j], ix[i], iy[i]);
+				}
+				float[] in = new float[12], out = new float[12];
+				for (int i = 0; i < 6; i++) {
+					in[2 * i] = ix[i];
+					in[2 * i + 1] = iy[i];
+					out[2 * i] = ox[i];
+					out[2 * i + 1] = oy[i];
+				}
+				poly(c, p, t, mix(col, DK, 0.50f), in);
+				poly(c, p, t, 0x1AFFFFFF, ix[5], iy[5], ix[0], iy[0], ix[0] + (ix[1] - ix[0]) * 0.45f, iy[0] + (iy[1] - iy[0]) * 0.45f,
+						ix[4], iy[4] + (iy[5] - iy[4]) * 0.35f);
+				p.setStyle(Paint.Style.STROKE);
+				p.setStrokeWidth(Math.max(1, h * 0.014f));
+				poly(c, p, t, (0x8C << 24) | (mix(col, WH, 0.45f) & 0xFFFFFF), in);
+				p.setStrokeWidth(Math.max(1.5f, h * 0.02f));
+				poly(c, p, t, mix(col, WH, 0.5f), out);
+				p.setStyle(Paint.Style.FILL);
+				star(c, p, t, ox[5] + w * 0.16f, oy[5] + h * 0.03f, h * 0.09f, 230);
+				int s = (int) (h * 0.56f);
+				if ((li == null) || (liSize != s)) {
+					li = new LineIcon(icon, WH, Math.max(2, Math.round(s * 0.09f)));
+					liSize = s;
+				}
+				li.setBounds((int) (cx - s / 2f), (int) (cy - h * 0.17f - s / 2f), (int) (cx + s / 2f), (int) (cy - h * 0.17f + s / 2f));
+				li.draw(c);
+				tp.setTextSize(h * 0.28f);
+				float tw = tp.measureText(name), max = w * k * 1.86f;
+				if (tw > max) tp.setTextSize(h * 0.28f * max / tw);
+				c.drawText(name, cx, cy + h * 0.42f, tp);
+			}
+		}
+
+		/** Hız: çevresindeki kristaller hız arttıkça sırayla yanar; hız sınırı biliniyorsa levhası altta. */
+		static final class Dial extends View {
+			private static final int[] CL = {0xFF45C4B8, 0xFF5FB0D8, 0xFF7F92EE, 0xFFA980E6, 0xFFD873B4, 0xFFE58A6A, 0xFFECB45C};
+			private static final int M = 27;
+			static final float OUT = 1.36f;
+			private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), tp = new Paint(Paint.ANTI_ALIAS_FLAG);
+			private final Path t = new Path();
+			private android.graphics.Bitmap back;
+			private float target, shown;
+			private int lim = -1;
+
+			Dial(Context c) {
+				super(c);
+				tp.setTypeface(Typeface.DEFAULT_BOLD);
+				tp.setTextAlign(Paint.Align.CENTER);
+				setContentDescription("Hız göstergesi");
+			}
+
+			void setSpeed(float v) {
+				v = Math.max(0, Math.min(240, v));
+				if ((Math.abs(v - target) < 0.3f) && (lim == RoadLimit.limit)) return;
+				target = v;
+				lim = RoadLimit.limit;
+				postInvalidateOnAnimation();
+			}
+
+			private static float x(float cx, float r, float a) {
+				return cx + r * (float) Math.sin(Math.toRadians(a));
+			}
+
+			private static float y(float cy, float r, float a) {
+				return cy - r * (float) Math.cos(Math.toRadians(a));
+			}
+
+			private void crystal(Canvas c, float cx, float cy, float R, int k, boolean on, boolean over) {
+				float a = -132 + 264f * k / (M - 1), l = R * ((k % 2 == 0) ? 0.33f : 0.24f), w = 4.3f, r0 = R * 0.99f, r1 = R + l * 0.64f, r2 = R + l * 0.55f;
+				int g = over ? 0xFFE8503C : CL[k * 7 / M];
+				if (!on) g = mix(CL[k * 7 / M], DK, 0.72f);
+				float ax = x(cx, r0, a - w), ay = y(cy, r0, a - w), bx = x(cx, r1, a - w * 0.82f), by = y(cy, r1, a - w * 0.82f),
+						tx = x(cx, R + l, a), ty = y(cy, R + l, a), dx = x(cx, r1, a + w * 0.82f), dy = y(cy, r1, a + w * 0.82f),
+						ex = x(cx, r0, a + w), ey = y(cy, r0, a + w), zx = x(cx, r0, a), zy = y(cy, r0, a), ux = x(cx, r2, a), uy = y(cy, r2, a);
+				poly(c, p, t, mix(g, WH, on ? 0.30f : 0.06f), ax, ay, bx, by, ux, uy, zx, zy);
+				poly(c, p, t, mix(g, DK, 0.18f), zx, zy, ux, uy, dx, dy, ex, ey);
+				poly(c, p, t, mix(g, WH, on ? 0.6f : 0.12f), bx, by, tx, ty, ux, uy);
+				poly(c, p, t, g, tx, ty, dx, dy, ux, uy);
+			}
+
+			@Override
+			protected void onSizeChanged(int w, int h, int ow, int oh) {
+				back = null;
+			}
+
+			@Override
+			protected void onDraw(@NonNull Canvas c) {
+				int w = getWidth(), h = getHeight();
+				if ((w < 20) || (h < 20)) return;
+				float cx = w / 2f, cy = h / 2f, R = (Math.min(w, h) / 2f - 2) / OUT;
+				p.setStyle(Paint.Style.FILL);
+				if (back == null) { // değişmeyen kısım bir kez çizilir
+					back = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+					Canvas b = new Canvas(back);
+					for (int k = 0; k < 40; k++) {
+						float a = 9f * (k + 0.5f), l = R * ((k % 2 == 1) ? 0.20f : 0.27f);
+						poly(b, p, t, 0xFF352A62, x(cx, R * 0.98f, a - 5), y(cy, R * 0.98f, a - 5), x(cx, R + l * 0.62f, a - 4), y(cy, R + l * 0.62f, a - 4),
+								x(cx, R + l, a), y(cy, R + l, a), x(cx, R + l * 0.62f, a + 4), y(cy, R + l * 0.62f, a + 4), x(cx, R * 0.98f, a + 5), y(cy, R * 0.98f, a + 5));
+					}
+					for (int k = 0; k < M; k++) crystal(b, cx, cy, R, k, false, false);
+					p.setColor(0xFF0F0B24);
+					b.drawCircle(cx, cy, R, p);
+				}
+				c.drawBitmap(back, 0, 0, null);
+				float df = target - shown;
+				if (Math.abs(df) > 0.3f) {
+					shown += df * 0.18f;
+					postInvalidateDelayed(33);
+				} else shown = target;
+				boolean over = Extra.overLimit(target);
+				if (shown > 0.5f) for (int k = 0; (k < M) && (k * 240f / (M - 1) <= shown); k++) crystal(c, cx, cy, R, k, true, over);
+				p.setStyle(Paint.Style.STROKE);
+				p.setStrokeWidth(R * 0.02f);
+				p.setColor(over ? 0xFFFF8A78 : 0xFFCDB6FF);
+				c.drawCircle(cx, cy, R, p);
+				p.setStrokeWidth(Math.max(1, R * 0.007f));
+				p.setColor(0x4DCDB6FF);
+				c.drawCircle(cx, cy, R * 0.93f, p);
+				p.setStyle(Paint.Style.FILL);
+				int lm = RoadLimit.limit;
+				float up = (lm > 0) ? R * 0.12f : 0;
+				String s = String.valueOf(Math.round(shown));
+				tp.setColor(over ? 0xFFFF8A78 : WH);
+				tp.setTextSize(R * ((s.length() > 2) ? 0.80f : 0.92f));
+				c.drawText(s, cx, cy + R * 0.26f - up, tp);
+				tp.setTextSize(R * 0.18f);
+				tp.setColor(0xFFCBBDF0);
+				c.drawText("km/s", cx, cy + R * 0.53f - up, tp);
+				if (lm > 0) {
+					float y = cy + R * 0.68f, q = R * 0.19f;
+					p.setColor(0xFFE11D1D);
+					c.drawCircle(cx, y, q, p);
+					p.setColor(WH);
+					c.drawCircle(cx, y, q * 0.76f, p);
+					tp.setColor(0xFF111111);
+					tp.setTextSize(q * (lm > 99 ? 0.74f : 0.92f));
+					c.drawText(String.valueOf(lm), cx, y + q * 0.32f, tp);
+				}
+			}
+		}
+
+		/** Mağara zemini: düz renkli kesik yüzeyler (renk geçişleri kablosuz araç ekranında bozuluyor). Bir kez çizilir. */
+		static final class Cave extends View {
+			private android.graphics.Bitmap bmp;
+			private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+			private final Path t = new Path();
+			float cx, cy, floor;
+
+			Cave(Context c) {
+				super(c);
+			}
+
+			void set(float cx, float cy, float floor) {
+				if ((cx == this.cx) && (cy == this.cy) && (floor == this.floor)) return;
+				this.cx = cx;
+				this.cy = cy;
+				this.floor = floor;
+				bmp = null;
+				invalidate();
+			}
+
+			private void spike(Canvas c, float x, float y, float w, float h, int col, float ang) {
+				c.save();
+				c.rotate(ang, x, y);
+				float l = x - w / 2, r = x + w / 2, m0 = x - w * 0.02f, m1 = x + w * 0.06f, my = y - h * 0.6f;
+				poly(c, p, t, mix(col, WH, 0.22f), l, y, l, y - h * 0.72f, m1, my, m0, y);
+				poly(c, p, t, mix(col, DK, 0.34f), m0, y, m1, my, r, y - h * 0.66f, r, y);
+				poly(c, p, t, mix(col, WH, 0.5f), l, y - h * 0.72f, x - w * 0.05f, y - h, m1, my);
+				poly(c, p, t, mix(col, WH, 0.06f), x - w * 0.05f, y - h, r, y - h * 0.66f, m1, my);
+				c.restore();
+			}
+
+			private void cluster(Canvas c, float x, float y, int col, float s) {
+				p.setColor((0x14 << 24) | (col & 0xFFFFFF)); // çevresindeki ışık: üç düz halka
+				for (float q = 1.3f; q > 0.5f; q -= 0.35f) c.drawCircle(x, y - s * 0.45f, s * q, p);
+				float[][] q = {{-0.42f, 0.62f, 0.24f, -24}, {0.44f, 0.58f, 0.22f, 26}, {-0.2f, 0.86f, 0.27f, -10}, {0.24f, 0.8f, 0.25f, 12}, {0.02f, 1.1f, 0.3f, 1}};
+				for (float[] k : q) spike(c, x + k[0] * s * 0.7f, y + s * 0.1f, k[2] * s, k[1] * s, col, k[3]);
+			}
+
+			private void paint(Canvas c, int w, int h) {
+				java.util.Random r = new java.util.Random(7);
+				p.setStyle(Paint.Style.FILL);
+				c.drawColor(0xFF1A1338);
+				// Arka duvar: ortaya doğru aydınlanan üçgen yüzeyler
+				boolean up = h > w;
+				int nx = up ? 7 : 13, ny = up ? 13 : 7;
+				float gx = (float) w / (nx - 1), gy = floor / (ny - 1);
+				float[][] px = new float[ny][nx], py = new float[ny][nx];
+				for (int j = 0; j < ny; j++)
+					for (int i = 0; i < nx; i++) {
+						px[j][i] = i * gx + ((i == 0) || (i == nx - 1) ? 0 : (r.nextFloat() - 0.5f) * gx * 0.7f);
+						py[j][i] = j * gy + ((j == 0) || (j == ny - 1) ? 0 : (r.nextFloat() - 0.5f) * gy * 0.7f);
+					}
+				float far = Math.max(w, h) * 0.52f;
+				for (int j = 0; j < ny - 1; j++)
+					for (int i = 0; i < nx - 1; i++)
+						for (int k = 0; k < 2; k++) {
+							int b = (k == 0) ? j : j + 1, e = (k == 0) ? i + 1 : i;
+							float ax = px[j][i], ay = py[j][i], bx = px[b][i + 1], by = py[b][i + 1], ex, ey;
+							if (k == 0) {
+								bx = px[j][i + 1];
+								by = py[j][i + 1];
+								ex = px[j + 1][i + 1];
+								ey = py[j + 1][i + 1];
+							} else {
+								ex = px[j + 1][i];
+								ey = py[j + 1][i];
+							}
+							float mx = (ax + bx + ex) / 3 - cx, my = (ay + by + ey) / 3 - cy;
+							float lt = Math.max(0, 1 - (float) Math.sqrt(mx * mx + my * my) / far);
+							poly(c, p, t, mix(0xFF1A1338, 0xFF5E48A3, lt * 0.72f + (r.nextFloat() - 0.5f) * 0.08f), ax, ay, bx, by, ex, ey);
+						}
+				// Tavandan sarkan kayalar
+				int[] cl = {0xFF33265F, 0xFF271D4D, 0xFF1B143A};
+				float[] am = {0.22f, 0.15f, 0.09f};
+				for (int k = 0; k < 3; k++) {
+					int n = (up ? 9 : 15) - 2 * k;
+					float st = (float) w / n, ref = Math.min(h, w * 0.8f);
+					for (int i = -1; i <= n; i++) {
+						float x = (i + 0.5f + r.nextFloat() * 0.3f) * st, ed = Math.min(1.2f, Math.abs(x - cx) / (w / 2f));
+						float hh = ref * am[k] * (0.35f + 0.9f * (float) Math.pow(ed, 1.4)) * (0.7f + r.nextFloat() * 0.6f), ww = st * 0.62f;
+						poly(c, p, t, mix(cl[k], 0xFF8D74D6, 0.16f), x - ww, -4, x + ww * 0.1f, -4, x, hh);
+						poly(c, p, t, cl[k], x + ww * 0.1f, -4, x + ww, -4, x, hh);
+					}
+				}
+				// Zemin
+				float s = Math.min(w, h) / 640f;
+				poly(c, p, t, 0xFF0D0A20, -9, floor, w * 0.12f, floor - 16 * s, w * 0.25f, floor - 4 * s, w * 0.38f, floor - 14 * s, w * 0.5f, floor - 2 * s,
+						w * 0.63f, floor - 12 * s, w * 0.78f, floor, w * 0.9f, floor - 15 * s, w + 9, floor - 3 * s, w + 9, h + 9, -9, h + 9);
+				if (up) {
+					cluster(c, w * 0.10f, h - 6 * s, COLS[3], 74 * s);
+					cluster(c, w * 0.90f, h - 6 * s, COLS[0], 74 * s);
+				} else {
+					cluster(c, cx - w * 0.135f, floor + 8 * s, COLS[3], 46 * s);
+					cluster(c, cx + w * 0.135f, floor + 8 * s, COLS[0], 50 * s);
+					cluster(c, cx - w * 0.06f, floor + 12 * s, COLS[1], 28 * s);
+					cluster(c, cx + w * 0.07f, floor + 12 * s, COLS[5], 30 * s);
+				}
+			}
+
+			@Override
+			protected void onSizeChanged(int w, int h, int ow, int oh) {
+				bmp = null;
+			}
+
+			@Override
+			protected void onDraw(@NonNull Canvas c) {
+				int w = getWidth(), h = getHeight();
+				if ((w < 2) || (h < 2) || (floor <= 0)) return;
+				try {
+					if (bmp == null) {
+						bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+						paint(new Canvas(bmp), w, h);
+					}
+					c.drawBitmap(bmp, 0, 0, null);
+				} catch (OutOfMemoryError e) {
+					bmp = null;
+					c.drawColor(0xFF1A1338);
+				}
+			}
+		}
+
+		/** Işıltılar: yalnız araç dururken kırpışır, sürerken sabit durur. */
+		static final class Sparks extends View {
+			private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+			private final Path t = new Path();
+			private final Runnable tick = new Runnable() {
+				@Override
+				public void run() {
+					removeCallbacks(this);
+					if (!isAttachedToWindow() || !isShown()) return;
+					boolean still = Extra.speedKmh < 3;
+					if (still) invalidate();
+					postDelayed(this, still ? 130 : 2000);
+				}
+			};
+
+			Sparks(Context c) {
+				super(c);
+			}
+
+			@Override
+			public void onVisibilityAggregated(boolean v) {
+				super.onVisibilityAggregated(v);
+				removeCallbacks(tick);
+				if (v) post(tick);
+			}
+
+			@Override
+			protected void onDraw(@NonNull Canvas c) {
+				int w = getWidth(), h = getHeight();
+				float s = Math.min(w, h) / 640f;
+				java.util.Random r = new java.util.Random(19);
+				double n = SystemClock.uptimeMillis() / 1000.0;
+				boolean still = Extra.speedKmh < 3;
+				for (int i = 0; i < 22; i++) {
+					float x = r.nextFloat() * w, y = r.nextFloat() * h * 0.84f, z = (3.5f + r.nextFloat() * 5) * s, f = 0.6f + r.nextFloat() * 1.2f;
+					double b = still ? 0.5 + 0.5 * Math.sin(n * f * 2 + i * 1.7) : 0.4;
+					star(c, p, t, x, y, z, (int) (50 + 170 * b));
+				}
+			}
+		}
+
+		/** Yerleşim: yatayda iki yanda dörder taş, ortada hız, altta levha; dikeyde üst üste. */
+		static final class Home extends ViewGroup {
+			final Gem[] gems = new Gem[8];
+			final Cave cave;
+			final Sparks sparks;
+			View dial, bar, mic, top;
+			int barH;
+			private final boolean up;
+			private final float d;
+			private boolean covered;
+			private long introAt;
+			private final android.view.ViewTreeObserver.OnPreDrawListener watch = () -> {
+				boolean cv = ArkDial.isCovered(this);
+				if (covered && !cv) intro();
+				covered = cv;
+				return true;
+			};
+
+			Home(Context c, boolean up) {
+				super(c);
+				this.up = up;
+				d = c.getResources().getDisplayMetrics().density;
+				addView(cave = new Cave(c));
+				addView(sparks = new Sparks(c));
+			}
+
+			@Override
+			protected void onAttachedToWindow() {
+				super.onAttachedToWindow();
+				getViewTreeObserver().addOnPreDrawListener(watch);
+				intro();
+			}
+
+			@Override
+			protected void onDetachedFromWindow() {
+				getViewTreeObserver().removeOnPreDrawListener(watch);
+				super.onDetachedFromWindow();
+			}
+
+			@Override
+			public void onVisibilityAggregated(boolean v) {
+				super.onVisibilityAggregated(v);
+				if (v) intro();
+			}
+
+			/** Taşlar sırayla yerine oturur. */
+			private void intro() {
+				long now = SystemClock.uptimeMillis();
+				if ((introAt != 0) && (now - introAt < 700)) return;
+				introAt = now;
+				for (int k = 0; k < gems.length; k++) {
+					Gem g = gems[k];
+					if (g == null) continue;
+					g.animate().cancel();
+					g.setAlpha(0f);
+					g.setScaleX(0.55f);
+					g.setScaleY(0.55f);
+					g.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(80 + 70L * k).setDuration(300)
+							.setInterpolator(new android.view.animation.DecelerateInterpolator(2f)).start();
+				}
+			}
+
+			private static void at(View v, float l, float t, float w, float h) {
+				if (v == null) return;
+				int iw = Math.max(0, Math.round(w)), ih = Math.max(0, Math.round(h));
+				if ((v.getMeasuredWidth() != iw) || (v.getMeasuredHeight() != ih) || v.isLayoutRequested())
+					v.measure(MeasureSpec.makeMeasureSpec(iw, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(ih, MeasureSpec.EXACTLY));
+				v.layout(Math.round(l), Math.round(t), Math.round(l) + iw, Math.round(t) + ih);
+			}
+
+			private void gem(int k, float cx, float cy, float w, float h) {
+				at(gems[k], cx - w, cy - h, 2 * w, 2 * h);
+			}
+
+			@Override
+			protected void onMeasure(int ws, int hs) {
+				setMeasuredDimension(MeasureSpec.getSize(ws), MeasureSpec.getSize(hs));
+			}
+
+			@Override
+			protected void onLayout(boolean ch, int l, int t, int r, int b) {
+				float W = r - l, H = b - t;
+				if ((W < 10) || (H < 10)) return;
+				float m = 10 * d, cx = W / 2, cy, floor;
+				if (!up) {
+					float bh = Math.min(barH, H * 0.24f), by = H - bh - 8 * d, area = by - m - 4 * d;
+					float h = area / 5.16f, w = h * 0.95f;
+					// Kadran sıkışırsa taşlar biraz daralır
+					float side = 4.2f * w + m, R = Math.min((area - 4 * d) / 2 / Dial.OUT, (W / 2 - side - 4 * d) / Dial.OUT);
+					if (R < area * 0.27f) {
+						w = h * 0.86f;
+						side = 4.2f * w + m;
+						R = Math.min((area - 4 * d) / 2 / Dial.OUT, (W / 2 - side - 4 * d) / Dial.OUT);
+					}
+					cy = m + area / 2;
+					float free = Math.max(0, W / 2 - side - R * Dial.OUT - 4 * d); // geniş ekranda taşlar yayılır
+					float c1 = m + w + free * 0.25f, c2 = c1 + 2.12f * w + free * 0.3f, y0 = m + h;
+					float[] ys = {y0, y0 + 2.08f * h, y0 + 1.04f * h, y0 + 3.12f * h};
+					for (int k = 0; k < 4; k++) {
+						float x = (k < 2) ? c1 : c2;
+						gem(k, x, ys[k], w, h);
+						gem(k + 4, W - x, ys[k], w, h);
+					}
+					float D = R * Dial.OUT;
+					at(dial, cx - D, cy - D, 2 * D, 2 * D);
+					at(bar, m, by, W - 2 * m, bh);
+					floor = by - 6 * d;
+				} else {
+					float th = (H > 640 * d) ? 52 * d : 0, y = 6 * d;
+					if (th > 0) at(top, m, y, W - 2 * m, th);
+					else at(top, 0, 0, 0, 0);
+					y += th;
+					float mh = 54 * d, w = (W - 2 * m) / 6.24f, h = w * 1.035f;
+					h = Math.min(h, H * 0.41f / 5.16f);
+					w = Math.min(w, h * 1.0f);
+					float gh = 5.16f * h, bh = barH, rest = H - y - mh - gh - bh - 34 * d;
+					float D = Math.max(40 * d, Math.min(rest, W * 0.80f) / 2);
+					cy = y + 4 * d + Math.max(D, rest / 2);
+					at(dial, cx - D, cy - D, 2 * D, 2 * D);
+					float by = y + rest + 8 * d;
+					at(bar, m, by, W - 2 * m, bh);
+					float gy = by + bh + 10 * d + h, sx = 2.12f * w;
+					// 0 Harita, 2 Telefon, 1 Radyo / 6 Müzik, 4 TV / 3 YouTube, 5 Mesaj, 7 Diğer
+					int[] o = {0, 2, 1, 6, 4, 3, 5, 7};
+					float[] ox = {-1, 0, 1, -0.5f, 0.5f, -1, 0, 1};
+					for (int k = 0; k < 8; k++) gem(o[k], cx + ox[k] * sx, gy + ((k < 3) ? 0 : (k < 5) ? 1.58f * h : 3.16f * h), w, h);
+					at(mic, cx - 85 * d, H - mh - 8 * d, 170 * d, mh);
+					floor = gy + 3.5f * h;
+				}
+				cave.set(cx, cy, floor);
+				at(cave, 0, 0, W, H);
+				at(sparks, 0, 0, W, H);
+			}
+		}
+	}
+
+	/** "Diğer / Tümü" ekranındaki tema düğmeleri. */
+	private void swapTheme(Context ctx, int to) {
+		if (to == themeId) return;
+		homePrefs(ctx).edit().putInt("theme", to).apply();
 		rebuild();
-		Toast.makeText(ctx, (toArk ? "Ark" : "Sade") + " tasarıma geçildi. Bütün renkler için uygulamayı bir kez kapatıp açın.", Toast.LENGTH_LONG).show();
+		Toast.makeText(ctx, THEME_NAMES[to] + " tasarıma geçildi. Bütün renkler için uygulamayı bir kez kapatıp açın.", Toast.LENGTH_LONG).show();
 	}
 
 	/** up: dikey telefon — aynı parçalar alt alta (üst sıra, gösterge + yay menü, oynatıcı, Ev / İş + asistan). */
@@ -9583,19 +10312,27 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		LinearLayout hr = row(ctx);
 		hr.setGravity(Gravity.CENTER_VERTICAL);
 		hr.addView(h, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-		TextView sw = arkText(ctx, sade ? "Ark tasarıma geç" : "Sade tasarıma geç", 15, 0xFFFFFFFF, true);
-		GradientDrawable swg = new GradientDrawable();
-		swg.setCornerRadius(dp(22));
-		swg.setColor(ak(0xFF16203A));
-		swg.setStroke(dp(1), ak(0x807DB4E6));
-		sw.setBackground(swg);
-		sw.setGravity(Gravity.CENTER);
-		sw.setPadding(dp(18), 0, dp(18), 0);
-		sw.setOnClickListener(v -> swapTheme(ctx));
-		hr.addView(sw, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
+		boolean kr = themeId == T_KRISTAL;
+		if (!up) hr.addView(arkText(ctx, "Tasarım:", 15, 0xCCFFFFFF, true));
+		for (int tm : new int[]{T_ARK, T_SADE, T_KRISTAL}) {
+			boolean on = tm == themeId;
+			TextView sw = arkText(ctx, THEME_NAMES[tm], 16, on ? ak(0xFF07101F) : 0xFFFFFFFF, true);
+			GradientDrawable swg = new GradientDrawable();
+			swg.setCornerRadius(dp(22));
+			swg.setColor(ak(on ? 0xFF38BDF8 : 0xFF16203A));
+			swg.setStroke(dp(1), ak(0x807DB4E6));
+			sw.setBackground(swg);
+			sw.setGravity(Gravity.CENTER);
+			sw.setPadding(dp(16), 0, dp(16), 0);
+			sw.setContentDescription(THEME_NAMES[tm] + " tasarım");
+			sw.setOnClickListener(v -> swapTheme(ctx, tm));
+			var swl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
+			swl.leftMargin = dp(8);
+			hr.addView(sw, swl);
+		}
 		main.addView(hr);
 		java.util.List<Integer> items = visibleItems(ctx);
-		int cols = sade ? (up ? 3 : 5) : (up ? 4 : 6);
+		int cols = (sade || kr) ? (up ? 3 : kr ? 6 : 5) : (up ? 4 : 6);
 		android.widget.ScrollView sv = new android.widget.ScrollView(ctx);
 		sv.setVerticalScrollBarEnabled(false);
 		LinearLayout g = col(ctx);
@@ -9617,6 +10354,19 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (n >= items.size()) continue;
 			int i = items.get(n);
 			b.setGravity(Gravity.CENTER_HORIZONTAL);
+			if (kr) { // Kristal: burada da her bölüm bir taş
+				String gn = (i == 11) ? "Harita" : (i == 13) ? "Arabam" : (i == 8) ? "Uygulama" : (i == 15) ? "Mesaj" : cardName(i);
+				Kristal.Gem gm = new Kristal.Gem(ctx, CARD_ICONS[i], gn, Kristal.COLS[n % 8]);
+				gm.setOnClickListener(v -> {
+					closeArkAll(ov);
+					open(i, a);
+				});
+				Phone.pressable(gm);
+				b.addView(gm, new LinearLayout.LayoutParams(dp(low ? 108 : 116), dp(low ? 114 : 122)));
+				b.setAlpha(0f);
+				b.animate().alpha(1f).setStartDelay(k++ * 25L).setDuration(260).start();
+				continue;
+			}
 			ImageView ic = new ImageView(ctx);
 			ic.setImageDrawable(new LineIcon(CARD_ICONS[i], 0xFFFFFFFF, dp(2)));
 			int p = (int) (sz * 0.27f);
@@ -9758,7 +10508,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private long introAt;
 
 		private boolean isCovered() {
-			View v = this;
+			return isCovered(this);
+		}
+
+		static boolean isCovered(View v) {
 			while (v.getParent() instanceof ViewGroup g) {
 				float area = 0.6f * g.getWidth() * g.getHeight();
 				int at = g.indexOfChild(v);
@@ -10987,6 +11740,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		if (gauge != null) gauge.setSpeed(kmh);
 		if (arkDial != null) arkDial.setSpeed(kmh);
 		if (sadeDial != null) sadeDial.setSpeed(kmh);
+		if (krDial != null) krDial.setSpeed(kmh);
 		if ((compass != null) && l.hasBearing() && (kmh > 3)) compass.setText(dirName(l.getBearing()));
 		setGps("GPS aktif", 0xFF3DDC84);
 	}
@@ -11791,8 +12545,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 			/** Ark teması: harita sayfası lacivert görünüme geçer. */
 			@android.webkit.JavascriptInterface
-			public boolean isSade() {
-				return themeId == T_SADE;
+			public int tema() {
+				return themeId;
 			}
 
 			@android.webkit.JavascriptInterface
@@ -29374,7 +30128,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				kept = (cur == 10) ? 2 : cur;
 				p.edit().putInt("kept_theme", kept).apply();
 			}
-			return ((kept == 10) || (kept == T_ARK) || (kept == T_SADE)) ? new int[]{T_ARK, T_SADE, 10} : new int[]{T_ARK, T_SADE, 10, kept};
+			return (kept >= 10) ? new int[]{T_ARK, T_SADE, T_KRISTAL, 10} : new int[]{T_ARK, T_SADE, T_KRISTAL, 10, kept};
 		}
 
 		private static void fillBody(Context ctx, float d, LinearLayout body) {

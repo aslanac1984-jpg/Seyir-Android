@@ -375,9 +375,9 @@ document.body.classList.remove(isCar ? 'phone' : 'car');
 // Seyir'in Ark teması: lacivert görünüm; geniş / dar ekrana göre yerleşim
 const ARK = (() => { try { return !!S.isArk(); } catch (e) { return false; } })();
 // Sade tema: aynı ekran, turuncu renkler
-const SADE = ARK && (() => { try { return !!S.isSade(); } catch (e) { return false; } })();
-if (SADE) {
-  const C = { '38bdf8':'ff8a1f', '07101f':'1a0d03', '121a2e':'1a1512', '16203a':'2a201a', '7db4e6':'b98a5e', '0e1526':'14100e', '0b1120':'0d0b0a', '070b18':'0d0b0a', '6d4fe0':'c2410c', 'a78bfa':'ffb347' };
+const TEMA = ARK ? (() => { try { return S.tema(); } catch (e) { return 11; } })() : 0, SADE = TEMA === 12, KRISTAL = TEMA === 13;
+if (SADE || KRISTAL) {
+  const C = KRISTAL ? { '38bdf8':'b78cff', '07101f':'1b0f33', '121a2e':'1f1842', '16203a':'33285f', '7db4e6':'a48be0', '0e1526':'1a1338', '1a2440':'2a2154', '0b1120':'150f2c', '070b18':'150f2c', '6d4fe0':'5a3fa8', 'a78bfa':'cdb6ff', '22d3ee':'b78cff' } : { '22d3ee':'ff8a1f', '38bdf8':'ff8a1f', '07101f':'1a0d03', '121a2e':'1a1512', '16203a':'2a201a', '7db4e6':'b98a5e', '0e1526':'14100e', '1a2440':'241b16', '0b1120':'0d0b0a', '070b18':'0d0b0a', '6d4fe0':'c2410c', 'a78bfa':'ffb347' };
   const f = t => t.replace(/#([0-9a-f]{6})/gi, (m, x) => C[x.toLowerCase()] ? '#' + C[x.toLowerCase()] : m);
   document.querySelectorAll('style').forEach(e => { e.textContent = f(e.textContent); });
   document.querySelectorAll('svg [stroke], svg [fill]').forEach(e => { ['stroke', 'fill'].forEach(k => { const v = e.getAttribute(k); if (v && v[0] === '#') e.setAttribute(k, f(v)); }); });
@@ -1077,7 +1077,7 @@ $('aLog').onclick = () => { arcClose(); try { S.fuelLog(); } catch (e) {} };
 try { const w = S.nearPending && S.nearPending(); if (w) { arcDirect = true; arcWaiting(w); } } catch (e) {}
 
 // ---------- Rota (OSRM, alternatiflerle) ----------
-const RC = SADE ? '#8a3d06' : ARK ? '#0b5f86' : '#1967d2', RL = SADE ? '#ff8a1f' : ARK ? '#38bdf8' : '#4285f4';
+const RC = KRISTAL ? '#4a2f96' : SADE ? '#8a3d06' : ARK ? '#0b5f86' : '#1967d2', RL = KRISTAL ? '#b78cff' : SADE ? '#ff8a1f' : ARK ? '#38bdf8' : '#4285f4';
 function addRouteLayers() {
   if (map.getSource('alts')) return;
   map.addSource('alts', { type:'geojson', data:EMPTY });
