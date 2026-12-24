@@ -228,6 +228,7 @@
   body.ark #spd.over { border-color:#d93b3b; }
   body.ark .me .ring { background:#38bdf8; box-shadow:0 0 0 9px #38bdf833; }
   body.ark #lim { bottom:auto; }
+  body.ark.wide .maplibregl-ctrl-bottom-right { right:112px; } body.ark.wide.arc .maplibregl-ctrl-bottom-right { right:310px; } body.ark.arc:not(.wide) .maplibregl-ctrl-bottom-right { bottom:57%; }
   /* Sol altta mikrofon, ana sayfa, geri; sağ üstte harita düğmeleri */
   #tools { position:absolute; z-index:5; right:16px; top:16px; display:flex; flex-direction:column; gap:10px; }
   body:not(.ark) #tools, body:not(.ark) #bMic { display:none; }
@@ -580,7 +581,7 @@ window.seyirLoc = function (lat, lon, acc, spd, brg, hasBrg, gps) {
   const hb = heading();
   me.setRotation(hb != null ? hb : 0);
   $('meArrow').style.opacity = hb == null ? 0 : 1;
-  $('spdV').textContent = Math.round(speed * 3.6);
+  $('spdV').textContent = speed < 1.4 ? 0 : Math.round(speed * 3.6); // dururken GPS 2-4 km/sa gösteriyor
   roadInfo();
   if (follow) camera();
   if (now - (window._lastSave || 0) > 30000) { window._lastSave = now; store('seyir_last', pos); }
@@ -746,32 +747,77 @@ async function fetchJ(url, ms) {
   const ac = new AbortController(); const t = setTimeout(() => ac.abort(), ms || 12000);
   try { const r = await fetch(url, { signal:ac.signal }); return await r.json(); } finally { clearTimeout(t); }
 }
-// Overpass: ana sunucu yoğunsa yedek sunuculara geç (her biri en fazla 12 sn)
+// Kaynakları kademeli yarıştır: ilki gecikirse beklemeden sıradaki de sorulur, ilk yanıt alınır, kalanı iptal edilir
+function race(fns, gap) {
+  return new Promise((ok, no) => {
+    const acs = [], tm = []; let bad = 0, done = false, next = 0;
+    const end = f => { if (done) return; done = true; tm.forEach(clearTimeout); acs.forEach(a => { try { a.abort(); } catch (e) {} }); f(); };
+    const go = () => {
+      if (done || next >= fns.length) return;
+      const k = next++, ac = new AbortController(); acs.push(ac);
+      let sonra = false; const ilerle = () => { if (!sonra) { sonra = true; go(); } };
+      tm.push(setTimeout(ilerle, gap)); tm.push(setTimeout(() => ac.abort(), 20000));
+      fns[k](ac.signal).then(r => end(() => ok(r)), () => { if (++bad === fns.length) end(() => no(new Error('yanıt yok'))); else ilerle(); });
+    };
+    go();
+  });
+}
 const OVP = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter',
              'https://overpass.kumi.systems/api/interpreter'];
 let ovpFirst = 0;
-async function overpass(qy) {
-  for (let k = 0; k < OVP.length; k++) {
+function ovpFns(qy) {
+  return OVP.map((_, k) => {
     const i = (ovpFirst + k) % OVP.length;
-    const ac = new AbortController(); const t = setTimeout(() => ac.abort(), 12000);
-    try {
-      const r = await fetch(OVP[i] + '?data=' + encodeURIComponent(qy), { signal:ac.signal });
-      clearTimeout(t);
+    return async sig => {
+      const r = await fetch(OVP[i] + '?data=' + encodeURIComponent(qy), { signal:sig });
       if (!r.ok) throw new Error('http ' + r.status);
-      const j = await r.json(); ovpFirst = i; return j;
-    } catch (e) { clearTimeout(t); }
-  }
-  throw new Error('overpass');
+      const j = await r.json();
+      if (j.remark && !(j.elements || []).length) throw new Error(j.remark); // sunucu yarıda kesti: boş liste sayma
+      ovpFirst = i; return j;
+    };
+  });
 }
+function overpass(qy, gap) { return race(ovpFns(qy), gap || 4000); }
+let nearBusy = 0; // kullanıcı bir yer ararken arka plan sorguları (hız sınırı, radar) sırayı doldurmasın
 // Yakındakiler (OpenStreetMap / Overpass)
 const CATS = [['Benzinlik', '[amenity=fuel]'], ['Şarj', '[amenity=charging_station]'], ['Otopark', '[amenity=parking]'],
   ['Market', '[shop~"supermarket|convenience"]'], ['Eczane', '[amenity=pharmacy]'], ['Restoran', '[amenity=restaurant]'],
   ['Kafe', '[amenity=cafe]'], ['ATM', '[amenity=atm]'], ['Hastane', '[amenity=hospital]'], ['Cami', '[amenity=place_of_worship][religion=muslim]']];
+// Photon (aynı OpenStreetMap verisi, başka sunucu): Overpass yoğunken yedek
+const PHT = { 'Benzinlik':['amenity:fuel'], 'Şarj':['amenity:charging_station'], 'Otopark':['amenity:parking'], 'Market':['shop:supermarket', 'shop:convenience'],
+  'Eczane':['amenity:pharmacy'], 'Restoran':['amenity:restaurant'], 'Kafe':['amenity:cafe'], 'ATM':['amenity:atm'], 'Hastane':['amenity:hospital'] };
+function photonFn(name, c) {
+  return async sig => {
+    const js = await Promise.all(PHT[name].map(async t => {
+      const r = await fetch('https://photon.komoot.io/reverse?lon=' + c[1] + '&lat=' + c[0] + '&radius=6&limit=15&osm_tag=' + t, { signal:sig });
+      if (!r.ok) throw new Error('http ' + r.status);
+      return r.json();
+    }));
+    const el = [].concat(...js.map(j => j.features || [])).map(f => ({ lat:f.geometry.coordinates[1], lon:f.geometry.coordinates[0],
+      tags:{ name:f.properties.name, 'addr:street':f.properties.street, 'addr:district':f.properties.district } }));
+    if (!el.length) throw new Error('boş');
+    return { elements:el };
+  };
+}
+let nearSeq = 0;
+/** Süren aramayı bırak (Geri / Ana sayfa / başka arama): sonucu sonradan ekrana atlamasın */
+function nearStop() { nearSeq++; nearBusy = 0; $('toast').style.display = 'none'; }
+function nearShow(name, items) { nearBusy = 0; if (ARK) arcOpen(name, items); else showList(items, 'YAKINDAKİ ' + name.toLocaleUpperCase('tr')); }
 async function nearby(name, tag) {
-  const c = here(); toast(name + ' aranıyor…', 8000);
+  const c = here(), my = ++nearSeq, key = 'seyir_near_' + name;
+  // Yakın zamanda buralarda arandıysa hemen göster (3 km, 7 gün)
+  const old = store(key);
+  if (old && old.items && old.items.length && dist(c, old.c) < 3000 && Date.now() - old.at < 7 * 864e5) {
+    $('toast').style.display = 'none';
+    nearShow(name, old.items.map(x => ({ name:x.name, sub:x.sub, lat:x.lat, lon:x.lon })).sort((a, b) => dist(c, [a.lat, a.lon]) - dist(c, [b.lat, b.lon])));
+    return;
+  }
+  nearBusy = Date.now() + 25000; toast(name + ' aranıyor…', 40000);
   const qy = '[out:json][timeout:20];nwr' + tag + '(around:6000,' + c[0] + ',' + c[1] + ');out center 40;';
   try {
-    const j = await overpass(qy); $('toast').style.display = 'none';
+    const fns = ovpFns(qy); if (PHT[name]) fns.splice(1, 0, photonFn(name, c));
+    const j = await race(fns, 2500); if (my !== nearSeq) return;
+    $('toast').style.display = 'none';
     const items = (j.elements || []).map(e => {
       const lat = e.lat != null ? e.lat : e.center && e.center.lat, lon = e.lon != null ? e.lon : e.center && e.center.lon;
       const t = e.tags || {};
@@ -779,8 +825,9 @@ async function nearby(name, tag) {
                sub:[t['addr:street'], t['addr:district'] || t['addr:city']].filter(Boolean).join(', ') || name, lat, lon };
     }).filter(x => x.lat != null).sort((a, b) => dist(c, [a.lat, a.lon]) - dist(c, [b.lat, b.lon])).slice(0, 15);
     if (!items.length) { toast('Yakında ' + name.toLocaleLowerCase('tr') + ' bulunamadı'); return; }
-    if (ARK) arcOpen(name, items); else showList(items, 'YAKINDAKİ ' + name.toLocaleUpperCase('tr'));
-  } catch (e) { toast('Yakındakiler yüklenemedi: internet?'); }
+    store(key, { at:Date.now(), c, items });
+    nearShow(name, items);
+  } catch (e) { if (my === nearSeq) toast(name + ' listesi alınamadı. Birazdan tekrar dokun.', 6000); }
 }
 function paintChips() {
   const ch = $('chips'); ch.innerHTML = '';
@@ -1048,7 +1095,7 @@ $('stop').onclick = () => {
   toast('Durak için bir yer seçin', 1800);
 };
 async function pick(it, start) {
-  if (arcOn) arcClose();
+  nearSeq++; if (arcOn) arcClose();
   if (nav) { addStop(it); return; }
   dest = it; addRecent(it); q.value = it.name; $('qx').style.display = 'flex';
   placeDest(it);
@@ -1308,12 +1355,13 @@ map.on('click', () => { if ($('sheet').style.display === 'flex' && Date.now() - 
 // ---------- Düğmeler ----------
 $('bBack').onclick = () => {
   if ($('sheet').style.display === 'flex') { closeSheet(); return; }
+  nearStop();
   if (arcOn) { if (arcClose()) return; try { S.back(); } catch (e) {} return; }
   if (res.style.display === 'block') { closeSearch(); return; }
   if (route && !nav) { clearRoute(); return; }
   try { S.back(); } catch (e) {}
 };
-$('bHome').onclick = () => { if (arcOn) arcClose(); try { S.home(); } catch (e) {} };
+$('bHome').onclick = () => { nearStop(); if (arcOn) arcClose(); try { S.home(); } catch (e) {} };
 $('bGoogle').onclick = () => { try { S.google(dest ? dest.name : '', dest ? dest.lat : 0, dest ? dest.lon : 0); } catch (e) {} };
 
 // ---------- Hız sınırı ve radar (OpenStreetMap) ----------
@@ -1330,12 +1378,13 @@ const RANK = { motorway:9, trunk:8, primary:7, secondary:6, tertiary:5, motorway
 async function roadInfo() {
   if (!pos) return;
   const now = Date.now();
-  // Hız sınırı: 150 m ilerleyince ya da 20 sn'de bir sor
-  if (!limAt || (dist(limAt, pos) > 150 && now - limTime > 8000) || now - limTime > 20000) {
+  if (now < nearBusy) { checkSpeed(); checkCams(); return; }
+  // Hız sınırı: 150 m ilerleyince ya da yavaş giderken 20 sn'de bir sor (dururken sorma)
+  if (!limAt || (dist(limAt, pos) > 150 && now - limTime > 8000) || (now - limTime > 20000 && dist(limAt, pos) > 40)) {
     limAt = pos; limTime = now;
     const p = shown || pos;
     const qy = '[out:json][timeout:10];way(around:25,' + p[0] + ',' + p[1] + ')[highway][maxspeed];out tags 6;';
-    overpass(qy).then(j => {
+    overpass(qy, 12000).then(j => {
       const ws = (j.elements || []).map(e => ({ l:parseLimit(e.tags.maxspeed), r:RANK[e.tags.highway] || 0, n:e.tags.name || '' }))
         .filter(w => w.l);
       // Navigasyondaysa şu anki sokak adıyla eşleşen yolu seç, yoksa en büyük yolu
@@ -1348,7 +1397,7 @@ async function roadInfo() {
   if (!camsAt || dist(camsAt, pos) > 2000 || now - camsTime > 300000) {
     camsAt = pos; camsTime = now;
     const qy = '[out:json][timeout:15];node[highway=speed_camera](around:5000,' + pos[0] + ',' + pos[1] + ');out 60;';
-    overpass(qy).then(j => {
+    overpass(qy, 12000).then(j => {
       cams = (j.elements || []).map(e => ({ id:e.id, p:[e.lat, e.lon], l:parseLimit(e.tags && e.tags.maxspeed) }));
     }).catch(() => {});
   }
@@ -1399,9 +1448,10 @@ window.seyirSplit = function (on) {
 // Java'dan: ana sayfadaki Benzinlik kartı vb. → yakındakiler listesi
 window.seyirNearby = function (name) {
   const c = CATS.find(x => x[0] === name); if (!c) return;
-  arcDirect = ARK && !nav;
+  arcDirect = ARK && !nav; nearBusy = Date.now() + 25000;
   const go = () => { if (!ARK) $('top').style.display = ''; nearby(c[0], c[1]); };
-  if (pos) go(); else { toast('Konumun bekleniyor…', 3000); waitPosThen(go); }
+  const my = ++nearSeq;
+  if (pos) go(); else { toast('Konumun bekleniyor…', 3000); waitPosThen(() => { if (my === nearSeq) go(); }); }
 };
 // Java'dan: Jarvis'in bulduğu yere (en yakın eczane vb.) doğrudan rota
 window.seyirGoTo = function (lat, lon, name) {
@@ -1608,6 +1658,7 @@ window.seyirBackKey = function () {
   if ($('arr').style.display === 'flex') { $('arr').style.display = 'none'; return true; }
   if ($('prefs').style.display === 'flex') { closePrefs(); return true; }
   if ($('sheet').style.display === 'flex') { closeSheet(); return true; }
+  nearStop();
   if (arcOn) return arcClose();
   if (res.style.display === 'block') { closeSearch(); return true; }
   if (route && !nav) { clearRoute(); return true; }
