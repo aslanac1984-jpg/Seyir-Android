@@ -19385,7 +19385,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				fl.removeView(root);
 				Dock.home(a);
 			});
-			boolean arcs = ark && !newMode && !cv.isEmpty() && (filter != 4); // sohbet yoksa / videolarda: açıklamalı liste
+			boolean arcs = ark && !newMode && !cv.isEmpty() && (filter != 4) && (!portrait || (openKey == null)); // dikeyde önce yay, dokununca sohbet; sohbet yoksa / videolarda: açıklamalı liste
 
 			LinearLayout main = new LinearLayout(ctx);
 			main.setOrientation(LinearLayout.HORIZONTAL);
@@ -19400,14 +19400,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				showThread = false;
 			} else if (arcs) {
 				main.setOrientation(LinearLayout.VERTICAL);
-				main.setPadding(0, p12, p12, p12);
-				main.addView(arkTop(a, ctx, d));
+				if (!portrait) main.setPadding(0, p12, p12, p12);
+				main.addView(arkTop(a, ctx, d, portrait));
 				LinearLayout zone = new LinearLayout(ctx);
 				var zl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
 				zl.topMargin = (int) (6 * d);
 				main.addView(zone, zl);
 				if (old == null) arcPos = 0;
-				zone.addView(new ConvArc(a, ctx, cv, old == null), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.46f));
+				zone.addView(new ConvArc(a, ctx, cv, old == null, portrait), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.46f));
 				if (openKey != null) {
 					FrameLayout card = new FrameLayout(ctx);
 					card.setBackground(Phone.shape(0xFF121A2E, 0x33FFFFFF, 28 * d, d));
@@ -19474,7 +19474,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private static String typed = "", typedKey = "";
 
 		/** Gruplar ve "Yeni mesaj": üstte tek satır. */
-		private static View arkTop(MainActivityDelegate a, Context ctx, float d) {
+		private static View arkTop(MainActivityDelegate a, Context ctx, float d, boolean up) {
 			LinearLayout top = new LinearLayout(ctx);
 			top.setGravity(Gravity.CENTER_VERTICAL);
 			android.widget.HorizontalScrollView gs = new android.widget.HorizontalScrollView(ctx);
@@ -19496,7 +19496,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			top.addView(gs, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 			var nl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (46 * d));
 			nl.leftMargin = (int) (8 * d);
-			top.addView(Phone.pill(ctx, d, IC_ADD, "Yeni mesaj", 16, 0xFF16203A, 0x807DB4E6, 0xFFFFFFFF, v -> {
+			top.addView(Phone.pill(ctx, d, IC_ADD, up ? "Yeni" : "Yeni mesaj", 16, 0xFF16203A, 0x807DB4E6, 0xFFFFFFFF, v -> {
 				newMode = true;
 				build(a);
 			}), nl);
@@ -19519,8 +19519,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			private long lastT;
 			private android.view.VelocityTracker vt;
 
-			ConvArc(MainActivityDelegate a, Context c, java.util.List<Msgs.M> l, boolean intro) {
+			/** Dikey telefon: yay sola yakın, yazılara geniş yer. */
+			private final boolean up;
+
+			ConvArc(MainActivityDelegate a, Context c, java.util.List<Msgs.M> l, boolean intro, boolean up) {
 				super(c);
+				this.up = up;
 				this.a = a;
 				it = l;
 				slop = android.view.ViewConfiguration.get(c).getScaledTouchSlop();
@@ -19544,12 +19548,20 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 
 			private float u() {
-				return getHeight() / 560f;
+				return up ? Math.min(getHeight() / 560f, getWidth() / 460f) : getHeight() / 560f;
+			}
+
+			private float ax() {
+				return up ? 0.09f : 0.13f;
+			}
+
+			private float rx() {
+				return up ? 0.13f : 0.2f;
 			}
 
 			private float xAt(float y) {
 				float k = y / (getHeight() / 2f * 0.9f), w = getWidth();
-				return w * 0.13f + w * 0.2f * (float) Math.sqrt(Math.max(0f, 1f - k * k));
+				return w * ax() + w * rx() * (float) Math.sqrt(Math.max(0f, 1f - k * k));
 			}
 
 			private final Runnable hold = this::onHold;
@@ -19591,7 +19603,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				p.setStyle(Paint.Style.STROKE);
 				p.setStrokeWidth(1.5f * u);
 				p.setColor(0x5538BDF8);
-				rf.set(w * 0.13f - w * 0.2f, cy - h * 0.45f, w * 0.13f + w * 0.2f, cy + h * 0.45f);
+				rf.set(w * (ax() - rx()), cy - h * 0.45f, w * (ax() + rx()), cy + h * 0.45f);
 				c.drawArc(rf, -80, 160, false, p);
 				for (int i = Math.max(0, (int) arcPos - 3); (i < it.size()) && (i <= arcPos + 4); i++) {
 					float rel = i - arcPos, ar = Math.abs(rel);
@@ -19603,7 +19615,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					float al = ((ar > 3f) ? (3.5f - ar) * 2f : 1f) * (1f - 0.08f * ar) * q;
 					int al8 = (int) (255 * al);
 					if (al8 <= 2) continue;
-					float y = cy + rel * st, x = xAt(rel * st), r = Math.min((on ? 40 : 33) * u, st * 0.46f) * (0.5f + 0.5f * q);
+					float y = cy + rel * st, x = xAt(rel * st), r = Math.min((on ? 40 : up ? 38 : 33) * u, st * 0.46f) * (0.5f + 0.5f * q);
 					String nm = name(m);
 					p.setStyle(Paint.Style.FILL);
 					android.graphics.Bitmap ph = Phone.photo(getContext(), nm, this);
@@ -19984,7 +19996,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			LinearLayout head = new LinearLayout(ctx);
 			head.setOrientation(LinearLayout.HORIZONTAL);
 			head.setGravity(Gravity.CENTER_VERTICAL);
-			if (portrait) {
+			if (portrait && !ark) {
 				int[] tcb = THEME_COLORS[themeId];
 				View bk = Dock.circle(ctx, d, IC_BACK, 46, 0xFFFF6B6B, tcb[1], 0xFFE24B4A, 1, v -> {
 					openKey = null;
@@ -20241,7 +20253,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if ((num != null) && (defCh != 0)) {
 				boolean inline = (host != null) && (host.getHeight() <= 430 * d);
 				LinearLayout cr = inline ? acts : new LinearLayout(ctx);
-				if (ark) { // başlıkta, ara düğmesinin solunda
+				if (ark && !portrait) { // başlıkta, ara düğmesinin solunda
 					cr.setTag("ark_ch");
 					ap.setVisibility(View.GONE);
 				}
@@ -20281,6 +20293,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					cr.addView(c, lp);
 				}
 				if (inline) cr.removeView(lb);
+				else if (ark && portrait) col.addView(cr, 1); // dar ekran: başlığın altında ayrı satır
 				else if (ark) {
 					cr.removeView(lb);
 					cr.setPadding(0, 0, 0, 0);
@@ -22084,20 +22097,24 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (portrait) title.setVisibility(View.GONE);
 			head.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, portrait ? 0f : 1f));
 			if (ark) {
-				main.setPadding(0, p14, (int) (16 * d), p14);
+				if (portrait) main.setPadding(p14, p14, p14, 0);
+				else main.setPadding(0, p14, (int) (16 * d), p14);
 				head.removeAllViews();
-				String[] tn = {"Favoriler", "Son aramalar", "Kişiler", "Tuş takımı"};
+				String[] tn = portrait ? new String[]{"Favoriler", "Son", "Kişiler", "Tuşlar"} : new String[]{"Favoriler", "Son aramalar", "Kişiler", "Tuş takımı"};
 				int[] tm = {M_HOME, M_RECENTS, M_CONTACTS, M_KEYPAD};
 				for (int i = 0; i < tn.length; i++) {
 					int mm = tm[i];
 					boolean on = (mode == mm);
-					var hl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (46 * d));
-					hl.rightMargin = (int) (8 * d);
-					head.addView(pill(ctx, d, -1, tn[i], 16, on ? 0xFF38BDF8 : 0xFF16203A, on ? 0 : 0x4D7DB4E6, on ? 0xFF07101F : 0xFFFFFFFF,
-							v -> build(a, mm)), hl);
+					var hl = portrait ? new LinearLayout.LayoutParams(0, (int) (50 * d), (i == 0) ? 1.25f : 1f)
+							: new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (46 * d));
+					if (!portrait || (i < 3)) hl.rightMargin = (int) ((portrait ? 6 : 8) * d);
+					View pv = pill(ctx, d, -1, tn[i], 16, on ? 0xFF38BDF8 : 0xFF16203A, on ? 0 : 0x4D7DB4E6, on ? 0xFF07101F : 0xFFFFFFFF,
+							v -> build(a, mm));
+					if (portrait) pv.setPadding(0, 0, 0, 0);
+					head.addView(pv, hl);
 				}
-				head.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
-				head.addView(pill(ctx, d, IC_MIC, "Sesle ara", 16, 0xFF6D4FE0, 0xFFA78BFA, 0xFFFFFFFF, v -> SeyirAi.voice(a)),
+				if (!portrait) head.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
+				if (!portrait) head.addView(pill(ctx, d, IC_MIC, "Sesle ara", 16, 0xFF6D4FE0, 0xFFA78BFA, 0xFFFFFFFF, v -> SeyirAi.voice(a)),
 						new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (46 * d)));
 			} else {
 				head.addView(chip(ctx, d, "Favoriler", mode == M_HOME, v -> build(a, M_HOME)));
@@ -22133,16 +22150,22 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				}
 			}
 			MsgScreen.imeAware(root, win ? null : rail);
+			if (ark) root.addOnLayoutChangeListener((v, l1, t1, r1, b1, ol, ot, or, ob) -> { // yön değişti: yeniden diz
+				int w = r1 - l1, hh = b1 - t1;
+				if ((w > 0) && (hh > 0) && ((hh > w) != portrait)) v.post(() -> {
+					if (v.getParent() == fl) build(a, mode);
+				});
+			});
 
 			switch (mode) {
 				case M_CONTACTS -> buildContacts(a, ctx, d, body);
 				case M_KEYPAD -> {
-					if (ark) arkKeypad(ctx, d, body);
+					if (ark) arkKeypad(ctx, d, body, portrait);
 					else buildKeypad(ctx, d, body, portrait);
 				}
 				case M_RECENTS -> arkRecents(ctx, d, body);
 				default -> {
-					if (ark) arkHome(a, ctx, d, body);
+					if (ark) arkHome(a, ctx, d, body, portrait);
 					else buildHome(a, ctx, d, body, portrait);
 				}
 			}
@@ -22251,12 +22274,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			return (m / (24 * 60)) + " gün önce";
 		}
 
-		// ================= Ark görünümü (yatay ekran) =================
+		// ================= Ark görünümü (yatay ve dikey) =================
 		private static final int M_RECENTS = 3;
 		private static final int GREEN = 0xFF22A652;
 
 		static boolean ark(boolean portrait, boolean win) {
-			return !portrait && !win && (THEME_LAYOUT[themeId] == L_ARK);
+			return !win && (THEME_LAYOUT[themeId] == L_ARK);
 		}
 
 		/** Sürücü tarafı: altta mikrofon, ana sayfa ve geri (kanal ekranındakiyle aynı yer). */
@@ -22273,9 +22296,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			h.setContentDescription("Ana sayfa");
 			View b = Dock.circle(ctx, d, IC_BACK, 56, 0xFFFFFFFF, 0xFF16203A, 0x807DB4E6, 1, v -> back.run());
 			b.setContentDescription("Geri");
-			for (View v : new View[]{m, h, b}) {
+			boolean low = rail.getOrientation() == LinearLayout.HORIZONTAL; // dikey telefonda altta yan yana
+			if (low) {
+				rail.setGravity(Gravity.CENTER_VERTICAL);
+				rail.setPadding(p, (int) (8 * d), p, p);
+			}
+			for (View v : low ? new View[]{b, h, m} : new View[]{m, h, b}) {
 				var lp = new LinearLayout.LayoutParams((int) (56 * d), (int) (56 * d));
-				lp.topMargin = (int) (12 * d);
+				if (low) lp.rightMargin = (int) (12 * d);
+				else lp.topMargin = (int) (12 * d);
 				rail.addView(v, lp);
 			}
 		}
@@ -22368,14 +22397,16 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			};
 			LinearLayout br = new LinearLayout(ctx);
 			br.setGravity(Gravity.CENTER);
-			int bw = (int) Math.min(260 * d, fl.getWidth() * 0.36f), bh = (int) (84 * d * k);
-			br.addView(pill(ctx, d, IC_CLOSE, "Vazgeç", 22 * k, 0xFFD93B3B, 0, 0xFFFFFFFF, v -> {
+			boolean up = fl.getHeight() > fl.getWidth();
+			float bs = up ? 19 : 22 * k;
+			int bw = (int) Math.min(260 * d, fl.getWidth() * (up ? 0.44f : 0.36f)), bh = (int) (84 * d * k);
+			br.addView(pill(ctx, d, IC_CLOSE, "Vazgeç", bs, 0xFFD93B3B, 0, 0xFFFFFFFF, v -> {
 				done[0] = true;
 				fl.removeView(box);
 			}), new LinearLayout.LayoutParams(bw, bh));
 			var gl = new LinearLayout.LayoutParams(bw, bh);
-			gl.leftMargin = (int) (18 * d);
-			br.addView(pill(ctx, d, IC_PHONE, "Hemen ara", 22 * k, GREEN, 0, 0xFFFFFFFF, v -> go.run()), gl);
+			gl.leftMargin = (int) ((up ? 12 : 18) * d);
+			br.addView(pill(ctx, d, IC_PHONE, "Hemen ara", bs, GREEN, 0, 0xFFFFFFFF, v -> go.run()), gl);
 			box.addView(br);
 			fl.addView(box, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 			int[] left = {3};
@@ -22433,7 +22464,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		/** Favoriler: büyük yuvarlaklar (dokun: ara, basılı tut: çıkar) + altta son aramalar. */
-		private static void arkHome(MainActivityDelegate a, Context ctx, float d, FrameLayout body) {
+		private static void arkHome(MainActivityDelegate a, Context ctx, float d, FrameLayout body, boolean up) {
+			int cols = up ? 3 : 4;
 			LinearLayout col = new LinearLayout(ctx);
 			col.setOrientation(LinearLayout.VERTICAL);
 			body.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -22461,12 +22493,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				for (C c : loadContacts(ctx)) if (c.photo != null) ph.put(digits(c.number), c.photo);
 				MAPS_H.post(() -> sv.post(() -> {
 					if (!sv.isAttachedToWindow()) return;
-					int rowH = Math.max((int) (120 * d), sv.getHeight() / (low ? 1 : 2));
+					int rowH = up ? (int) (sv.getWidth() / 3f + 38 * d) : Math.max((int) (120 * d), sv.getHeight() / (low ? 1 : 2));
 					float nameH = 34 * d;
-					int sz = (int) (Math.min(rowH - nameH - 14 * d, sv.getWidth() / 4f - 24 * d) / d);
+					int sz = (int) (Math.min(rowH - nameH - 14 * d, sv.getWidth() / (float) cols - 24 * d) / d);
 					LinearLayout row = null;
 					for (int i = 0; i <= fav.size(); i++) {
-						if (i % 4 == 0) {
+						if (i % cols == 0) {
 							row = new LinearLayout(ctx);
 							grid.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, rowH));
 						}
@@ -22519,7 +22551,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						row.addView(pressable(t), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
 						pop(t, i);
 					}
-					for (int x = (fav.size() + 1) % 4; (x != 0) && (x < 4); x++)
+					for (int x = (fav.size() + 1) % cols; (x != 0) && (x < cols); x++)
 						row.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
 					TextView st = new TextView(ctx);
 					st.setText(rl.isEmpty() ? "Arama kaydı yok" : "SON\nARAMALAR");
@@ -22613,8 +22645,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		/** Tuş takımı: solda numara ve Ara, sağda ekrana yayılan büyük tuşlar. */
-		private static void arkKeypad(Context ctx, float d, FrameLayout body) {
+		private static void arkKeypad(Context ctx, float d, FrameLayout body, boolean up) {
 			LinearLayout wrap = new LinearLayout(ctx);
+			if (up) wrap.setOrientation(LinearLayout.VERTICAL); // numara, tuşlar, en altta Sil ve Ara
 			body.addView(wrap, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 			LinearLayout left = new LinearLayout(ctx);
 			left.setOrientation(LinearLayout.VERTICAL);
@@ -22646,13 +22679,20 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			ac.addView(pill(ctx, d, IC_PHONE, "Ara", 24, GREEN, 0, 0xFFFFFFFF, v -> call(ctx, null, num.getText().toString())), gl);
 			var al = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 			al.topMargin = (int) (16 * d);
-			left.addView(ac, al);
-			var ll = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-			ll.rightMargin = (int) (16 * d);
+			if (!up) left.addView(ac, al);
+			var ll = up ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+					: new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+			if (up) ll.bottomMargin = (int) (12 * d);
+			else ll.rightMargin = (int) (16 * d);
 			wrap.addView(left, ll);
 			LinearLayout keys = new LinearLayout(ctx);
 			keys.setOrientation(LinearLayout.VERTICAL);
-			wrap.addView(keys, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.1f));
+			wrap.addView(keys, up ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+					: new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.1f));
+			if (up) {
+				al.bottomMargin = (int) (6 * d);
+				wrap.addView(ac, al);
+			}
 			String ks = "123456789*0#";
 			for (int r = 0; r < 4; r++) {
 				LinearLayout row = new LinearLayout(ctx);
@@ -23760,11 +23800,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private static final int[] COLS = {0xFF0B84BD, 0xFF6D4FE0, 0xFFA81A5C, 0xFFB4610A, 0xFF0B7A70, 0xFFBE1B45, 0xFF3F7A1B, 0xFF4338CA};
 		private static int sel;
 
-		/** Yatay ekran ve Ark teması: yeni ekran. Değilse false (Fermata'nın ayar listesi açılır). */
+		/** Ark teması: yeni ekran (yatay ve dikey). Değilse false (Fermata'nın ayar listesi açılır). */
 		static boolean open(MainActivityDelegate a) {
 			try {
 				if (!(a.findViewById(android.R.id.content) instanceof FrameLayout fl)) return false;
-				if ((THEME_LAYOUT[themeId] != L_ARK) || (fl.getWidth() <= fl.getHeight() * 1.2f)) return false;
+				if (THEME_LAYOUT[themeId] != L_ARK) return false;
 				build(a, fl);
 				return true;
 			} catch (Throwable ex) {
@@ -23796,31 +23836,35 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			root.setBackgroundColor(0xFF070B18);
 			root.setClickable(true);
 			root.setElevation(24 * d);
+			boolean up = fl.getHeight() > fl.getWidth(); // dikey: üstte yay, altında ayarlar, en altta düğmeler
+			if (up) root.setOrientation(LinearLayout.VERTICAL);
 			LinearLayout rail = new LinearLayout(ctx);
-			rail.setOrientation(LinearLayout.VERTICAL);
+			rail.setOrientation(up ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
 			Phone.arkRail(rail, a, d, () -> hide(a), () -> {
 				fl.removeView(root);
 				Dock.home(a);
 			});
-			root.addView(rail, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+			if (!up) root.addView(rail, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
 			FrameLayout panel = new FrameLayout(ctx);
 			panel.setBackground(Phone.shape(0xFF121A2E, 0x33FFFFFF, 28 * d, d));
-			Arc arc = new Arc(ctx, i -> {
+			Arc arc = new Arc(ctx, up, i -> {
 				sel = i;
 				fill(a, fl, root, panel);
 			});
-			root.addView(arc, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.42f));
-			var pl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.58f);
+			root.addView(arc, up ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.36f)
+					: new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.42f));
+			var pl = up ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.64f)
+					: new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.58f);
 			int m = (int) (14 * d);
-			pl.setMargins(0, m, m, m);
+			if (up) pl.setMargins(m, 0, m, (int) (6 * d));
+			else pl.setMargins(0, m, m, m);
 			root.addView(panel, pl);
+			if (up) root.addView(rail, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 			fl.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 			fill(a, fl, root, panel);
 			root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-				if ((r - l > 0) && (b - t > r - l)) v.post(() -> { // telefon dik çevrildi: eski liste
-					if (root.getParent() != fl) return;
-					fl.removeView(root);
-					a.showFragment(R.id.settings_fragment);
+				if ((r - l > 0) && (b - t > 0) && ((b - t > r - l) != up)) v.post(() -> { // telefon çevrildi: yeniden diz
+					if (root.getParent() == fl) build(a, fl);
 				});
 			});
 		}
@@ -24100,7 +24144,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			vl.leftMargin = (int) (10 * d);
 			br.addView(Phone.pill(ctx, d, IC_CLOSE, "Vazgeç", 18, 0xFF243052, 0x807DB4E6, 0xFFFFFFFF, v -> closeEdit(fl, dim)), vl);
 			box.addView(br);
-			var bl = new FrameLayout.LayoutParams((int) Math.min(fl.getWidth() * 0.8f, 640 * d), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+			var bl = new FrameLayout.LayoutParams((int) Math.min(fl.getWidth() * ((fl.getHeight() > fl.getWidth()) ? 0.94f : 0.8f), 640 * d), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
 			bl.topMargin = (int) (16 * d);
 			dim.addView(box, bl);
 			fl.addView(dim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -24155,8 +24199,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			private boolean drag, moving;
 			private long lastT;
 
-			Arc(Context c, OnSel cb) {
+			/** Dikeyde yay kısa: 7 yerine 5 bölüm görünür. */
+			private final boolean up;
+			private final int half;
+
+			Arc(Context c, boolean up, OnSel cb) {
 				super(c);
+				this.up = up;
+				half = up ? 2 : 3;
 				this.cb = cb;
 				slop = android.view.ViewConfiguration.get(c).getScaledTouchSlop();
 				float d = c.getResources().getDisplayMetrics().density;
@@ -24165,12 +24215,20 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 
 			private float step() {
-				return getHeight() * 0.84f / 6f;
+				return getHeight() * (up ? 0.78f : 0.84f) / (2f * half);
+			}
+
+			private float ax() {
+				return up ? 0.03f : 0.12f;
+			}
+
+			private float rx() {
+				return up ? 0.25f : 0.27f;
 			}
 
 			private float xAt(float y) {
 				float k = y / (getHeight() * 0.45f), w = getWidth();
-				return w * 0.12f + w * 0.27f * (float) Math.sqrt(Math.max(0f, 1f - k * k));
+				return w * ax() + w * rx() * (float) Math.sqrt(Math.max(0f, 1f - k * k));
 			}
 
 			private void go(int i) { // sınırsız döner (8 bölüm)
@@ -24184,7 +24242,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 			@Override
 			protected void onDraw(@NonNull Canvas c) {
-				float h = getHeight(), w = getWidth(), cy = h / 2f, st = step(), u = h / 620f;
+				float h = getHeight(), w = getWidth(), cy = h / 2f, st = step(), u = up ? Math.min(w / 480f, h / 330f) : h / 620f;
 				float t = (SystemClock.uptimeMillis() - t0) / 1000f;
 				if (moving && !drag) {
 					long nw = SystemClock.uptimeMillis();
@@ -24199,17 +24257,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				p.setStyle(Paint.Style.STROKE);
 				p.setStrokeWidth(1.5f * u);
 				p.setColor(0x5538BDF8);
-				rf.set(w * 0.12f - w * 0.27f, cy - h * 0.45f, w * 0.12f + w * 0.27f, cy + h * 0.45f);
+				rf.set(w * (ax() - rx()), cy - h * 0.45f, w * (ax() + rx()), cy + h * 0.45f);
 				c.drawArc(rf, -80, 160, false, p);
 				int b = Math.round(pos);
 				for (int j = -4; j <= 4; j++) {
 					float rel = b + j - pos, ar = Math.abs(rel);
-					if (ar >= 3.5f) continue;
+					if (ar >= half + 0.5f) continue;
 					int i = Math.floorMod(b + j, NAMES.length);
 					boolean on = (i == sel);
 					float q = Math.max(0f, Math.min(1f, (t - 0.05f - (rel + 3.5f) * 0.05f) / 0.35f));
 					q = 1f - (1f - q) * (1f - q) * (1f - q);
-					int al = (int) (255 * ((ar > 3f) ? (3.5f - ar) * 2f : 1f) * (1f - 0.07f * ar) * q);
+					int al = (int) (255 * ((ar > half) ? (half + 0.5f - ar) * 2f : 1f) * (1f - 0.07f * ar) * q);
 					if (al <= 2) continue;
 					float y = cy + rel * st, x = xAt(rel * st), r = Math.min((on ? 45 : 36) * u, st * 0.47f) * (0.5f + 0.5f * q);
 					p.setStyle(Paint.Style.FILL);
