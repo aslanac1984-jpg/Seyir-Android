@@ -4157,13 +4157,16 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (want && (ov == null)) {
 				View v = new View(fl.getContext());
 				v.setTag("seyir_night");
-				v.setBackgroundColor(0x55000000);
+				v.setBackgroundColor((themeId == T_KRISTAL) ? 0x26000000 : 0x55000000);
 				v.setClickable(false);
 				v.setFocusable(false);
 				v.setElevation(500 * fl.getResources().getDisplayMetrics().density);
 				fl.addView(v, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 			} else if (!want && (ov != null)) fl.removeView(ov);
-			else if (ov != null) ov.bringToFront();
+			else if (ov != null) {
+				ov.setBackgroundColor((themeId == T_KRISTAL) ? 0x26000000 : 0x55000000); // Kristal zaten koyu: az karart
+				ov.bringToFront();
+			}
 		}
 
 		static void set(MainActivityDelegate a, boolean v) {
@@ -9469,6 +9472,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		int ph = home.barH = dp(up ? 122 : 78), in = dp(up ? 11 : 9);
 		bar.setPadding(dp(14), in, dp(12), in);
 		int ch = ph - 2 * in;
+		cover.setOutlineProvider(new android.view.ViewOutlineProvider() {
+			@Override
+			public void getOutline(View v, android.graphics.Outline o) {
+				o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(10));
+			}
+		});
+		if (headerView instanceof ImageView hv) { // çalan yokken: mor taş üstünde nota
+			hv.setBackground(new Kristal.Slab(0xFF5A3FA8, 0xFFB79BF2, dp(12)));
+			hv.setPadding(0, ch / 4, 0, ch / 4);
+			hv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+		}
 		bar.addView(cover, new LinearLayout.LayoutParams(up ? ch : ch * 3 / 2, ch));
 		npTitle.setTextSize(up ? 20 : 19);
 		npTitle.setSingleLine(true);
@@ -9772,7 +9786,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			private void crystal(Canvas c, float cx, float cy, float R, int k, boolean on, boolean over) {
 				float a = -132 + 264f * k / (M - 1), l = R * ((k % 2 == 0) ? 0.33f : 0.24f), w = 4.3f, r0 = R * 0.99f, r1 = R + l * 0.64f, r2 = R + l * 0.55f;
 				int g = over ? 0xFFE8503C : CL[k * 7 / M];
-				if (!on) g = mix(CL[k * 7 / M], DK, 0.72f);
+				if (!on) g = mix(CL[k * 7 / M], DK, 0.58f);
 				float ax = x(cx, r0, a - w), ay = y(cy, r0, a - w), bx = x(cx, r1, a - w * 0.82f), by = y(cy, r1, a - w * 0.82f),
 						tx = x(cx, R + l, a), ty = y(cy, R + l, a), dx = x(cx, r1, a + w * 0.82f), dy = y(cy, r1, a + w * 0.82f),
 						ex = x(cx, r0, a + w), ey = y(cy, r0, a + w), zx = x(cx, r0, a), zy = y(cy, r0, a), ux = x(cx, r2, a), uy = y(cy, r2, a);
@@ -9935,10 +9949,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					cluster(c, w * 0.10f, h - 6 * s, COLS[3], 74 * s);
 					cluster(c, w * 0.90f, h - 6 * s, COLS[0], 74 * s);
 				} else {
-					cluster(c, cx - w * 0.135f, floor + 8 * s, COLS[3], 46 * s);
-					cluster(c, cx + w * 0.135f, floor + 8 * s, COLS[0], 50 * s);
-					cluster(c, cx - w * 0.06f, floor + 12 * s, COLS[1], 28 * s);
-					cluster(c, cx + w * 0.07f, floor + 12 * s, COLS[5], 30 * s);
+					cluster(c, cx - w * 0.135f, floor - 7 * s, COLS[3], 46 * s);
+					cluster(c, cx + w * 0.135f, floor - 7 * s, COLS[0], 50 * s);
+					cluster(c, cx - w * 0.06f, floor - 4 * s, COLS[1], 28 * s);
+					cluster(c, cx + w * 0.07f, floor - 4 * s, COLS[5], 30 * s);
 				}
 			}
 
