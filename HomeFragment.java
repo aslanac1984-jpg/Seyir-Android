@@ -349,14 +349,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				? homeBackground(prefBg(ctx)) : themeBackground());
 		View body;
 		int lay = THEME_LAYOUT[themeId];
-		if (!land) body = (lay == L_BIG) ? buildBig(ctx, false) : buildPortrait(ctx);
+		if (!land && (lay == L_ARK) && (ctx.getResources().getConfiguration().screenHeightDp >= 680)) body = buildArk(ctx, true);
+		else if (!land) body = (lay == L_BIG) ? buildBig(ctx, false) : buildPortrait(ctx);
 		else if (lay == L_COCKPIT) body = buildCockpit(ctx);
 		else if (lay == L_SIDE) body = buildSide(ctx);
 		else if (lay == L_BIG) body = buildBig(ctx, true);
 		else if (lay == L_CAROUSEL) body = buildCarousel(ctx);
 		else if (lay == L_DASH) body = buildDash(ctx);
 		else if (lay == L_TASK) body = buildTaskbar(ctx);
-		else if (lay == L_ARK) body = buildArk(ctx);
+		else if (lay == L_ARK) body = buildArk(ctx, false);
 		else body = buildLandscape(ctx);
 		container.addView(body,
 				new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -8884,6 +8885,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	}
 	/** Ark yayındaki menü: Harita, Müzik, Radyo, TV, Telefon, Mesajlar, Favoriler, Ayarlar, Tümü (-1). */
 	private static final int[] ARK_ITEMS = {11, 9, 1, 0, 14, 15, 4, 7, -1};
+	/** Dikey telefonda yer çok: YouTube da menüde. */
+	private static final int[] ARK_UP = {11, 9, 1, 0, 2, 14, 15, 4, 7, -1};
 	private static final String[] ARK_HINTS = {"“Galatasaray maçı ne zaman?”", "“Eve git”", "“Mesajları oku”",
 			"“En yakın benzinlik”", "“Kral FM aç”", "“Bugün kaç km yaptım?”", "“Annemi ara”", "“Hava nasıl?”"};
 
@@ -8906,18 +8909,78 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		return t;
 	}
 
-	private View buildArk(Context ctx) {
+	/** Dikey Ark'ın üst sırası: saat, tarih, hava ve GPS; sağda uyku zamanlayıcı ve çıkış. */
+	private View arkTop(Context ctx) {
+		LinearLayout l = row(ctx);
+		l.setGravity(Gravity.CENTER_VERTICAL);
+		TextClock ck = new TextClock(ctx);
+		ck.setFormat24Hour("HH:mm");
+		ck.setFormat12Hour("HH:mm");
+		ck.setTextSize(36);
+		ck.setTypeface(Typeface.DEFAULT_BOLD);
+		ck.setTextColor(0xFFFFFFFF);
+		ck.setIncludeFontPadding(false);
+		ck.setSingleLine(true);
+		l.addView(ck);
+		LinearLayout t = col(ctx);
+		t.setPadding(dp(12), 0, dp(4), 0);
+		TextClock date = new TextClock(ctx);
+		date.setFormat24Hour("EEEE, d MMMM");
+		date.setFormat12Hour("EEEE, d MMMM");
+		date.setTextSize(13);
+		date.setTypeface(Typeface.DEFAULT_BOLD);
+		date.setTextColor(0xE6FFFFFF);
+		date.setSingleLine(true);
+		date.setEllipsize(android.text.TextUtils.TruncateAt.END);
+		t.addView(date);
+		LinearLayout r = row(ctx);
+		TextView wt = arkText(ctx, "", 12, 0xB3FFFFFF, false);
+		wt.setPadding(0, 0, dp(8), 0);
+		r.addView(wt);
+		gps = arkText(ctx, "", 12, 0xB3FFFFFF, false);
+		setGps("GPS", TEXT_DIM);
+		r.addView(gps, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		t.addView(r);
+		Extra.bindInfo(wt, null, null);
+		l.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		int[] ics = {IC_TIMER, IC_POWER};
+		for (int k = 0; k < 2; k++) {
+			boolean tm = k == 0;
+			View b = circleBtn(ctx, ics[k], v -> {
+				MainActivityDelegate m = MainActivityDelegate.get(v.getContext());
+				if (tm) Extra.sleepMenu(m);
+				else Dock.exit(m);
+			});
+			b.setContentDescription(tm ? "Uyku zamanlayıcı" : "Çıkış");
+			var lp = new LinearLayout.LayoutParams(dp(46), dp(46));
+			lp.leftMargin = dp(8);
+			l.addView(b, lp);
+		}
+		return l;
+	}
+
+	private View circleBtn(Context ctx, int icon, View.OnClickListener l) {
+		return Dock.circle(ctx, ctx.getResources().getDisplayMetrics().density, icon, 46, 0xFFFFFFFF, 0xFF16203A, 0x807DB4E6, 1, l);
+	}
+
+	/** up: dikey telefon — aynı parçalar alt alta (üst sıra, gösterge + yay menü, oynatıcı, Ev / İş + asistan). */
+	private View buildArk(Context ctx, boolean up) {
 		MainActivityDelegate a = MainActivityDelegate.get(ctx);
 		FrameLayout root = new FrameLayout(ctx);
 		root.addView(new ArkBg(ctx), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-		LinearLayout row = row(ctx);
-		row.setPadding(dp(8), dp(10), dp(16), dp(10));
+		LinearLayout row = up ? col(ctx) : row(ctx);
+		if (up) {
+			row.setPadding(0, dp(14), 0, dp(12));
+			var tl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50));
+			tl.setMargins(dp(16), 0, dp(14), 0);
+			row.addView(arkTop(ctx), tl);
+		} else row.setPadding(dp(8), dp(10), dp(16), dp(10));
 
 		// Sol: hız yayı + yay şeklinde menü
 		speed = null;
 		gauge = null;
 		compass = null;
-		arkDial = new ArkDial(ctx, this);
+		arkDial = new ArkDial(ctx, this, up);
 		arkDial.setSpeed(Extra.speedKmh);
 		if (a.isCarActivity()) root.post(() -> { // Ayarlar > Seyir Auto sürümü altında gösterilir
 			try {
@@ -8927,14 +8990,16 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			} catch (Throwable ignore) {
 			}
 		});
-		row.addView(arkDial, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.53f));
+		row.addView(arkDial, up ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+				: new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.53f));
 
 		// Sağ: oynatıcı, yol ve asistan kartları
 		LinearLayout right = col(ctx);
 		// --- Oynatıcı kartı: solda kapak / küçük ekran, sağda bilgiler ve düğmeler
 		LinearLayout media = row(ctx);
 		media.setBackground(arkGlass(28));
-		media.setPadding(dp(14), dp(14), dp(14), dp(14));
+		int mp = dp(up ? 11 : 14);
+		media.setPadding(mp, mp, mp, mp);
 		media.setGravity(Gravity.CENTER_VERTICAL);
 		FrameLayout cover = new FrameLayout(ctx);
 		cover.setClipToOutline(true);
@@ -8969,11 +9034,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 		});
 		LinearLayout info = col(ctx);
-		info.setPadding(dp(18), 0, 0, 0);
+		info.setPadding(dp(up ? 14 : 18), 0, 0, 0);
 		info.addView(arkText(ctx, "ŞİMDİ ÇALIYOR", 13, 0xCCFFFFFF, true));
 		View np = nowPlayingCard(ctx, true, false);
 		np.setBackground(null);
-		np.setPadding(0, dp(4), 0, 0);
+		np.setPadding(0, dp(up ? 2 : 4), 0, 0);
+		if (up && (npBars != null) && (npBars.getLayoutParams() instanceof ViewGroup.MarginLayoutParams ml)) {
+			ml.height = dp(18);
+			ml.topMargin = dp(5);
+		}
 		if (npArt != null) {
 			((View) npArt).setVisibility(View.GONE);
 			npArt = null;
@@ -8981,7 +9050,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		if (npTitle != null) {
 			npTitle.setTextSize(19);
 			npTitle.setTextColor(0xFFFFFFFF);
-			if (ctx.getResources().getConfiguration().screenHeightDp >= 440) { // uzun şarkı adı iki satıra sığsın
+			if (!up && (ctx.getResources().getConfiguration().screenHeightDp >= 440)) { // uzun şarkı adı iki satıra sığsın
 				npTitle.setSingleLine(false);
 				npTitle.setMaxLines(2);
 				npTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -9005,6 +9074,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			npPlay.setPadding(dp(15), dp(15), dp(15), dp(15));
 			// Önceki / sonraki: kalan genişliği paylaşsın, kart dar olsa da kesilmesin
 			if (npPlay.getParent() instanceof ViewGroup cg) {
+				if (up && (cg.getLayoutParams() instanceof ViewGroup.MarginLayoutParams ml)) ml.topMargin = dp(4);
 				for (int k = 0; k < cg.getChildCount(); k++) {
 					View cb = cg.getChildAt(k);
 					if (cb == npPlay) continue;
@@ -9015,11 +9085,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 		info.addView(np, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 		media.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-		right.addView(media, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.05f));
+		right.addView(media, up ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(168))
+				: new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.05f));
 
 		// --- Alt sıra: Nereye gidelim (Ev / İş / Arabam) + Asistan (küre)
 		LinearLayout bottom = row(ctx);
-		var blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.8f);
+		var blp = up ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(130))
+				: new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.8f);
 		blp.topMargin = dp(12);
 		right.addView(bottom, blp);
 
@@ -9065,23 +9137,24 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		at.setPadding(dp(16), dp(12), dp(8), dp(12));
 		at.addView(arkText(ctx, "ASİSTAN", 13, 0xCCFFFFFF, true));
 		TextView hint = new TextView(ctx);
-		hint.setTextSize(17);
+		hint.setTextSize(up ? 15 : 17);
 		hint.setTextColor(0xFFFFFFFF);
 		hint.setTypeface(Typeface.DEFAULT_BOLD);
-		hint.setMaxLines(3);
+		hint.setMaxLines(up ? 2 : 3);
+		if (up) hint.setEllipsize(android.text.TextUtils.TruncateAt.END);
 		hint.setPadding(0, dp(6), 0, 0);
 		at.addView(hint);
-		TextView say = arkText(ctx, "Dokun ya da “Hey Seyir” de", 14, 0xCCFFFFFF, false);
+		TextView say = arkText(ctx, "Dokun ya da “Hey Seyir” de", up ? 12 : 14, 0xCCFFFFFF, false);
 		say.setSingleLine(false);
 		say.setMaxLines(2);
 		say.setPadding(0, dp(3), 0, 0);
 		if (ctx.getResources().getConfiguration().screenHeightDp >= 440) at.addView(say);
 		else hint.setTextSize(14);
 		var atl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-		atl.rightMargin = dp(96);
+		atl.rightMargin = dp(up ? 80 : 96);
 		ai.addView(at, atl);
 		ArkOrb orb = new ArkOrb(ctx);
-		ai.addView(orb, new FrameLayout.LayoutParams(dp(104), dp(104), Gravity.END | Gravity.CENTER_VERTICAL));
+		ai.addView(orb, new FrameLayout.LayoutParams(dp(up ? 88 : 104), dp(up ? 88 : 104), Gravity.END | Gravity.CENTER_VERTICAL));
 		ai.setOnClickListener(v -> openAssistant(a));
 		var ail = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.15f);
 		ail.leftMargin = dp(12);
@@ -9100,7 +9173,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		hint.setText(ARK_HINTS[hi[0]++ % ARK_HINTS.length]);
 		hint.postDelayed(rot[0], 6000);
 
-		row.addView(right, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.47f));
+		if (up) {
+			var rl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+			rl.setMargins(dp(12), dp(8), dp(12), 0);
+			row.addView(right, rl);
+		} else row.addView(right, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.47f));
 		root.addView(row, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 		arkCards = new View[]{media, go, ai};
 		return root;
@@ -9123,8 +9200,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		ov.setOnClickListener(v -> closeArkAll(ov));
 		android.widget.ScrollView sv = new android.widget.ScrollView(ctx);
 		android.widget.GridLayout g = new android.widget.GridLayout(ctx);
-		g.setColumnCount(6);
-		g.setPadding(dp(24), dp(24), dp(24), dp(24));
+		boolean up = container.getHeight() > container.getWidth();
+		g.setColumnCount(up ? 3 : 6);
+		int gp = dp(up ? 8 : 24);
+		g.setPadding(gp, dp(24), gp, dp(24));
 		java.util.List<Integer> items = visibleItems(ctx);
 		int k = 0;
 		for (int i : items) {
@@ -9179,6 +9258,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			int w = getWidth(), h = getHeight();
 			// Düz lacivert: koyu renk geçişleri kablosuz görüntüde kare kare bozuluyordu
 			c.drawColor(0xFF070B18);
+			if (h > w) return; // dikeyde üstte saat, altta kartlar var
 			float d = getResources().getDisplayMetrics().density;
 			// Yıldızlar yalnız sol tarafın üst ve alt kenarında; yazıların ve kartların arkasında değil
 			java.util.Random rnd = new java.util.Random(11);
@@ -9228,8 +9308,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
 		private final android.text.TextPaint tp = new android.text.TextPaint(Paint.ANTI_ALIAS_FLAG);
 		private final HomeFragment hf;
-		private final LineIcon[] icons = new LineIcon[ARK_ITEMS.length];
-		private final float[] ix = new float[ARK_ITEMS.length], iy = new float[ARK_ITEMS.length];
+		private final boolean up;
+		private final int[] items;
+		private final LineIcon[] icons;
+		private final float[] ix, iy;
 		private float speedTarget, speedShown, ir, step;
 		private int pressed = -1;
 		private long t0 = SystemClock.uptimeMillis();
@@ -9287,12 +9369,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (vis) post(this::intro); // başka bölümden ana ekrana dönüş
 		}
 
-		ArkDial(Context c, HomeFragment hf) {
+		ArkDial(Context c, HomeFragment hf, boolean up) {
 			super(c);
 			this.hf = hf;
+			this.up = up;
+			items = up ? ARK_UP : ARK_ITEMS;
+			icons = new LineIcon[items.length];
+			ix = new float[items.length];
+			iy = new float[items.length];
 			d = c.getResources().getDisplayMetrics().density;
-			for (int k = 0; k < ARK_ITEMS.length; k++)
-				icons[k] = new LineIcon((ARK_ITEMS[k] < 0) ? IC_APPS : CARD_ICONS[ARK_ITEMS[k]], 0xFFFFFFFF, (int) (2 * d));
+			for (int k = 0; k < items.length; k++)
+				icons[k] = new LineIcon((items[k] < 0) ? IC_APPS : CARD_ICONS[items[k]], 0xFFFFFFFF, (int) (2 * d));
 		}
 
 		void setSpeed(float kmh) {
@@ -9315,9 +9402,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			float t = (SystemClock.uptimeMillis() - t0) / 1000f;
 			float intro = Math.min(1f, t / 0.9f);
 			float ease = 1f - (float) Math.pow(1f - intro, 3);
-			float rg = Math.min(h * 0.30f, w * 0.235f);
+			float rg = up ? Math.min(h * 0.27f, w * 0.204f) : Math.min(h * 0.30f, w * 0.235f);
 			// Menü, ekranın bütün yüksekliğini kullanan uzun bir yay: düğmeler büyük, aralıkları eşit
-			int n = ARK_ITEMS.length;
+			int n = items.length;
 			float half = h / 2f - 8 * d;
 			ir = Math.min(38 * d, half / 1.115f * 0.115f);
 			float ymax = Math.min(half - ir, rg * 2.6f);
@@ -9325,11 +9412,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			ir = Math.min(ir, step * 0.46f);
 			float ri = Math.max(rg * 1.72f, rg * 1.40f + ir + 4 * d), ry = ymax / 0.96f;
 			float cx = Math.max(rg * 1.38f + 2 * d, w - ri - ir - 100 * d);
+			if (up) { // dar ekran: gösterge sol kenarda, yazılara yer kalsın
+				ri = w * 0.408f;
+				cx = w * 0.237f;
+			}
 			float cy = h / 2f;
 			// Halkalar (yavaşça dönen kesikli halka)
 			p.setStyle(Paint.Style.STROKE);
 			p.setStrokeWidth(1.5f * d);
-			for (int k = 0; k < 2; k++) {
+			for (int k = 0; k < (up ? 1 : 2); k++) {
 				p.setColor(((int) ((0.25f - k * 0.07f) * 255) << 24) | 0x38BDF8);
 				c.drawCircle(cx, cy, rg * (1.22f + k * 0.18f), p);
 			}
@@ -9377,10 +9468,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			c.drawText("KM/S", cx, cy + rg * 0.36f, tp);
 			tp.setLetterSpacing(0f);
 			tp.setTypeface(Typeface.DEFAULT);
-			tp.setTextSize(rg * 0.115f);
+			tp.setTextSize(rg * (up ? 0.145f : 0.115f));
 			tp.setColor(0xE6FFFFFF);
 			String clock = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(new java.util.Date());
 			String line = clock + ((Extra.tripKm >= 0.5f) ? String.format(TR, "  ·  Bugün %.0f km", Extra.tripKm) : "");
+			if (up) line = String.format(TR, "Bugün %.1f km", Extra.tripKm); // saat üst sırada
 			c.drawText(line, cx, cy + rg * 0.72f, tp);
 			// Yay menü
 			for (int k = 0; k < n; k++) {
@@ -9408,9 +9500,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				icons[k].draw(c);
 				tp.setTextAlign(Paint.Align.LEFT);
 				tp.setTypeface(Typeface.DEFAULT_BOLD);
-				tp.setTextSize(Math.max(14 * d, Math.min(17 * d, ir * 0.52f)));
+				tp.setTextSize(Math.max(14 * d, Math.min(17 * d, ir * (up ? 0.72f : 0.52f))));
 				tp.setColor(((int) (0xF2 * fk) << 24) | 0xFFFFFF);
-				c.drawText(label(ARK_ITEMS[k]), x + r + 10 * d, y + tp.getTextSize() * 0.35f, tp);
+				c.drawText(label(items[k]), x + r + 10 * d, y + tp.getTextSize() * 0.35f, tp);
 			}
 			boolean anim = (t < 1.3f) || (Math.abs(speedTarget - speedShown) > 0.3f);
 			if (isShown()) {
@@ -9451,7 +9543,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					if (k >= 0) {
 						performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
 						try {
-							hf.arkOpen(ARK_ITEMS[k]);
+							hf.arkOpen(items[k]);
 						} catch (Throwable ex) {
 							Guard.log("ark", ex);
 						}
@@ -33879,7 +33971,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		// ---------------- Ana ekran bilgi satırları ----------------
 
 		static void bindInfo(TextView weatherTv, TextView compassTv, TextView tripTv) {
-			infoViews = new java.lang.ref.WeakReference<>(new TextView[]{weatherTv, compassTv, tripTv});
+			TextView[] vs = {weatherTv, compassTv, tripTv};
+			if (weatherTv != null) weatherTv.setTag(vs); // ekran durdukça dizi de dursun (yoksa bellek temizlenince güncellenmiyordu)
+			infoViews = new java.lang.ref.WeakReference<>(vs);
 			updateUi();
 		}
 
