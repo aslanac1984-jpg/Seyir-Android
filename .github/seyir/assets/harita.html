@@ -268,6 +268,15 @@
   #arcB #aGo { background:#38bdf8; border-color:#38bdf8; color:#07101f; }
   body:not(.wide) #arcB button { height:56px; padding:0 18px; font-size:18px; } body:not(.wide) #arcB { gap:8px; right:12px; }
   .pinA { width:42px; height:42px; border-radius:50% 50% 50% 8px; background:#b4610a; color:#fff; border:2.5px solid #fff; display:flex; align-items:center; justify-content:center; }
+  .ai .c.br, .pinA.br { font-weight:800; letter-spacing:-.5px; } .pinA.br { font-size:17px; } .pinA.br.on { font-size:23px; }
+  body.ark .ai.on .c.br, body.ark .pinA.br.on { background:var(--b); color:var(--f); border-color:#38bdf8; box-shadow:0 0 0 4px #38bdf866; }
+  .ai .c.br, .pinA.br { background:var(--b); color:var(--f); }
+  #arcW { position:absolute; inset:0; display:none; flex-direction:column; align-items:center; justify-content:center; gap:18px; font-size:20px; font-weight:700; color:#fff; padding:0 90px 0 100px; text-align:center; }
+  body:not(.wide) #arcW { padding:0 20px 84px; }
+  body.arcwait #arcW { display:flex; } body.arcwait #arcP .line { display:none; } body.arcwait #arcB { display:none!important; }
+  #arcW i { width:84px; height:84px; border-radius:50%; background:#16203a; border:1.5px solid #7db4e680; color:#38bdf8; display:flex; align-items:center; justify-content:center; animation:arcw 1.2s ease-in-out infinite; }
+  #arcW svg { width:44px; height:44px; stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  @keyframes arcw { 50% { box-shadow:0 0 0 16px #38bdf822; } }
   .pinA.on { background:#38bdf8; color:#07101f; width:56px; height:56px; z-index:3; }
 </style>
 </head>
@@ -288,7 +297,7 @@
   <div class="rb" id="bMic" title="Sesli asistan"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/></svg></div>
 </div>
 <div id="tools"></div>
-<div id="arcP"><svg class="line"><path fill="none" stroke="#38bdf8" stroke-opacity=".35" stroke-width="1.5"/></svg></div>
+<div id="arcP"><svg class="line"><path fill="none" stroke="#38bdf8" stroke-opacity=".35" stroke-width="1.5"/></svg><div id="arcW"><i></i><span></span></div></div>
 <div id="arcB"><button id="aGo">Git</button><button id="aLog">+ Dolum</button></div>
 
 <div id="top">
@@ -801,10 +810,10 @@ function photonFn(name, c) {
 }
 let nearSeq = 0;
 /** Süren aramayı bırak (Geri / Ana sayfa / başka arama): sonucu sonradan ekrana atlamasın */
-function nearStop() { nearSeq++; nearBusy = 0; $('toast').style.display = 'none'; }
-function nearShow(name, items) { nearBusy = 0; if (ARK) arcOpen(name, items); else showList(items, 'YAKINDAKİ ' + name.toLocaleUpperCase('tr')); }
+function nearStop() { nearSeq++; nearBusy = 0; arcWaitEnd(); $('toast').style.display = 'none'; }
+function nearShow(name, items) { nearBusy = 0; if (ARK) arcStart(name, items); else showList(items, 'YAKINDAKİ ' + name.toLocaleUpperCase('tr')); }
 async function nearby(name, tag) {
-  const c = here(), my = ++nearSeq, key = 'seyir_near_' + name;
+  const w = arcWaiting(name), c = here(), my = ++nearSeq, key = 'seyir_near_' + name;
   // Yakın zamanda buralarda arandıysa hemen göster (3 km, 7 gün)
   const old = store(key);
   if (old && old.items && old.items.length && dist(c, old.c) < 3000 && Date.now() - old.at < 7 * 864e5) {
@@ -812,7 +821,7 @@ async function nearby(name, tag) {
     nearShow(name, old.items.map(x => ({ name:x.name, sub:x.sub, lat:x.lat, lon:x.lon })).sort((a, b) => dist(c, [a.lat, a.lon]) - dist(c, [b.lat, b.lon])));
     return;
   }
-  nearBusy = Date.now() + 25000; toast(name + ' aranıyor…', 40000);
+  nearBusy = Date.now() + 25000; if (!w) toast(name + ' aranıyor…', 40000);
   const qy = '[out:json][timeout:20];nwr' + tag + '(around:6000,' + c[0] + ',' + c[1] + ');out center 40;';
   try {
     const fns = ovpFns(qy); if (PHT[name]) fns.splice(1, 0, photonFn(name, c));
@@ -824,10 +833,10 @@ async function nearby(name, tag) {
       return { name:t.name || t.brand || t.operator || name,
                sub:[t['addr:street'], t['addr:district'] || t['addr:city']].filter(Boolean).join(', ') || name, lat, lon };
     }).filter(x => x.lat != null).sort((a, b) => dist(c, [a.lat, a.lon]) - dist(c, [b.lat, b.lon])).slice(0, 15);
-    if (!items.length) { toast('Yakında ' + name.toLocaleLowerCase('tr') + ' bulunamadı'); return; }
+    if (!items.length) { toast('Yakında ' + name.toLocaleLowerCase('tr') + ' bulunamadı'); arcWaitEnd(); return; }
     store(key, { at:Date.now(), c, items });
     nearShow(name, items);
-  } catch (e) { if (my === nearSeq) toast(name + ' listesi alınamadı. Birazdan tekrar dokun.', 6000); }
+  } catch (e) { if (my === nearSeq) arcWaitEnd(); if (my === nearSeq) toast(name + ' listesi alınamadı. Birazdan tekrar dokun.', 6000); }
 }
 function paintChips() {
   const ch = $('chips'); ch.innerHTML = '';
@@ -873,10 +882,31 @@ const AIC = {
   'Otopark':'<path d="M8 20V4.500h5a4.500 4.500 0 0 1 0 9H8"/>', 'Şarj':'<path d="M13 3 5 13.500h6L10 21l8-10.500h-6z"/>',
   '':'<path d="M12 21s7-6.500 7-11.500a7 7 0 0 0-14 0C5 14.500 12 21 12 21z"/><circle cx="12" cy="9.500" r="2.500"/>' };
 let arcOn = false, arcDirect = false, arcIt = [], arcName = '', arcPos = 0, arcSel = 0, arcEls = [], arcPins = [], arcRaf = 0, arcSeq = 0;
+// Markaya göre renk ve baş harf (sürerken bir bakışta ayırt edilsin); tanınmayan marka turuncu simgeyle kalır
+const BRANDS = [[/shell/i, 'S', '#fbce07', '#c8102e'], [/petrol ofisi|^po$/i, 'PO', '#d3122a', '#fff'], [/opet/i, 'O', '#0b5fae', '#fff'], [/^bp\b/i, 'BP', '#0a8f3c', '#fff'],
+  [/total/i, 'T', '#e6483d', '#fff'], [/aytemiz/i, 'A', '#f28c1c', '#1a1a1a'], [/lukoil/i, 'L', '#b3152c', '#fff'], [/alpet/i, 'AL', '#1c4fa0', '#fff'],
+  [/t[üu]rkiye petrolleri|^tp\b/i, 'TP', '#c4161c', '#fff'], [/moil/i, 'M', '#7a2f8f', '#fff'], [/^go\b/i, 'GO', '#3aa935', '#fff'], [/kadoil/i, 'K', '#1769aa', '#fff'], [/sunpet/i, 'SP', '#f4b400', '#1a1a1a']];
+function brand(el, name) {
+  const b = arcName === 'Benzinlik' && BRANDS.find(x => x[0].test(name.trim())); if (!b) return;
+  el.classList.add('br'); el.textContent = b[1]; el.style.setProperty('--b', b[2]); el.style.setProperty('--f', b[3]);
+}
+// Arama sürerken doğrudan bu ekran görünsün (arama kutusu araya girmesin)
+let arcWait = false, arcWaitT = 0;
+function arcWaiting(name, text) {
+  if (!ARK || nav) return false;
+  if (arcOn) { const d = arcDirect; arcClose(); arcDirect = d; }
+  arcWait = true; document.body.classList.add('arc', 'arcwait');
+  $('arcW').firstChild.innerHTML = '<svg viewBox="0 0 24 24">' + (AIC[name] || AIC['']) + '</svg>';
+  $('arcW').lastChild.textContent = text || name + ' aranıyor…';
+  clearTimeout(arcWaitT); arcWaitT = setTimeout(arcWaitEnd, 45000);
+  return true;
+}
+function arcWaitEnd() { if (!arcWait) return; arcWait = false; clearTimeout(arcWaitT); document.body.classList.remove('arcwait'); if (!arcOn) document.body.classList.remove('arc'); }
+window.seyirWait = name => { arcWaiting(name); };
 const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;');
 function arcOpen(name, items) {
   if (!nav && route) clearRoute();
-  closeSearch(); arcDrop();
+  arcWaitEnd(); closeSearch(); arcDrop();
   arcOn = true; arcName = name; arcIt = items; arcPos = 0; arcSel = 0; $('arcP')._t0 = performance.now();
   document.body.classList.add('arc');
   $('aLog').style.display = name === 'Benzinlik' ? '' : 'none';
@@ -885,28 +915,43 @@ function arcOpen(name, items) {
   items.forEach((it, i) => {
     const e = document.createElement('div'); e.className = 'ai';
     e.innerHTML = '<div class="c">' + ic + '</div><div class="t"><b>' + esc(it.name) + '</b><span></span></div>';
+    brand(e.firstChild, it.name);
     $('arcP').appendChild(e); arcEls.push(e);
-    const m = document.createElement('div'); m.className = 'pinA'; m.innerHTML = ic;
-    m.addEventListener('click', ev => { ev.stopPropagation(); arcTo(i); });
+    const m = document.createElement('div'); m.className = 'pinA'; m.innerHTML = ic; brand(m, it.name);
+    m.addEventListener('click', ev => { ev.stopPropagation(); arcTo(arcPins.findIndex(x => x.getElement() === m)); });
     arcPins.push(new maplibregl.Marker({ element:m, anchor:'bottom' }).setLngLat([it.lon, it.lat]).addTo(map));
   });
-  arcSub(); arcDraw(); arcTimes(); arcShow(true);
+  arcTouch = false; arcSub(); arcDraw(); arcShow(true);
 }
 function arcSub() {
   const h0 = here();
   arcIt.forEach((it, i) => { arcEls[i].querySelector('span').textContent = it.min ? fmtDist(it.m) + ' · ' + it.min + ' dk' : fmtDist(dist(h0, [it.lat, it.lon])) + ' (kuş uçuşu)'; });
 }
 // Gerçek yol mesafesi ve süresi (tek istekle hepsi); gelmezse kuş uçuşu kalır
-async function arcTimes() {
-  const my = ++arcSeq, c = here();
-  try {
-    const j = await fetchJ('https://router.project-osrm.org/table/v1/driving/' + [[c[1], c[0]]].concat(arcIt.map(i => [i.lon, i.lat])).map(x => x[0].toFixed(5) + ',' + x[1].toFixed(5)).join(';')
-      + '?sources=0&annotations=duration,distance', 12000);
-    if (my !== arcSeq || !arcOn) return;
-    arcIt.forEach((it, i) => { const s = j.durations[0][i + 1], m = j.distances[0][i + 1]; if (s != null && m != null) { it.min = Math.max(1, Math.round(s / 60)); it.m = m; } });
-    arcSub();
-  } catch (e) {}
+async function roadTimes(items) {
+  const c = here();
+  const j = await fetchJ('https://router.project-osrm.org/table/v1/driving/' + [[c[1], c[0]]].concat(items.map(i => [i.lon, i.lat])).map(x => x[0].toFixed(5) + ',' + x[1].toFixed(5)).join(';')
+    + '?sources=0&annotations=duration,distance', 12000);
+  items.forEach((it, i) => { const s = j.durations[0][i + 1], m = j.distances[0][i + 1]; if (s != null && m != null) { it.s = s; it.min = Math.max(1, Math.round(s / 60)); it.m = m; } });
 }
+const byRoad = (a, b) => (a.s == null ? 1e9 : a.s) - (b.s == null ? 1e9 : b.s);
+/** Liste en kısa yol süresine göre dizilir. Süreler hemen gelirse açılmadan, geç gelirse açıkken (seçili yer korunur). */
+async function arcStart(name, items) {
+  const my = nearSeq, t = roadTimes(items).then(() => true, () => false);
+  const ok = await Promise.race([t, new Promise(r => setTimeout(() => r(null), 1000))]);
+  if (my !== nearSeq) return;
+  if (ok) items.sort(byRoad);
+  arcOpen(name, items);
+  if (ok === null) { const sq = ++arcSeq; t.then(o => { if (o && sq === arcSeq && arcOn) arcSort(); }); }
+}
+function arcSort() {
+  const sel = arcIt[arcSel], first = arcSel === 0 && !arcTouch;
+  const z = arcIt.map((it, i) => ({ it, e:arcEls[i], p:arcPins[i] })).sort((a, b) => byRoad(a.it, b.it));
+  arcIt = z.map(x => x.it); arcEls = z.map(x => x.e); arcPins = z.map(x => x.p);
+  arcSel = first ? 0 : arcIt.indexOf(sel); arcPos = arcSel;
+  arcSub(); arcDraw(); if (first) arcShow(true);
+}
+let arcTouch = false;
 function arcGeo() {
   const el = $('arcP'), w = el.clientWidth, h = el.clientHeight, wide = document.body.classList.contains('wide');
   const bot = wide ? 0 : 84, H = h - bot - (wide ? 0 : 34), top = wide ? 0 : 34;
@@ -924,7 +969,7 @@ function arcDraw() {
     const s = Math.min(g.st * .8, Math.max(46, 76 - 12 * a)), q = 1 - Math.pow(1 - Math.max(0, Math.min(1, (t - .05 - (r + g.half) * .06) / .4)), 3);
     e.style.display = 'flex'; e.classList.toggle('on', on);
     e.style.opacity = q * (a > g.half ? (g.half + .5 - a) * 2 : 1 - .1 * a);
-    const c = e.firstChild; c.style.width = c.style.height = s + 'px';
+    const c = e.firstChild; c.style.width = c.style.height = s + 'px'; c.style.fontSize = s * .4 + 'px';
     e.lastChild.style.maxWidth = Math.max(80, g.w - x - s / 2 - 24) + 'px';
     e.style.transform = 'translate(' + (x - s / 2 - (1 - q) * 60) + 'px,' + (g.cy + y) + 'px) translateY(-50%)';
   });
@@ -947,13 +992,16 @@ async function arcShow(all) {
   follow = false; $('bCenter').classList.remove('on');
   const b = new maplibregl.LngLatBounds(); b.extend([here()[1], here()[0]]); b.extend([it.lon, it.lat]);
   if (all) arcIt.slice(0, 4).forEach(x => b.extend([x.lon, x.lat]));
-  map.fitBounds(b, { padding:wide ? { top:70, bottom:100, left:Math.min(W * .52, 540) + 20, right:90 } : { top:70, bottom:H * .56 + 20, left:50, right:80 },
-    maxZoom:16.5, bearing:0, pitch:0, duration:600 });
+  // Alt sağda düğmeler var: harita onların üstünde kalsın
+  const fit = ms => map.fitBounds(b, { padding:wide ? { top:80, bottom:Math.min(112, H * .3), left:Math.min(W * .52, 540) + 24, right:80 } : { top:80, bottom:H * .56 + 20, left:50, right:80 },
+    maxZoom:16.5, bearing:0, pitch:0, duration:ms });
+  fit(600);
   const my = ++arcRS;
   if (!pos) return;
   try {
     const r = await getRoutes(pos, it, false);
-    if (my === arcRS && arcOn && map.getSource('route')) { passRoute(0); passFrac = -1; map.getSource('route').setData(feat(r[0], 0)); }
+    if (my === arcRS && arcOn && map.getSource('route')) { passRoute(0); passFrac = -1; map.getSource('route').setData(feat(r[0], 0));
+      r[0].geometry.coordinates.forEach(q => b.extend(q)); fit(450); } // yolun tamamı görünsün
   } catch (e) {}
 }
 function arcDrop() { arcEls.forEach(e => e.remove()); arcPins.forEach(m => m.remove()); arcEls = []; arcPins = []; }
@@ -976,7 +1024,7 @@ $('aLog').onclick = () => { arcClose(); try { S.fuelLog(); } catch (e) {} };
     arcPos = Math.max(-.4, Math.min(arcIt.length - .6, p0 - dy / arcGeo().st)); arcDraw();
   });
   const up = e => {
-    if (!dn) return; dn = false; const g = arcGeo();
+    if (!dn) return; dn = false; arcTouch = true; const g = arcGeo();
     if (mv) arcTo(Math.round(arcPos - vy * 120 / g.st)); else if (e.type === 'pointerup') {
       const i = Math.round(arcPos + (e.clientY - el.getBoundingClientRect().top - g.cy) / g.st);
       if (i >= 0 && i < arcIt.length) arcTo(i);
@@ -985,6 +1033,8 @@ $('aLog').onclick = () => { arcClose(); try { S.fuelLog(); } catch (e) {} };
   el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
   addEventListener('resize', () => { if (arcOn) { arcDraw(); arcShow(false); } });
 })();
+
+try { const w = S.nearPending && S.nearPending(); if (w) { arcDirect = true; arcWaiting(w); } } catch (e) {}
 
 // ---------- Rota (OSRM, alternatiflerle) ----------
 const RC = ARK ? '#0b5f86' : '#1967d2', RL = ARK ? '#38bdf8' : '#4285f4';
@@ -1355,7 +1405,7 @@ map.on('click', () => { if ($('sheet').style.display === 'flex' && Date.now() - 
 // ---------- Düğmeler ----------
 $('bBack').onclick = () => {
   if ($('sheet').style.display === 'flex') { closeSheet(); return; }
-  nearStop();
+  const w0 = arcWait && arcDirect; nearStop(); if (w0) { arcDirect = false; try { S.back(); } catch (e) {} return; }
   if (arcOn) { if (arcClose()) return; try { S.back(); } catch (e) {} return; }
   if (res.style.display === 'block') { closeSearch(); return; }
   if (route && !nav) { clearRoute(); return; }
@@ -1451,7 +1501,7 @@ window.seyirNearby = function (name) {
   arcDirect = ARK && !nav; nearBusy = Date.now() + 25000;
   const go = () => { if (!ARK) $('top').style.display = ''; nearby(c[0], c[1]); };
   const my = ++nearSeq;
-  if (pos) go(); else { toast('Konumun bekleniyor…', 3000); waitPosThen(() => { if (my === nearSeq) go(); }); }
+  if (pos) go(); else { if (!arcWaiting(name, 'Konumun bekleniyor…')) toast('Konumun bekleniyor…', 3000); waitPosThen(() => { if (my === nearSeq) go(); }); }
 };
 // Java'dan: Jarvis'in bulduğu yere (en yakın eczane vb.) doğrudan rota
 window.seyirGoTo = function (lat, lon, name) {
@@ -1658,7 +1708,7 @@ window.seyirBackKey = function () {
   if ($('arr').style.display === 'flex') { $('arr').style.display = 'none'; return true; }
   if ($('prefs').style.display === 'flex') { closePrefs(); return true; }
   if ($('sheet').style.display === 'flex') { closeSheet(); return true; }
-  nearStop();
+  const w0 = arcWait, d0 = arcDirect; nearStop(); if (w0) { arcDirect = false; return !d0; }
   if (arcOn) return arcClose();
   if (res.style.display === 'block') { closeSearch(); return true; }
   if (route && !nav) { clearRoute(); return true; }

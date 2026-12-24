@@ -243,10 +243,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			IC_DOWN = 27, IC_CHECK = 28, IC_SPLIT = 29, IC_TIMER = 30, IC_REC = 31, IC_CLOSE = 32,
 			IC_FUEL = 33, IC_CAR = 34, IC_REFRESH = 35, IC_LOCK = 36, IC_HEART = 37, IC_REPEAT = 38, IC_SHUFFLE = 39,
 			IC_PHONE = 40, IC_MSG = 41, IC_WORK = 42,
-			IC_WIFI = 43, IC_SPK = 44, IC_LINK = 45, IC_FOLDER = 46, IC_DOTS = 47;
+			IC_WIFI = 43, IC_SPK = 44, IC_LINK = 45, IC_FOLDER = 46, IC_DOTS = 47, IC_FILM = 48;
 	// Kart simgeleri (NAMES ile aynı sırada)
 	private static final int[] CARD_ICONS =
-			{IC_TV, IC_RADIO, IC_PLAY, IC_WEB, IC_STAR, IC_LIST, IC_MIC, IC_SETTINGS, IC_APPS, IC_MUSIC, IC_YTMUSIC, IC_MAP, IC_FUEL, IC_CAR, IC_PHONE, IC_MSG, IC_TV};
+			{IC_TV, IC_RADIO, IC_PLAY, IC_WEB, IC_STAR, IC_LIST, IC_MIC, IC_SETTINGS, IC_APPS, IC_MUSIC, IC_YTMUSIC, IC_MAP, IC_FUEL, IC_CAR, IC_PHONE, IC_MSG, IC_FILM};
 
 	private TextView speed;
 	private GaugeView gauge;
@@ -5774,6 +5774,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			return;
 		}
 		rv.setLabel("CANLI RADYO");
+		rv.invalidate();
 		try {
 			p.getIconUri().main().onSuccess(uri -> {
 				if ((uri == null) || "android.resource".equals(uri.getScheme()) || (rv.artKey != p)) return;
@@ -8894,8 +8895,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	private GradientDrawable arkGlass(int r) {
 		GradientDrawable g = new GradientDrawable();
 		g.setCornerRadius(dp(r));
-		g.setColor(0x12FFFFFF);
-		g.setStroke(dp(1), 0x22FFFFFF);
+		g.setColor(0xFF121A2E);
+		g.setStroke(dp(1), 0x407DB4E6);
 		return g;
 	}
 
@@ -10915,6 +10916,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		/** Sayfa hazır olunca bir komut çalıştırır (ör. yakındaki benzinlikleri listele). */
+		static volatile String near = "";
+
+		static void now(String js) {
+			if (web != null) web.evaluateJavascript(js, null);
+		}
+
 		static void whenReady(String js) {
 			if (web == null) return;
 			web.postDelayed(() -> {
@@ -11390,6 +11397,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			public boolean isCar() {
 				MainActivityDelegate a = act;
 				return (a == null) || !phoneRail(a);
+			}
+
+			/** Harita bir yakındakiler araması için mi açıldı (bir kez okunur). */
+			@android.webkit.JavascriptInterface
+			public String nearPending() {
+				String s = near;
+				near = "";
+				return s;
 			}
 
 			/** Ark teması: harita sayfası lacivert görünüme geçer. */
@@ -32403,6 +32418,22 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		private void drawCover(Canvas c, int w, int h) {
+			if ((artKey instanceof PlayableItem pi) && !Deck.isMusic(pi)) { // radyo: öbür ekranlardaki gibi yuvarlak logo
+				c.drawColor(0xFF0B1224);
+				float x = w / 2f, y = h / 2f, q = Math.min(w, h) * 0.36f;
+				p.setShader(null);
+				p.setStyle(Paint.Style.STROKE);
+				p.setStrokeWidth(q * 0.018f);
+				p.setColor(0x4038BDF8);
+				c.drawCircle(x, y, q * 1.3f, p);
+				p.setColor(0x7338BDF8);
+				c.drawCircle(x, y, q * 1.15f, p);
+				p.setStyle(Paint.Style.FILL);
+				Deck.disc(c, p, pi, x, y, q, 1f, false, this);
+				p.setShader(null);
+				p.setStyle(Paint.Style.FILL);
+				return;
+			}
 			c.drawColor(mix(accent, 0xFF0B1020, 0.72f)); // düz renk: geçişler araçta kare kare bozuluyordu
 			float cx = w / 2f, lab = Math.min(w, h) * 0.075f;
 			float bw, bh, ratio = 1f;
@@ -33243,9 +33274,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	/** En yakın benzin istasyonları: Haritalar'da bulunduğun yerin çevresi. */
 	static void openFuelStatic(MainActivityDelegate a) {
 		if (SeyirMap.enabled(a)) { // Seyir Harita: yakındaki benzinlikler listesi
+			boolean ark = THEME_LAYOUT[themeId] == L_ARK;
+			SeyirMap.near = ark ? "Benzinlik" : ""; // sayfa ilk kez açılıyorsa arama kutusu yerine bekleme ekranıyla başlasın
 			SeyirMap.show(a, null);
+			if (ark) SeyirMap.now("window.seyirWait&&seyirWait('Benzinlik')");
 			SeyirMap.whenReady("window.seyirNearby&&seyirNearby('Benzinlik')");
-			say(a, "En yakın benzin istasyonları");
+			if (!ark) say(a, "En yakın benzin istasyonları");
 			return;
 		}
 		double[] l = Park.here(a.getContext());
@@ -35124,6 +35158,16 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				case IC_FOLDER -> {
 					path.moveTo(3, 6); path.lineTo(9, 6); path.lineTo(11, 8.5f); path.lineTo(21, 8.5f);
 					path.lineTo(21, 19); path.lineTo(3, 19); path.close();
+				}
+				case IC_FILM -> { // film: iki yanında delikler, ortada oynat
+					path.addRoundRect(new RectF(3, 4.5f, 21, 19.5f), 2.5f, 2.5f, Path.Direction.CW);
+					path.moveTo(7, 4.5f); path.lineTo(7, 19.5f);
+					path.moveTo(17, 4.5f); path.lineTo(17, 19.5f);
+					for (int q = 0; q < 2; q++) {
+						path.moveTo(3, 9.5f + q * 5); path.lineTo(7, 9.5f + q * 5);
+						path.moveTo(17, 9.5f + q * 5); path.lineTo(21, 9.5f + q * 5);
+					}
+					path.moveTo(10.5f, 9.5f); path.lineTo(14, 12); path.lineTo(10.5f, 14.5f); path.close();
 				}
 				case IC_DOTS -> {
 					for (int q = 0; q < 3; q++) path.addCircle(5.5f + q * 6.5f, 12, 1f, Path.Direction.CW);
