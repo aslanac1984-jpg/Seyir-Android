@@ -383,7 +383,7 @@ patch("fermata/src/main/java/me/aap/fermata/ui/fragment/SettingsFragment.java",
 # Ayar listesi Seyir gorunumunde (levha satirlar, ac/kapa dugmeleri)
 patch("fermata/src/main/java/me/aap/fermata/ui/fragment/SettingsFragment.java",
       "\t\t\tlistView.setAdapter(adapter);\n",
-      "\t\t\tHomeFragment.seyirPrefs(this, listView); // seyirPrefs\n\t\t\tlistView.setAdapter(adapter);\n",
+      "\t\t\tHomeFragment.seyirPrefs(this, listView); // seyirPrefsHook\n\t\t\tlistView.setAdapter(adapter);\n",
       "seyirPrefsHook")
 for name, old, new in (("action_prev", "Öncekini oynat", "Önceki"), ("action_next", "Sonrakini çal", "Sonraki"),
                        ("action_play_pause", "Oynat durdur", "Oynat / Duraklat"), ("action_rw", "Geri sarma", "Geri sar"),
@@ -938,7 +938,7 @@ patch("depends/utils/src/main/java/me/aap/utils/pref/PreferenceSet.java",
       "\tList<Supplier<? extends PreferenceView.Opts>> getPreferences() {\n",
       "\tpublic List<Supplier<? extends PreferenceView.Opts>> seyirPrefs() {\n\t\treturn preferences;\n\t}\n\n"
       "\tList<Supplier<? extends PreferenceView.Opts>> getPreferences() {\n",
-      "seyirPrefsHook")
+      "seyirPrefs")
 OMV = "depends/utils/src/main/java/me/aap/utils/ui/menu/OverlayMenuView.java"
 patch(OMV,
       "\t\tbuilder.consumer.apply(builder).main().onSuccess(ignore -> {\n",
