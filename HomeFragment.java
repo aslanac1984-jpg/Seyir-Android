@@ -21770,11 +21770,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						double l = 0, t = 0;
 						if (r != null) for (String ln : r.split("\n")) {
 							var mm = java.util.regex.Pattern.compile("([0-9]+(?:[.,][0-9]+)?)").matcher(ln.replace(" ", ""));
-							String up = ln.toUpperCase(TR);
+							String ul = ln.toUpperCase(TR);
 							if (!mm.find()) continue;
 							double vv = Double.parseDouble(mm.group(1).replace(",", "."));
-							if (up.contains("LITRE") || up.contains("LİTRE")) l = vv;
-							else if (up.contains("TUTAR")) t = vv;
+							if (ul.contains("LITRE") || ul.contains("LİTRE")) l = vv;
+							else if (ul.contains("TUTAR")) t = vv;
 						}
 						double fl0 = l, ft0 = t;
 						MAPS_H.post(() -> {
