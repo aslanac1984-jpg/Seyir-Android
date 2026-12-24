@@ -79,10 +79,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 	// ---- Temalar: renkler + ana sayfa düzeni (Ana sayfayı düzenle > TEMA) ----
 	static final String[] THEME_NAMES = {"Karbon", "Neon Gece", "Kokpit", "Okyanus", "Büyük düğmeler", "Kaydırmalı",
-			"Elektrik Mavisi", "Analog Gösterge", "Spor", "Gösterge Paneli", "Görev çubuğu", "Ark"};
+			"Elektrik Mavisi", "Analog Gösterge", "Spor", "Gösterge Paneli", "Görev çubuğu", "Ark", "Sade"};
 	static final String[] THEME_SUBS = {"Kartlar · altın", "Kartlar · neon", "Ortada hız göstergesi",
 			"Yan menü", "6 dev düğme", "Yana kaydırmalı kartlar", "Parçalı mavi halka", "İbreli kadran",
-			"Hız + pusula", "Hız · harita · yolculuk", "Pencereler · baloncuk", "Fütüristik · hız yayı"};
+			"Hız + pusula", "Hız · harita · yolculuk", "Pencereler · baloncuk", "Fütüristik · hız yayı", "Büyük düğmeler · turuncu"};
 	// bg, kart, çerçeve, vurgu, metin, soluk metin
 	static final int[][] THEME_COLORS = {
 			{0xFF111214, 0xFF1A1B1F, 0xFF2B2C31, 0xFFE0A34A, 0xFFE6E6E8, 0xFF9A9BA1},
@@ -96,12 +96,37 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			{0xFF0B0B0B, 0xFF161616, 0xFF2B2B2B, 0xFFF97316, 0xFFFAFAFA, 0xFF9CA3AF},
 			{0xFF0A0F2E, 0xFF151C4A, 0xFF2E3A7A, 0xFF8B7CF6, 0xFFF4F5FF, 0xFF9AA3D0},
 			{0xFF0D0E10, 0xFF1A1B20, 0xFF2B2D33, 0xFFF2B227, 0xFFF1F1F1, 0xFF8D9097},
-			{0xFF070B18, 0xFF121A2E, 0xFF2A3B5E, 0xFF38BDF8, 0xFFF1F5F9, 0xFF94A3B8}};
-	static final int L_CARDS = 0, L_COCKPIT = 1, L_SIDE = 2, L_BIG = 3, L_CAROUSEL = 4, L_DASH = 5, L_TASK = 6, L_ARK = 7;
+			{0xFF070B18, 0xFF121A2E, 0xFF2A3B5E, 0xFF38BDF8, 0xFFF1F5F9, 0xFF94A3B8},
+			{0xFF0D0B0A, 0xFF1A1512, 0xFF4A3626, 0xFFFF8A1F, 0xFFFFF4E8, 0xFFC9B8A8}};
+	static final int L_CARDS = 0, L_COCKPIT = 1, L_SIDE = 2, L_BIG = 3, L_CAROUSEL = 4, L_DASH = 5, L_TASK = 6, L_ARK = 7, L_SADE = 8;
+	static final int T_ARK = 11, T_SADE = 12;
 	static final int[] THEME_LAYOUT = {L_CARDS, L_CARDS, L_COCKPIT, L_SIDE, L_BIG, L_CAROUSEL,
-			L_COCKPIT, L_COCKPIT, L_COCKPIT, L_DASH, L_TASK, L_ARK};
+			L_COCKPIT, L_COCKPIT, L_COCKPIT, L_DASH, L_TASK, L_ARK, L_SADE};
 	/** Kokpit göstergesi: 0 düz halka, 1 parçalı halka, 2 ibreli kadran, 3 halka + pusula. */
-	static final int[] THEME_GAUGE = {0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 0, 0};
+	static final int[] THEME_GAUGE = {0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 0, 0, 0};
+
+	/** Ark ya da Sade: iç ekranlar (radyo, müzik, telefon, ayarlar...) aynı yapıda. */
+	static boolean arkish() {
+		int l = THEME_LAYOUT[themeId];
+		return (l == L_ARK) || (l == L_SADE);
+	}
+
+	/** Ark renginin Sade temadaki karşılığı (saydamlığı korunur). */
+	static int ak(int c) {
+		if (themeId != T_SADE) return c;
+		int r = switch (c & 0xFFFFFF) {
+			case 0x38BDF8 -> 0xFF8A1F;
+			case 0x070B18, 0x0B1224, 0x0B1020 -> 0x0D0B0A;
+			case 0x121A2E, 0x0F1730 -> 0x1A1512;
+			case 0x16203A -> 0x2A201A;
+			case 0x7DB4E6 -> 0xB98A5E;
+			case 0x6D4FE0 -> 0xC2410C;
+			case 0xA78BFA -> 0xFFB347;
+			case 0x07101F -> 0x1A0D03;
+			default -> c & 0xFFFFFF;
+		};
+		return (c & 0xFF000000) | r;
+	}
 
 	static boolean cockpit() {
 		return THEME_LAYOUT[themeId] == L_COCKPIT;
@@ -324,8 +349,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		builtLand = land ? 1 : 0;
 		migrateDesignB(ctx);
 		if (!homePrefs(ctx).getBoolean("ark_v1", false)) // yeni Ark tasarımına bir kez geç (temadan geri alınabilir)
-			homePrefs(ctx).edit().putInt("theme", THEME_NAMES.length - 1).putBoolean("ark_v1", true).apply();
+			homePrefs(ctx).edit().putInt("theme", T_ARK).putBoolean("ark_v1", true).apply();
 		arkDial = null;
+		sadeDial = null;
 		applyTheme(ctx);
 		restoreYoutube();
 		releaseMiniVideo(null);
@@ -349,7 +375,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				? homeBackground(prefBg(ctx)) : themeBackground());
 		View body;
 		int lay = THEME_LAYOUT[themeId];
-		if (!land && (lay == L_ARK) && (ctx.getResources().getConfiguration().screenHeightDp >= 680)) body = buildArk(ctx, true);
+		if (lay == L_SADE) body = buildSade(ctx, !land);
+		else if (!land && (lay == L_ARK) && (ctx.getResources().getConfiguration().screenHeightDp >= 680)) body = buildArk(ctx, true);
 		else if (!land) body = (lay == L_BIG) ? buildBig(ctx, false) : buildPortrait(ctx);
 		else if (lay == L_COCKPIT) body = buildCockpit(ctx);
 		else if (lay == L_SIDE) body = buildSide(ctx);
@@ -763,7 +790,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	// ---- WhatsApp videoları: WhatsApp'ın indirdiği klasörden; Seyir'de tam ekran (araç dururken görüntü) ----
 	/** Mesaj balonundaki küçük düğme. */
 	static View msgChip(Context ctx, float d, String text, int bg, int fg, View.OnClickListener l) {
-		boolean ark = (THEME_LAYOUT[themeId] == L_ARK) && (bg == 0xFF2A2B30);
+		boolean ark = (arkish()) && (bg == 0xFF2A2B30);
 		TextView vb = new TextView(ctx);
 		vb.setText(text);
 		vb.setTextSize(15);
@@ -771,7 +798,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		vb.setTextColor(fg);
 		vb.setGravity(Gravity.CENTER);
 		vb.setPadding((int) (16 * d), 0, (int) (16 * d), 0);
-		vb.setBackground(ark ? Phone.shape(0xFF1A2440, 0x807DB4E6, 21 * d, d) : Ui2.round(bg, 20 * d));
+		vb.setBackground(ark ? Phone.shape(0xFF1A2440, ak(0x807DB4E6), 21 * d, d) : Ui2.round(bg, 20 * d));
 		vb.setOnClickListener(l);
 		var vl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (42 * d));
 		vl.topMargin = (int) (6 * d);
@@ -5561,7 +5588,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				videoSlot.removeAllViews();
 				RadioVisual rv = new RadioVisual(ctx);
 				rv.setTag(YTM_TAG);
-				rv.cover = arkDial != null; // Ark: ad ve dalga zaten yanda
+				rv.cover = (arkDial != null) || (sadeDial != null); // Ark: ad ve dalga zaten yanda
 				videoSlot.addView(rv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 						ViewGroup.LayoutParams.MATCH_PARENT));
 				FrameLayout touch = new FrameLayout(ctx);
@@ -5650,7 +5677,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				videoSlot.removeAllViews();
 				RadioVisual rv = new RadioVisual(ctx);
 				rv.setTag(EXT_TAG);
-				rv.cover = arkDial != null; // Ark: ad ve dalga zaten yanda
+				rv.cover = (arkDial != null) || (sadeDial != null); // Ark: ad ve dalga zaten yanda
 				videoSlot.addView(rv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 						ViewGroup.LayoutParams.MATCH_PARENT));
 				FrameLayout touch = new FrameLayout(ctx);
@@ -5830,7 +5857,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				videoSlot.removeAllViews();
 				RadioVisual rv = new RadioVisual(ctx);
 				rv.setTag(RADIO_ONLY_TAG);
-				rv.cover = arkDial != null; // Ark: ad ve dalga zaten yanda
+				rv.cover = (arkDial != null) || (sadeDial != null); // Ark: ad ve dalga zaten yanda
 				videoSlot.addView(rv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 						ViewGroup.LayoutParams.MATCH_PARENT));
 				FrameLayout touch = new FrameLayout(ctx);
@@ -5884,7 +5911,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 		if (radio && (ov == null)) {
 			ov = new RadioVisual(videoSlot.getContext());
-			((RadioVisual) ov).cover = arkDial != null;
+			((RadioVisual) ov).cover = (arkDial != null) || (sadeDial != null);
 			int idx = videoSlot.indexOfChild(miniVideo) + 1;
 			videoSlot.addView(ov, idx, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 					ViewGroup.LayoutParams.MATCH_PARENT));
@@ -8924,8 +8951,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	private GradientDrawable arkGlass(int r) {
 		GradientDrawable g = new GradientDrawable();
 		g.setCornerRadius(dp(r));
-		g.setColor(0xFF121A2E);
-		g.setStroke(dp(1), 0x407DB4E6);
+		g.setColor(ak(0xFF121A2E));
+		g.setStroke(dp(1), ak(0x407DB4E6));
 		return g;
 	}
 
@@ -8991,41 +9018,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	}
 
 	private View circleBtn(Context ctx, int icon, View.OnClickListener l) {
-		return Dock.circle(ctx, ctx.getResources().getDisplayMetrics().density, icon, 46, 0xFFFFFFFF, 0xFF16203A, 0x807DB4E6, 1, l);
+		return Dock.circle(ctx, ctx.getResources().getDisplayMetrics().density, icon, 46, 0xFFFFFFFF, ak(0xFF16203A), ak(0x807DB4E6), 1, l);
 	}
 
-	/** up: dikey telefon — aynı parçalar alt alta (üst sıra, gösterge + yay menü, oynatıcı, Ev / İş + asistan). */
-	private View buildArk(Context ctx, boolean up) {
-		MainActivityDelegate a = MainActivityDelegate.get(ctx);
-		FrameLayout root = new FrameLayout(ctx);
-		root.addView(new ArkBg(ctx), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-		LinearLayout row = up ? col(ctx) : row(ctx);
-		if (up) {
-			row.setPadding(0, dp(14), 0, dp(12));
-			var tl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50));
-			tl.setMargins(dp(16), 0, dp(14), 0);
-			row.addView(arkTop(ctx), tl);
-		} else row.setPadding(dp(8), dp(10), dp(16), dp(10));
-
-		// Sol: hız yayı + yay şeklinde menü
-		speed = null;
-		gauge = null;
-		compass = null;
-		arkDial = new ArkDial(ctx, this, up);
-		arkDial.setSpeed(Extra.speedKmh);
-		if (a.isCarActivity()) root.post(() -> { // Ayarlar > Seyir Auto sürümü altında gösterilir
-			try {
-				android.graphics.Point sz = new android.graphics.Point();
-				root.getDisplay().getRealSize(sz);
-				homePrefs(ctx).edit().putString("car_res", sz.x + " x " + sz.y).apply();
-			} catch (Throwable ignore) {
-			}
-		});
-		row.addView(arkDial, up ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-				: new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.53f));
-
-		// Sağ: oynatıcı, yol ve asistan kartları
-		LinearLayout right = col(ctx);
+	private LinearLayout arkMedia(Context ctx, MainActivityDelegate a, boolean up) {
 		// --- Oynatıcı kartı: solda kapak / küçük ekran, sağda bilgiler ve düğmeler
 		LinearLayout media = row(ctx);
 		media.setBackground(arkGlass(28));
@@ -9096,7 +9092,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		if (npPlay != null) {
 			GradientDrawable bg = new GradientDrawable();
 			bg.setShape(GradientDrawable.OVAL);
-			bg.setColor(0xFF38BDF8);
+			bg.setColor(ak(0xFF38BDF8));
 			npPlay.setBackground(bg);
 			var lp = npPlay.getLayoutParams();
 			lp.width = dp(54);
@@ -9117,6 +9113,306 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 		info.addView(np, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 		media.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		return media;
+	}
+
+	// ==================== SADE: büyük kadran, 6 büyük düğme (az yazı, kolay okunur) ====================
+	private SadeDial sadeDial;
+	private static final int[] SADE_ITEMS = {11, 14, 1, 9, 0, -1};
+	private static final String[] SADE_NAMES = {"Harita", "Telefon", "Radyo", "Müzik", "TV", "Diğer"};
+
+	private GradientDrawable sadeBg(int r, boolean on) {
+		GradientDrawable g = new GradientDrawable();
+		g.setCornerRadius(dp(r));
+		g.setColor(on ? 0xFFFF8A1F : 0xFF1F1814);
+		if (!on) g.setStroke(dp(2), 0xFF4A3626);
+		return g;
+	}
+
+	/** Genişliğe göre küçülen kalın yazı: büyük yazı boyu ayarında ya da dar ekranda kesilmesin. */
+	private TextView sadeText(Context ctx, String s, int max, int color) {
+		TextView t = arkText(ctx, s, max, color, true);
+		t.setEllipsize(null);
+		t.setSingleLine(false); // tek satır modunda yazı kendiliğinden küçülmüyor
+		t.setMaxLines(1);
+		t.setGravity(Gravity.CENTER);
+		t.setIncludeFontPadding(false);
+		t.setAutoSizeTextTypeUniformWithConfiguration(12, max, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+		return t;
+	}
+
+	private View sadePill(Context ctx, int icon, String name, boolean on, int h, View.OnClickListener l) {
+		LinearLayout b = row(ctx);
+		b.setGravity(Gravity.CENTER);
+		b.setPadding(dp(14), 0, dp(14), 0);
+		b.setBackground(sadeBg(h / 2, on));
+		ImageView ic = new ImageView(ctx);
+		ic.setImageDrawable(new LineIcon(icon, on ? 0xFF1A0D03 : 0xFFFF8A1F, dp(3)));
+		b.addView(ic, new LinearLayout.LayoutParams(dp(30), dp(30)));
+		TextView t = sadeText(ctx, name, 21, on ? 0xFF1A0D03 : 0xFFFFFFFF);
+		var tl = new LinearLayout.LayoutParams(0, dp(30), 1f);
+		tl.leftMargin = dp(6);
+		b.addView(t, tl);
+		b.setContentDescription(name);
+		b.setOnClickListener(l);
+		Phone.pressable(b);
+		return b;
+	}
+
+	private View buildSade(Context ctx, boolean up) {
+		MainActivityDelegate a = MainActivityDelegate.get(ctx);
+		speed = null;
+		gauge = null;
+		compass = null;
+		int sh = ctx.getResources().getConfiguration().screenHeightDp;
+		boolean low = !up && (sh < 440), small = up && (sh < 700);
+		LinearLayout root = up ? col(ctx) : row(ctx);
+		root.setBackgroundColor(0xFF0D0B0A);
+		root.setPadding(dp(12), dp(up ? 14 : 10), dp(12), dp(10));
+		if (a.isCarActivity()) root.post(() -> { // Ayarlar > Seyir Auto sürümü altında gösterilir
+			try {
+				android.graphics.Point sz = new android.graphics.Point();
+				root.getDisplay().getRealSize(sz);
+				homePrefs(ctx).edit().putString("car_res", sz.x + " x " + sz.y).apply();
+			} catch (Throwable ignore) {
+			}
+		});
+		if (up && !small) root.addView(arkTop(ctx), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50)));
+
+		sadeDial = new SadeDial(ctx);
+		sadeDial.setSpeed(Extra.speedKmh);
+		int ph = low ? 54 : 62;
+		LinearLayout pills = row(ctx);
+		View home = sadePill(ctx, IC_HOME, "Eve git", false, ph, v -> Places.go(a, "ev"));
+		home.setOnLongClickListener(v -> {
+			Places.saveHere(a, "ev");
+			return true;
+		});
+		View mic = sadePill(ctx, IC_MIC, "Konuş", true, ph, v -> openAssistant(a));
+		pills.addView(home, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+		var ml = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+		ml.leftMargin = dp(10);
+		pills.addView(mic, ml);
+
+		LinearLayout media = arkMedia(ctx, a, up);
+		media.setBackground(sadeBg(26, false));
+		if (npBars != null) npBars.setVisibility(View.GONE);
+		if (npTitle != null) {
+			npTitle.setTextSize(low ? 20 : 23);
+			npTitle.setSingleLine(true);
+		}
+		if (npSub != null) npSub.setTextSize(17);
+		if (low && (npSub != null)) npSub.setVisibility(View.GONE);
+		if (npTitle != null) { // "ŞİMDİ ÇALIYOR" satırı yok: daha az yazı
+			View t = npTitle;
+			while ((t.getParent() instanceof ViewGroup g) && (g != media)) {
+				if ((g.getChildCount() > 1) && (g.getChildAt(0) instanceof TextView h) && (h != npTitle)
+						&& "ŞİMDİ ÇALIYOR".contentEquals(h.getText())) h.setVisibility(View.GONE);
+				t = g;
+			}
+		}
+
+		LinearLayout grid = col(ctx);
+		View[] cells = new View[7];
+		cells[0] = media;
+		for (int r = 0; r < 2; r++) {
+			LinearLayout rw = row(ctx);
+			for (int k = 0; k < 3; k++) {
+				int n = r * 3 + k, id = SADE_ITEMS[n];
+				LinearLayout b = col(ctx);
+				b.setGravity(Gravity.CENTER);
+				b.setPadding(dp(6), dp(low ? 4 : 8), dp(6), dp(low ? 4 : 8));
+				b.setBackground(sadeBg(24, false));
+				ImageView ic = new ImageView(ctx);
+				ic.setImageDrawable(new LineIcon((id == -1) ? IC_GRID : CARD_ICONS[id], 0xFFFF8A1F, dp(3)));
+				int is = dp(low ? 34 : 46);
+				b.addView(ic, new LinearLayout.LayoutParams(is, is));
+				TextView t = sadeText(ctx, SADE_NAMES[n], low ? 20 : 23, 0xFFFFFFFF);
+				var tl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(low ? 26 : 32));
+				tl.topMargin = dp(low ? 3 : 6);
+				b.addView(t, tl);
+				b.setContentDescription(SADE_NAMES[n]);
+				b.setOnClickListener(v -> arkOpen(id));
+				Phone.pressable(b);
+				cells[n + 1] = b;
+				var bl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+				if (k > 0) bl.leftMargin = dp(10);
+				rw.addView(b, bl);
+			}
+			var rl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+			rl.topMargin = dp(10);
+			grid.addView(rw, rl);
+		}
+		if (up) {
+			root.addView(sadeDial, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+			var pl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ph));
+			pl.topMargin = dp(8);
+			root.addView(pills, pl);
+			var mdl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(small ? 128 : 150));
+			mdl.topMargin = dp(10);
+			root.addView(media, mdl);
+			root.addView(grid, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(small ? 200 : 236)));
+		} else {
+			LinearLayout left = col(ctx);
+			left.addView(sadeDial, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+			var pl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ph));
+			pl.topMargin = dp(8);
+			left.addView(pills, pl);
+			// Çok geniş ekranda (yeni 3008) kadran sütunu yüksekliğe göre kalsın
+			float ratio = ctx.getResources().getConfiguration().screenWidthDp / Math.max(1f, sh);
+			float lw = Math.max(0.32f, Math.min(0.40f, 0.72f / Math.max(1f, ratio)));
+			root.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, lw));
+			LinearLayout right = col(ctx);
+			right.addView(media, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, low ? 0.40f : 0.36f));
+			right.addView(grid, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, low ? 0.60f : 0.64f));
+			var rl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f - lw);
+			rl.leftMargin = dp(12);
+			root.addView(right, rl);
+		}
+		arkCards = cells;
+		return root;
+	}
+
+	/** Sade kadran: ibre, büyük rakam; hız sınırı biliniyorsa altta levha. Düz renkler: geçişler araçta bozuluyor. */
+	static final class SadeDial extends View {
+		private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+		private final RectF o = new RectF();
+		private float target, shown;
+		private int lim = -1;
+
+		SadeDial(Context c) {
+			super(c);
+			p.setTypeface(Typeface.DEFAULT_BOLD);
+			setContentDescription("Hız göstergesi");
+		}
+
+		void setSpeed(float v) {
+			v = Math.max(0, Math.min(240, v));
+			if ((Math.abs(v - target) < 0.3f) && (lim == RoadLimit.limit)) return;
+			target = v;
+			lim = RoadLimit.limit;
+			postInvalidateOnAnimation();
+		}
+
+		private static float ang(float v) {
+			return 145f + v / 240f * 250f;
+		}
+
+		private void tick(Canvas c, float cx, float cy, float r0, float r1, float v, float w, int col) {
+			double a = Math.toRadians(ang(v));
+			float cs = (float) Math.cos(a), sn = (float) Math.sin(a);
+			p.setStyle(Paint.Style.STROKE);
+			p.setStrokeCap(Paint.Cap.ROUND);
+			p.setStrokeWidth(w);
+			p.setColor(col);
+			c.drawLine(cx + cs * r0, cy + sn * r0, cx + cs * r1, cy + sn * r1, p);
+		}
+
+		@Override
+		protected void onDraw(@NonNull Canvas c) {
+			int w = getWidth(), h = getHeight();
+			if ((w == 0) || (h == 0)) return;
+			float df = target - shown;
+			if (Math.abs(df) > 0.3f) {
+				shown += df * 0.18f;
+				postInvalidateDelayed(33);
+			} else shown = target;
+			float R = Math.min(w, h) / 2f - 6, cx = w / 2f, cy = h / 2f;
+			boolean over = Extra.overLimit(target);
+			p.setStyle(Paint.Style.FILL);
+			p.setColor(0xFF14100E);
+			c.drawCircle(cx, cy, R, p);
+			p.setStyle(Paint.Style.STROKE);
+			p.setStrokeWidth(R * 0.012f);
+			p.setColor(0xFF4A3626);
+			c.drawCircle(cx, cy, R, p);
+			float ar = R * 0.94f;
+			o.set(cx - ar, cy - ar, cx + ar, cy + ar);
+			p.setStrokeCap(Paint.Cap.ROUND);
+			p.setStrokeWidth(R * 0.055f);
+			p.setColor(0xFF2B211A);
+			c.drawArc(o, 145, 250, false, p);
+			int ac = over ? 0xFFFF4B2B : 0xFFFF8A1F;
+			if (shown > 0.5f) {
+				p.setColor(ac);
+				c.drawArc(o, 145, shown / 240f * 250f, false, p);
+			}
+			for (int v = 0; v <= 240; v += 10) {
+				boolean m = v % 40 == 0;
+				tick(c, cx, cy, R * (m ? 0.80f : 0.84f), R * 0.88f, v, R * (m ? 0.022f : 0.010f),
+						v >= 200 ? 0xFFFF5A3C : v <= shown ? 0xFFFFF4E8 : 0xFF8D7D70);
+				if (!m) continue;
+				double a = Math.toRadians(ang(v));
+				p.setStyle(Paint.Style.FILL);
+				p.setTextAlign(Paint.Align.CENTER);
+				p.setTextSize(R * 0.115f);
+				p.setColor(v >= 200 ? 0xFFFF7A5C : 0xFFE8D8C8);
+				c.drawText(String.valueOf(v), cx + (float) Math.cos(a) * R * 0.665f, cy + (float) Math.sin(a) * R * 0.665f + R * 0.04f, p);
+			}
+			tick(c, cx, cy, R * 0.56f, R * 0.87f, shown, R * 0.04f, ac);
+			p.setStyle(Paint.Style.FILL);
+			p.setTextAlign(Paint.Align.CENTER);
+			p.setColor(over ? 0xFFFF6A4C : 0xFFFFFFFF);
+			p.setTextSize(R * 0.54f);
+			c.drawText(String.valueOf(Math.round(shown)), cx, cy + R * 0.19f, p);
+			p.setTextSize(R * 0.125f);
+			p.setColor(0xFFD8C8B8);
+			c.drawText("km/s", cx, cy + R * 0.36f, p);
+			int lm = RoadLimit.limit;
+			if (lm > 0) {
+				float y = cy + R * 0.66f, q = R * 0.17f;
+				p.setColor(0xFFE11D1D);
+				c.drawCircle(cx, y, q, p);
+				p.setColor(0xFFFFFFFF);
+				c.drawCircle(cx, y, q * 0.76f, p);
+				p.setColor(0xFF111111);
+				p.setTextSize(q * (lm > 99 ? 0.74f : 0.92f));
+				c.drawText(String.valueOf(lm), cx, y + q * 0.32f, p);
+			}
+		}
+	}
+
+	/** Ark ile Sade arasında geçiş ("Diğer" ekranındaki düğme). */
+	private void swapTheme(Context ctx) {
+		boolean toArk = themeId == T_SADE;
+		homePrefs(ctx).edit().putInt("theme", toArk ? T_ARK : T_SADE).apply();
+		rebuild();
+		Toast.makeText(ctx, (toArk ? "Ark" : "Sade") + " tasarıma geçildi. Bütün renkler için uygulamayı bir kez kapatıp açın.", Toast.LENGTH_LONG).show();
+	}
+
+	/** up: dikey telefon — aynı parçalar alt alta (üst sıra, gösterge + yay menü, oynatıcı, Ev / İş + asistan). */
+	private View buildArk(Context ctx, boolean up) {
+		MainActivityDelegate a = MainActivityDelegate.get(ctx);
+		FrameLayout root = new FrameLayout(ctx);
+		root.addView(new ArkBg(ctx), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+		LinearLayout row = up ? col(ctx) : row(ctx);
+		if (up) {
+			row.setPadding(0, dp(14), 0, dp(12));
+			var tl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50));
+			tl.setMargins(dp(16), 0, dp(14), 0);
+			row.addView(arkTop(ctx), tl);
+		} else row.setPadding(dp(8), dp(10), dp(16), dp(10));
+
+		// Sol: hız yayı + yay şeklinde menü
+		speed = null;
+		gauge = null;
+		compass = null;
+		arkDial = new ArkDial(ctx, this, up);
+		arkDial.setSpeed(Extra.speedKmh);
+		if (a.isCarActivity()) root.post(() -> { // Ayarlar > Seyir Auto sürümü altında gösterilir
+			try {
+				android.graphics.Point sz = new android.graphics.Point();
+				root.getDisplay().getRealSize(sz);
+				homePrefs(ctx).edit().putString("car_res", sz.x + " x " + sz.y).apply();
+			} catch (Throwable ignore) {
+			}
+		});
+		row.addView(arkDial, up ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+				: new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.53f));
+
+		// Sağ: oynatıcı, yol ve asistan kartları
+		LinearLayout right = col(ctx);
+		LinearLayout media = arkMedia(ctx, a, up);
 		right.addView(media, up ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(168))
 				: new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.05f));
 
@@ -9134,7 +9430,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		LinearLayout gr = row(ctx);
 		gr.setGravity(Gravity.CENTER_VERTICAL);
 		String[][] goes = {{"ev", "Ev"}, {"is", "İş"}};
-		int[] gc = {0xFF38BDF8, 0xFFF43F5E};
+		int[] gc = {ak(0xFF38BDF8), 0xFFF43F5E};
 		for (int k = 0; k < 2; k++) {
 			String w = goes[k][0];
 			boolean has = Places.get(ctx, w) != null;
@@ -9234,7 +9530,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		boolean up = container.getHeight() > container.getWidth();
 		LinearLayout ov = up ? col(ctx) : row(ctx);
 		ov.setTag(ALL_TAG);
-		ov.setBackgroundColor(0xFF070B18);
+		ov.setBackgroundColor(ak(0xFF070B18));
 		ov.setClickable(true);
 		LinearLayout rail = up ? row(ctx) : col(ctx);
 		Phone.arkRail(rail, a, d, () -> closeArkAll(ov), () -> closeArkAll(ov));
@@ -9242,9 +9538,24 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		main.setPadding(up ? dp(10) : 0, dp(14), dp(up ? 10 : 16), 0);
 		TextView h = arkText(ctx, "Tümü", 24, 0xFFFFFFFF, true);
 		h.setPadding(dp(up ? 10 : 6), 0, 0, dp(6));
-		main.addView(h);
+		boolean sade = themeId == T_SADE;
+		if (sade) h.setText("Diğer");
+		LinearLayout hr = row(ctx);
+		hr.setGravity(Gravity.CENTER_VERTICAL);
+		hr.addView(h, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		TextView sw = arkText(ctx, sade ? "Ark tasarıma geç" : "Sade tasarıma geç", 15, 0xFFFFFFFF, true);
+		GradientDrawable swg = new GradientDrawable();
+		swg.setCornerRadius(dp(22));
+		swg.setColor(ak(0xFF16203A));
+		swg.setStroke(dp(1), ak(0x807DB4E6));
+		sw.setBackground(swg);
+		sw.setGravity(Gravity.CENTER);
+		sw.setPadding(dp(18), 0, dp(18), 0);
+		sw.setOnClickListener(v -> swapTheme(ctx));
+		hr.addView(sw, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
+		main.addView(hr);
 		java.util.List<Integer> items = visibleItems(ctx);
-		int cols = up ? 4 : 6;
+		int cols = sade ? (up ? 3 : 5) : (up ? 4 : 6);
 		android.widget.ScrollView sv = new android.widget.ScrollView(ctx);
 		sv.setVerticalScrollBarEnabled(false);
 		LinearLayout g = col(ctx);
@@ -9252,7 +9563,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		sv.addView(g);
 		main.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 		boolean low = ctx.getResources().getConfiguration().screenHeightDp < 440;
-		int sz = dp(low ? 72 : 78), k = 0;
+		int sz = dp((low ? 72 : 78) + (sade ? 10 : 0)), k = 0;
 		LinearLayout r = null;
 		for (int n = 0; n < (items.size() + cols - 1) / cols * cols; n++) {
 			if (n % cols == 0) {
@@ -9272,12 +9583,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			ic.setPadding(p, p, p, p);
 			GradientDrawable bg = new GradientDrawable();
 			bg.setShape(GradientDrawable.OVAL);
-			bg.setColor(0xFF16203A);
-			bg.setStroke(dp(1), 0x807DB4E6);
+			bg.setColor(ak(0xFF16203A));
+			bg.setStroke(dp(1), ak(0x807DB4E6));
 			ic.setBackground(bg);
 			b.addView(ic, new LinearLayout.LayoutParams(sz, sz));
 			String nm = (i == 11) ? "Harita" : (i == 13) ? "Arabam" : (i == 8) ? "Uygulama" : (i == 15) ? "Mesaj" : cardName(i);
-			TextView t = arkText(ctx, nm, 15, 0xFFFFFFFF, true);
+			TextView t = arkText(ctx, nm, sade ? 18 : 15, 0xFFFFFFFF, true);
 			t.setGravity(Gravity.CENTER);
 			t.setPadding(dp(2), dp(6), dp(2), 0);
 			b.addView(t, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -9328,7 +9639,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		protected void onDraw(@NonNull Canvas c) {
 			int w = getWidth(), h = getHeight();
 			// Düz lacivert: koyu renk geçişleri kablosuz görüntüde kare kare bozuluyordu
-			c.drawColor(0xFF070B18);
+			c.drawColor(ak(0xFF070B18));
 			if (h > w) return; // dikeyde üstte saat, altta kartlar var
 			float d = getResources().getDisplayMetrics().density;
 			// Yıldızlar yalnız sol tarafın üst ve alt kenarında; yazıların ve kartların arkasında değil
@@ -9495,9 +9806,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				p.setColor(((int) ((0.25f - k * 0.07f) * 255) << 24) | 0x38BDF8);
 				c.drawCircle(cx, cy, rg * (1.22f + k * 0.18f), p);
 			}
-			p.setColor(0x4038BDF8);
+			p.setColor(ak(0x4038BDF8));
 			c.drawArc(new android.graphics.RectF(cx - ri, cy - ry, cx + ri, cy + ry), -80, 160 * ease, false, p);
-			p.setColor(0x5538BDF8);
+			p.setColor(ak(0x5538BDF8));
 			p.setStrokeWidth(2.5f * d);
 			p.setPathEffect(new android.graphics.DashPathEffect(new float[]{6 * d, 14 * d}, t * 12 * d));
 			c.drawCircle(cx, cy, rg * 1.31f, p);
@@ -9562,7 +9873,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				c.drawCircle(x, y, r, p);
 				p.setStyle(Paint.Style.STROKE);
 				p.setStrokeWidth(1.5f * d);
-				p.setColor(pr ? 0xFF38BDF8 : ((int) (0x80 * fk) << 24) | 0x7DB4E6);
+				p.setColor(pr ? ak(0xFF38BDF8) : ((int) (0x80 * fk) << 24) | 0x7DB4E6);
 				c.drawCircle(x, y, r, p);
 				p.setStyle(Paint.Style.FILL);
 				int s = (int) (r * 1.08f);
@@ -10229,7 +10540,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				else if (!seyirCarMaps(a)) openWeb("https://www.google.com/maps", a);
 			}
 			case 12 -> {
-				if ((THEME_LAYOUT[themeId] == L_ARK) && SeyirMap.enabled(a)) openFuelStatic(a); // yakındakiler yayda; dolum kaydı oradan
+				if ((arkish()) && SeyirMap.enabled(a)) openFuelStatic(a); // yakındakiler yayda; dolum kaydı oradan
 				else Fuel.show(a);
 			}
 			case 13 -> {
@@ -10628,13 +10939,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 	@Override
 	public void onLocationChanged(@NonNull Location l) {
-		float kmh = l.hasSpeed() ? l.getSpeed() * 3.6f : 0f;
+		float kmh = Extra.calm(l);
 		if (speed != null) {
 			speed.setText(String.valueOf(Math.round(kmh)));
 			speed.setTextColor(Extra.overLimit(kmh) ? 0xFFFF5252 : (cockpit() ? TEXT : AMBER));
 		}
 		if (gauge != null) gauge.setSpeed(kmh);
 		if (arkDial != null) arkDial.setSpeed(kmh);
+		if (sadeDial != null) sadeDial.setSpeed(kmh);
 		if ((compass != null) && l.hasBearing() && (kmh > 3)) compass.setText(dirName(l.getBearing()));
 		setGps("GPS aktif", 0xFF3DDC84);
 	}
@@ -11439,8 +11751,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 			/** Ark teması: harita sayfası lacivert görünüme geçer. */
 			@android.webkit.JavascriptInterface
+			public boolean isSade() {
+				return themeId == T_SADE;
+			}
+
+			@android.webkit.JavascriptInterface
 			public boolean isArk() {
-				return THEME_LAYOUT[themeId] == L_ARK;
+				return arkish();
 			}
 
 			@android.webkit.JavascriptInterface
@@ -13665,7 +13982,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			bar.setGravity(Gravity.CENTER_VERTICAL);
 			bar.setPadding(pad, pad, pad, pad);
 			bar.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-					new int[]{0xFF070B18, 0xFF070B18}));
+					new int[]{ak(0xFF070B18), ak(0xFF070B18)}));
 			bar.setElevation(14 * d);
 			bar.setVisibility(View.GONE);
 
@@ -13677,19 +13994,19 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			pill.setPadding(pp, pp, pp, pp);
 			GradientDrawable pbg = new GradientDrawable();
 			pbg.setCornerRadius(pillH / 2f);
-			pbg.setColor(0xFF121A2E);
+			pbg.setColor(ak(0xFF121A2E));
 			pbg.setStroke((int) d, 0x33FFFFFF);
 			pill.setBackground(pbg);
 
-			View back = circle(ctx, d, IC_BACK, 48, 0xFFFFFFFF, 0xFF16203A, 0x807DB4E6, 1, v -> back(a));
+			View back = circle(ctx, d, IC_BACK, 48, 0xFFFFFFFF, ak(0xFF16203A), ak(0x807DB4E6), 1, v -> back(a));
 			pill.addView(back);
 			// Sürücüye yakın: Geri'nin hemen yanında Ana sayfa, onun yanında sesli asistan
-			View lhome = circle(ctx, d, IC_HOME, 48, 0xFFFFFFFF, 0xFF16203A, 0x807DB4E6, 1, v -> home(a));
+			View lhome = circle(ctx, d, IC_HOME, 48, 0xFFFFFFFF, ak(0xFF16203A), ak(0x807DB4E6), 1, v -> home(a));
 			lhome.setContentDescription("Ana sayfa");
 			var lhlp = new LinearLayout.LayoutParams((int) (48 * d), (int) (48 * d));
 			lhlp.setMargins((int) (6 * d), 0, 0, 0);
 			pill.addView(lhome, lhlp);
-			View lmic = circle(ctx, d, IC_MIC, 48, 0xFFFFFFFF, 0xFF6D4FE0, 0xFFA78BFA, 1, v -> SeyirAi.voice(a));
+			View lmic = circle(ctx, d, IC_MIC, 48, 0xFFFFFFFF, ak(0xFF6D4FE0), ak(0xFFA78BFA), 1, v -> SeyirAi.voice(a));
 			lmic.setContentDescription("Sesli asistan");
 			var lmlp = new LinearLayout.LayoutParams((int) (48 * d), (int) (48 * d));
 			lmlp.setMargins((int) (6 * d), 0, 0, 0);
@@ -13724,19 +14041,19 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			};
 			bar.post(dtick[0]);
 
-			View add = circle(ctx, d, IC_ADD, 44, 0xFFFFFFFF, 0xFF16203A, 0x807DB4E6, 1, v -> add(a));
-			View mic = circle(ctx, d, IC_MIC, 44, 0xFFFFFFFF, 0xFF16203A, 0x807DB4E6, 1,
+			View add = circle(ctx, d, IC_ADD, 44, 0xFFFFFFFF, ak(0xFF16203A), ak(0x807DB4E6), 1, v -> add(a));
+			View mic = circle(ctx, d, IC_MIC, 44, 0xFFFFFFFF, ak(0xFF16203A), ak(0x807DB4E6), 1,
 					v -> SeyirAi.voice(a));
 			// Liste / ızgara görünümü değiştirme düğmesi
 			LineIcon gridIcon = new LineIcon(IC_GRID, 0xFFFFFFFF, (int) (2 * d));
-			View grid = circle(ctx, d, IC_GRID, 44, 0xFFFFFFFF, 0xFF16203A, 0x807DB4E6, 1, v -> {
+			View grid = circle(ctx, d, IC_GRID, 44, 0xFFFFFFFF, ak(0xFF16203A), ak(0x807DB4E6), 1, v -> {
 				var prefs = a.getPrefs();
 				prefs.setGridViewPref(a, !prefs.getGridViewPref(a));
 				v.post(() -> v.getRootView().requestLayout());
 			});
 			((ImageView) grid).setImageDrawable(gridIcon);
 			// Ekranı böl: YouTube'da video solda / liste sağda; TV ve radyoda görüntü + liste
-			View splitBtn = circle(ctx, d, IC_SPLIT, 44, 0xFFFFFFFF, 0xFF16203A, 0x807DB4E6, 1, v -> {
+			View splitBtn = circle(ctx, d, IC_SPLIT, 44, 0xFFFFFFFF, ak(0xFF16203A), ak(0x807DB4E6), 1, v -> {
 				if (isYoutube(a.getActiveFragment())) toggleYoutubeSplit(a);
 				else toggleSplit(a);
 			});
@@ -13848,8 +14165,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			final Runnable[] this_fsHide = {null};
 			final boolean[] ybPaused = {false};
 			final int[] liftH = {0};
-			boolean arkT = THEME_LAYOUT[themeId] == L_ARK;
-			View webBack = circle(ctx, d, IC_BACK, 50, arkT ? 0xFFFFFFFF : GOLD, arkT ? 0xE616203A : 0x8C0B0B0C, arkT ? 0x807DB4E6 : 0x66D9B25E, 1, v -> {
+			boolean arkT = arkish();
+			View webBack = circle(ctx, d, IC_BACK, 50, arkT ? 0xFFFFFFFF : GOLD, arkT ? ak(0xE616203A) : 0x8C0B0B0C, arkT ? ak(0x807DB4E6) : 0x66D9B25E, 1, v -> {
 				if (webFs[0]) {
 					fsShowUntil[0] = 0;
 					if (!exitWebFullScreen(a)) a.onBackPressed();
@@ -13865,7 +14182,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					Gravity.BOTTOM | Gravity.START);
 			wblp.setMargins((int) (12 * d), 0, 0, webBackBottom);
 			fl.addView(webBack, wblp);
-			View webBackHome = circle(ctx, d, IC_HOME, 50, 0xFFFFFFFF, arkT ? 0xE616203A : 0x8C0B0B0C, arkT ? 0x807DB4E6 : 0x55FFFFFF, 1, v -> home(a));
+			View webBackHome = circle(ctx, d, IC_HOME, 50, 0xFFFFFFFF, arkT ? ak(0xE616203A) : 0x8C0B0B0C, arkT ? ak(0x807DB4E6) : 0x55FFFFFF, 1, v -> home(a));
 			webBackHome.setContentDescription("Ana ekran");
 			webBackHome.setElevation(21 * d);
 			webBackHome.setVisibility(View.GONE);
@@ -14091,7 +14408,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					ViewGroup.LayoutParams.MATCH_PARENT));
 
 			// YouTube / web ekranında video tam ekranken bile her zaman görünen küçük "Ana sayfa" düğmesi
-			View webHome = circle(ctx, d, IC_HOME, 46, 0xFFFFFFFF, arkT ? 0xE616203A : 0xCC17181C, arkT ? 0x807DB4E6 : 0xFF3A3B42, 1, v -> home(a));
+			View webHome = circle(ctx, d, IC_HOME, 46, 0xFFFFFFFF, arkT ? ak(0xE616203A) : 0xCC17181C, arkT ? ak(0x807DB4E6) : 0xFF3A3B42, 1, v -> home(a));
 			webHome.setContentDescription("Ana sayfa");
 			webHome.setElevation(18 * d);
 			webHome.setVisibility(View.GONE);
@@ -14303,7 +14620,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				vSeek.postDelayed(vsTick[0], 500);
 			};
 
-			View tvBack = circle(ctx, d, IC_BACK, 56, 0xFFFFFFFF, 0xE616203A, 0x807DB4E6, 1,
+			View tvBack = circle(ctx, d, IC_BACK, 56, 0xFFFFFFFF, ak(0xE616203A), ak(0x807DB4E6), 1,
 					v -> {
 						if (seyirBack(a)) return;
 						if (Deck.browsing()) back(a);
@@ -14315,14 +14632,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			var tblp = new FrameLayout.LayoutParams((int) (56 * d), (int) (56 * d), Gravity.BOTTOM | Gravity.START);
 			tblp.setMargins((int) (16 * d), 0, 0, (int) (16 * d));
 			// Sol altta üst üste: Geri (en altta), Ana sayfa, sesli asistan — sürücü tarafı
-			View tvHome = circle(ctx, d, IC_HOME, 56, 0xFFFFFFFF, 0xE616203A, 0x807DB4E6, 1, v -> home(a));
+			View tvHome = circle(ctx, d, IC_HOME, 56, 0xFFFFFFFF, ak(0xE616203A), ak(0x807DB4E6), 1, v -> home(a));
 			tvHome.setContentDescription("Ana sayfa");
 			tvHome.setElevation(18 * d);
 			tvHome.setVisibility(View.GONE);
 			var thlp = new FrameLayout.LayoutParams((int) (56 * d), (int) (56 * d), Gravity.BOTTOM | Gravity.START);
 			thlp.setMargins((int) (16 * d), 0, 0, (int) (84 * d));
 			fl.addView(tvHome, thlp);
-			View tvMic = circle(ctx, d, IC_MIC, 56, 0xFFFFFFFF, 0xFF6D4FE0, 0xFFA78BFA, 1, v -> SeyirAi.voice(a));
+			View tvMic = circle(ctx, d, IC_MIC, 56, 0xFFFFFFFF, ak(0xFF6D4FE0), ak(0xFFA78BFA), 1, v -> SeyirAi.voice(a));
 			tvMic.setContentDescription("Sesli asistan");
 			tvMic.setElevation(18 * d);
 			tvMic.setVisibility(View.GONE);
@@ -16226,7 +16543,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private final View bQ, bBig;
 
 		private static boolean arkOn() {
-			return THEME_LAYOUT[themeId] == L_ARK;
+			return arkish();
 		}
 
 		/** Ark'ta yatayken şerit öbür ekranlardaki gibi solda (Geri altta), dikeyde altta. */
@@ -16773,21 +17090,21 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			for (ImageView v : new ImageView[]{bPage, bSearch, bHome, bLike, bPrev, bNext, bRepeat})
 				circleBg(v, c[1], c[2]);
 			boolean ark = arkOn();
-			if (ark && (rs != null)) rs.setBackgroundColor(0xFF070B18);
+			if (ark && (rs != null)) rs.setBackgroundColor(ak(0xFF070B18));
 			circleBg(bBack, c[1], ark ? c[2] : 0xFFE24B4A);
 			((LineIcon) bBack.getDrawable()).setColor(ark ? 0xFFFFFFFF : 0xFFFF6B6B);
 			for (ImageView v : new ImageView[]{(ImageView) bQ, (ImageView) bBig}) circleBg(v, c[1], c[2]);
 			if (ark) {
-				main.setBackgroundColor(0xFF070B18);
+				main.setBackgroundColor(ak(0xFF070B18));
 				for (ImageView v : new ImageView[]{bBack, bPage, bSearch, bHome, bLike, bPrev, bNext, bRepeat, (ImageView) bQ, (ImageView) bBig})
-					circleBg(v, 0xFF16203A, 0x807DB4E6);
+					circleBg(v, ak(0xFF16203A), ak(0x807DB4E6));
 				GradientDrawable ng = new GradientDrawable();
 				ng.setCornerRadius(18 * d);
-				ng.setColor(0xFF121A2E);
-				ng.setStroke((int) d, 0x407DB4E6);
+				ng.setColor(ak(0xFF121A2E));
+				ng.setStroke((int) d, ak(0x407DB4E6));
 				nextTv.setBackground(ng);
 			}
-			playIc.setColor(ark ? 0xFF07101F : 0xFF111214);
+			playIc.setColor(ark ? ak(0xFF07101F) : 0xFF111214);
 			railPlace();
 			for (View v : new View[]{bMic, bPlay, sMic}) {
 				GradientDrawable g = new GradientDrawable();
@@ -16796,7 +17113,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				v.setBackground(g);
 			}
 			((LineIcon) bMic.getDrawable()).setColor(ark ? 0xFFFFFFFF : 0xFF111214);
-			if (ark) circleBg(bMic, 0xFF6D4FE0, 0xFFA78BFA);
+			if (ark) circleBg(bMic, ak(0xFF6D4FE0), ak(0xFFA78BFA));
 			bPlay.setElevation(6 * d);
 			GradientDrawable ab = new GradientDrawable();
 			ab.setCornerRadius(18 * d);
@@ -19625,7 +19942,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				zone.addView(new ConvArc(a, ctx, cv, old == null, portrait), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.46f));
 				if (openKey != null) {
 					FrameLayout card = new FrameLayout(ctx);
-					card.setBackground(Phone.shape(0xFF121A2E, 0x33FFFFFF, 28 * d, d));
+					card.setBackground(Phone.shape(ak(0xFF121A2E), 0x33FFFFFF, 28 * d, d));
 					int cp = (int) (14 * d);
 					card.setPadding(cp, cp, cp, cp);
 					card.addView(threadView(a, ctx, d, openKey, false), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -19701,7 +20018,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				boolean on = (filter == i);
 				var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (46 * d));
 				lp.rightMargin = (int) (8 * d);
-				gr.addView(Phone.pill(ctx, d, -1, GROUPS[i], 16, on ? 0xFF38BDF8 : 0xFF16203A, on ? 0 : 0x4D7DB4E6, on ? 0xFF07101F : 0xFFFFFFFF, v -> {
+				gr.addView(Phone.pill(ctx, d, -1, GROUPS[i], 16, on ? ak(0xFF38BDF8) : ak(0xFF16203A), on ? 0 : ak(0x4D7DB4E6), on ? ak(0xFF07101F) : 0xFFFFFFFF, v -> {
 					filter = gi;
 					openKey = null;
 					arcPos = 0;
@@ -19711,7 +20028,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			top.addView(gs, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 			var nl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (46 * d));
 			nl.leftMargin = (int) (8 * d);
-			top.addView(Phone.pill(ctx, d, IC_ADD, up ? "Yeni" : "Yeni mesaj", 16, 0xFF16203A, 0x807DB4E6, 0xFFFFFFFF, v -> {
+			top.addView(Phone.pill(ctx, d, IC_ADD, up ? "Yeni" : "Yeni mesaj", 16, ak(0xFF16203A), ak(0x807DB4E6), 0xFFFFFFFF, v -> {
 				newMode = true;
 				build(a);
 			}), nl);
@@ -19817,7 +20134,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				}
 				p.setStyle(Paint.Style.STROKE);
 				p.setStrokeWidth(1.5f * u);
-				p.setColor(0x5538BDF8);
+				p.setColor(ak(0x5538BDF8));
 				rf.set(w * (ax() - rx()), cy - h * 0.45f, w * (ax() + rx()), cy + h * 0.45f);
 				c.drawArc(rf, -80, 160, false, p);
 				for (int i = Math.max(0, (int) arcPos - 3); (i < it.size()) && (i <= arcPos + 4); i++) {
@@ -19948,7 +20265,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private static GradientDrawable card(float d, boolean sel) {
 			int[] tc = THEME_COLORS[themeId];
 			GradientDrawable g = new GradientDrawable();
-			g.setCornerRadius(((THEME_LAYOUT[themeId] == L_ARK) ? 22 : 16) * d);
+			g.setCornerRadius(((arkish()) ? 22 : 16) * d);
 			g.setColor(tc[1]);
 			g.setStroke((int) ((sel ? 2 : 1) * d), sel ? AMBER : tc[2]);
 			return g;
@@ -20420,7 +20737,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			acts.setOrientation(LinearLayout.HORIZONTAL);
 			acts.setPadding(0, (int) (8 * d), 0, 0);
 			// Alçak pencerede "Sesli oku" yok (mesaja dokununca okunur): mesajlara yer kalsın
-			if (ark) acts.addView(Phone.pill(ctx, d, IC_PLAY2, "Oku", low ? 17 : 21, 0xFF38BDF8, 0, 0xFF07101F, v -> Msgs.read((lastIn != null) ? lastIn : lastF)),
+			if (ark) acts.addView(Phone.pill(ctx, d, IC_PLAY2, "Oku", low ? 17 : 21, ak(0xFF38BDF8), 0, ak(0xFF07101F), v -> Msgs.read((lastIn != null) ? lastIn : lastF)),
 					new LinearLayout.LayoutParams(0, (int) ((low ? 50 : 70) * d), 1f));
 			else if ((host == null) || (host.getHeight() > 430 * d))
 				acts.addView(bigBtn(ctx, d, IC_PLAY2, "Sesli oku", false, v -> Msgs.read(lastF)),
@@ -20449,10 +20766,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				int bh = (int) ((low ? 50 : 70) * d);
 				var kl = new LinearLayout.LayoutParams(0, bh, 1.25f);
 				kl.leftMargin = (int) (8 * d);
-				acts.addView(Phone.pill(ctx, d, IC_MIC, canReply ? "Cevapla" : "Cevap yok", low ? 17 : 21, canReply ? 0xFF6D4FE0 : 0xFF2A3350,
-						canReply ? 0xFFA78BFA : 0, 0xFFFFFFFF, vr), kl);
+				acts.addView(Phone.pill(ctx, d, IC_MIC, canReply ? "Cevapla" : "Cevap yok", low ? 17 : 21, canReply ? ak(0xFF6D4FE0) : 0xFF2A3350,
+						canReply ? ak(0xFFA78BFA) : 0, 0xFFFFFFFF, vr), kl);
 				if (canReply) { // yazarak cevap kutusunu aç / kapat
-					View kb = Dock.circle(ctx, d, IC_MSG, low ? 50 : 70, 0xFFFFFFFF, typing ? 0xFF0B5F86 : 0xFF16203A, 0x807DB4E6, 1, v -> {
+					View kb = Dock.circle(ctx, d, IC_MSG, low ? 50 : 70, 0xFFFFFFFF, typing ? 0xFF0B5F86 : ak(0xFF16203A), ak(0x807DB4E6), 1, v -> {
 						typing = !typing;
 						build(a);
 					});
@@ -20577,7 +20894,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					c.setTextColor(TEXT);
 					c.setGravity(Gravity.CENTER);
 					c.setPadding((int) (14 * d), 0, (int) (14 * d), 0);
-					c.setBackground(ark ? Phone.shape(0xFF1A2440, 0x807DB4E6, 30 * d, d) : card(d, false));
+					c.setBackground(ark ? Phone.shape(0xFF1A2440, ak(0x807DB4E6), 30 * d, d) : card(d, false));
 					c.setOnClickListener(v -> {
 						String qq = "Yoldayım".equals(q) ? Msgs.yoldayim() : q;
 						if (sendAny(tgt, qq)) {
@@ -21745,12 +22062,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 			LinearLayout root = new LinearLayout(ctx);
 			root.setTag(TAG);
-			boolean ark = !win && (THEME_LAYOUT[themeId] == L_ARK), up = fl.getHeight() > fl.getWidth();
+			boolean ark = !win && (arkish()), up = fl.getHeight() > fl.getWidth();
 			root.setOrientation((ark && !up) ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
 			root.setClickable(true);
 			LinearLayout rail = ark ? new LinearLayout(ctx) : null, main = ark ? new LinearLayout(ctx) : root;
 			if (ark) {
-				root.setBackgroundColor(0xFF070B18);
+				root.setBackgroundColor(ak(0xFF070B18));
 				root.setElevation(24 * d);
 				rail.setOrientation(up ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
 				Phone.arkRail(rail, a, d, () -> hide(a), () -> {
@@ -21765,7 +22082,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				for (int i = 0; i < 4; i++) {
 					int ti = i;
 					boolean on = (tab == i);
-					View pv = Phone.pill(ctx, d, -1, tn[i], 16, on ? 0xFF38BDF8 : 0xFF16203A, on ? 0 : 0x4D7DB4E6, on ? 0xFF07101F : 0xFFFFFFFF, v -> {
+					View pv = Phone.pill(ctx, d, -1, tn[i], 16, on ? ak(0xFF38BDF8) : ak(0xFF16203A), on ? 0 : ak(0x4D7DB4E6), on ? ak(0xFF07101F) : 0xFFFFFFFF, v -> {
 						tab = ti;
 						build(a);
 					});
@@ -22381,13 +22698,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					var hl = portrait ? new LinearLayout.LayoutParams(0, (int) (50 * d), (i == 0) ? 1.25f : 1f)
 							: new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (46 * d));
 					if (!portrait || (i < 3)) hl.rightMargin = (int) ((portrait ? 6 : 8) * d);
-					View pv = pill(ctx, d, -1, tn[i], 16, on ? 0xFF38BDF8 : 0xFF16203A, on ? 0 : 0x4D7DB4E6, on ? 0xFF07101F : 0xFFFFFFFF,
+					View pv = pill(ctx, d, -1, tn[i], 16, on ? ak(0xFF38BDF8) : ak(0xFF16203A), on ? 0 : ak(0x4D7DB4E6), on ? ak(0xFF07101F) : 0xFFFFFFFF,
 							v -> build(a, mm));
 					if (portrait) pv.setPadding(0, 0, 0, 0);
 					head.addView(pv, hl);
 				}
 				if (!portrait) head.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
-				if (!portrait) head.addView(pill(ctx, d, IC_MIC, "Sesle ara", 16, 0xFF6D4FE0, 0xFFA78BFA, 0xFFFFFFFF, v -> SeyirAi.voice(a)),
+				if (!portrait) head.addView(pill(ctx, d, IC_MIC, "Sesle ara", 16, ak(0xFF6D4FE0), ak(0xFFA78BFA), 0xFFFFFFFF, v -> SeyirAi.voice(a)),
 						new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (46 * d)));
 			} else {
 				head.addView(chip(ctx, d, "Favoriler", mode == M_HOME, v -> build(a, M_HOME)));
@@ -22552,7 +22869,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private static final int GREEN = 0xFF22A652;
 
 		static boolean ark(boolean portrait, boolean win) {
-			return !win && (THEME_LAYOUT[themeId] == L_ARK);
+			return !win && (arkish());
 		}
 
 		/** Sürücü tarafı: altta mikrofon, ana sayfa ve geri (kanal ekranındakiyle aynı yer). */
@@ -22563,11 +22880,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			rail.setGravity(Gravity.BOTTOM);
 			int p = (int) (16 * d);
 			rail.setPadding(p, p, p, p);
-			View m = Dock.circle(ctx, d, IC_MIC, 56, 0xFFFFFFFF, 0xFF6D4FE0, 0xFFA78BFA, 1, v -> SeyirAi.voice(a));
+			View m = Dock.circle(ctx, d, IC_MIC, 56, 0xFFFFFFFF, ak(0xFF6D4FE0), ak(0xFFA78BFA), 1, v -> SeyirAi.voice(a));
 			m.setContentDescription("Sesli asistan");
-			View h = Dock.circle(ctx, d, IC_HOME, 56, 0xFFFFFFFF, 0xFF16203A, 0x807DB4E6, 1, v -> home.run());
+			View h = Dock.circle(ctx, d, IC_HOME, 56, 0xFFFFFFFF, ak(0xFF16203A), ak(0x807DB4E6), 1, v -> home.run());
 			h.setContentDescription("Ana sayfa");
-			View b = Dock.circle(ctx, d, IC_BACK, 56, 0xFFFFFFFF, 0xFF16203A, 0x807DB4E6, 1, v -> back.run());
+			View b = Dock.circle(ctx, d, IC_BACK, 56, 0xFFFFFFFF, ak(0xFF16203A), ak(0x807DB4E6), 1, v -> back.run());
 			b.setContentDescription("Geri");
 			boolean low = rail.getOrientation() == LinearLayout.HORIZONTAL; // dikey telefonda altta yan yana
 			if (low) {
@@ -22642,7 +22959,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			box.setOrientation(LinearLayout.VERTICAL);
 			box.setGravity(Gravity.CENTER);
 			box.setClickable(true);
-			box.setBackgroundColor(0xF5070B18);
+			box.setBackgroundColor(ak(0xF5070B18));
 			box.setElevation(120 * d);
 			box.addView(avatar(ctx, d, name, photo, (int) (150 * k)));
 			TextView n = new TextView(ctx);
@@ -22750,7 +23067,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			col.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 			LinearLayout strip = new LinearLayout(ctx);
 			strip.setGravity(Gravity.CENTER_VERTICAL);
-			strip.setBackground(shape(0xFF121A2E, 0x33FFFFFF, 28 * d, d));
+			strip.setBackground(shape(ak(0xFF121A2E), 0x33FFFFFF, 28 * d, d));
 			android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(ctx);
 			hs.setHorizontalScrollBarEnabled(false);
 			hs.addView(strip);
@@ -22784,7 +23101,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 							String nm = fav.get(i)[0], num = fav.get(i)[1], pu = ph.get(digits(num));
 							av.addView(avatar(ctx, d, nm, pu, sz), new FrameLayout.LayoutParams((int) (sz * d), (int) (sz * d)));
 							int bs = Math.max(34, (int) (sz * 0.36f));
-							View cb = Dock.circle(ctx, d, IC_PHONE, bs, 0xFFFFFFFF, GREEN, 0xFF070B18, 3, null);
+							View cb = Dock.circle(ctx, d, IC_PHONE, bs, 0xFFFFFFFF, GREEN, ak(0xFF070B18), 3, null);
 							cb.setClickable(false);
 							av.addView(cb, new FrameLayout.LayoutParams((int) (bs * d), (int) (bs * d), Gravity.BOTTOM | Gravity.END));
 							n.setText(nm);
@@ -22797,13 +23114,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 							});
 						} else {
 							ImageView ad = new ImageView(ctx);
-							ad.setImageDrawable(new LineIcon(IC_ADD, 0xFF38BDF8, (int) (4 * d)));
+							ad.setImageDrawable(new LineIcon(IC_ADD, ak(0xFF38BDF8), (int) (4 * d)));
 							int ap = (int) (sz * d * 0.32f);
 							ad.setPadding(ap, ap, ap, ap);
 							GradientDrawable g = new GradientDrawable();
 							g.setShape(GradientDrawable.OVAL);
-							g.setColor(0xFF121A2E);
-							g.setStroke((int) (2 * d), 0x807DB4E6, 9 * d, 7 * d);
+							g.setColor(ak(0xFF121A2E));
+							g.setStroke((int) (2 * d), ak(0x807DB4E6), 9 * d, 7 * d);
 							ad.setBackground(g);
 							av.addView(ad, new FrameLayout.LayoutParams((int) (sz * d), (int) (sz * d)));
 							n.setText("Favori ekle");
@@ -22898,7 +23215,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					for (String[] r : rl) {
 						LinearLayout x = new LinearLayout(ctx);
 						x.setGravity(Gravity.CENTER_VERTICAL);
-						x.setBackground(shape(0xFF121A2E, 0x26FFFFFF, 26 * d, d));
+						x.setBackground(shape(ak(0xFF121A2E), 0x26FFFFFF, 26 * d, d));
 						x.setPadding((int) (12 * d), (int) (8 * d), (int) (12 * d), (int) (8 * d));
 						String pu = ph.get(digits(r[1]));
 						x.addView(avatar(ctx, d, r[0], pu, 54));
@@ -22934,10 +23251,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			num.setEllipsize(android.text.TextUtils.TruncateAt.START);
 			num.setHint("Numara");
 			num.setHintTextColor(0x66FFFFFF);
-			num.setBackground(shape(0xFF121A2E, 0x33FFFFFF, 26 * d, d));
+			num.setBackground(shape(ak(0xFF121A2E), 0x33FFFFFF, 26 * d, d));
 			left.addView(num, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (76 * d)));
 			LinearLayout ac = new LinearLayout(ctx);
-			View del = Dock.circle(ctx, d, IC_BACK, 80, 0xFFFFFFFF, 0xFF16203A, 0x807DB4E6, 1, v -> {
+			View del = Dock.circle(ctx, d, IC_BACK, 80, 0xFFFFFFFF, ak(0xFF16203A), ak(0x807DB4E6), 1, v -> {
 				CharSequence t = num.getText();
 				if (t.length() > 0) num.setText(t.subSequence(0, t.length() - 1));
 			});
@@ -22979,7 +23296,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					b.setTextColor(0xFFFFFFFF);
 					b.setGravity(Gravity.CENTER);
 					b.setIncludeFontPadding(false);
-					b.setBackground(shape(0xFF16203A, 0x807DB4E6, 60 * d, d));
+					b.setBackground(shape(ak(0xFF16203A), ak(0x807DB4E6), 60 * d, d));
 					b.setOnClickListener(v -> num.append(key));
 					if (key.equals("0")) b.setOnLongClickListener(v -> {
 						num.append("+");
@@ -23418,13 +23735,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			panel.setTag(TAG);
 			panel.setOrientation(LinearLayout.VERTICAL);
 			panel.setPadding(p16, p16, p16, 0);
-			panel.setBackgroundColor(0xFF070B18);
+			panel.setBackgroundColor(ak(0xFF070B18));
 			panel.setClickable(true);
 			panel.setElevation(30 * d);
 			LinearLayout head = new LinearLayout(ctx);
 			head.setOrientation(LinearLayout.HORIZONTAL);
 			head.setGravity(Gravity.CENTER_VERTICAL);
-			head.addView(Dock.circle(ctx, d, IC_BACK, 56, 0xFFFFFFFF, 0xFF16203A, 0x807DB4E6, 1, v -> fl.removeView(panel)));
+			head.addView(Dock.circle(ctx, d, IC_BACK, 56, 0xFFFFFFFF, ak(0xFF16203A), ak(0x807DB4E6), 1, v -> fl.removeView(panel)));
 			TextView title = new TextView(ctx);
 			title.setText("Seyir izinleri");
 			title.setTextSize(22);
@@ -24077,7 +24394,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		static boolean open(MainActivityDelegate a) {
 			try {
 				if (!(a.findViewById(android.R.id.content) instanceof FrameLayout fl)) return false;
-				if (THEME_LAYOUT[themeId] != L_ARK) return false;
+				if (!arkish()) return false;
 				build(a, fl);
 				return true;
 			} catch (Throwable ex) {
@@ -24106,7 +24423,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			float d = ctx.getResources().getDisplayMetrics().density;
 			LinearLayout root = new LinearLayout(ctx);
 			root.setTag(TAG);
-			root.setBackgroundColor(0xFF070B18);
+			root.setBackgroundColor(ak(0xFF070B18));
 			root.setClickable(true);
 			root.setElevation(24 * d);
 			boolean up = fl.getHeight() > fl.getWidth(); // dikey: üstte yay, altında ayarlar, en altta düğmeler
@@ -24119,7 +24436,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			});
 			if (!up) root.addView(rail, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
 			FrameLayout panel = new FrameLayout(ctx);
-			panel.setBackground(Phone.shape(0xFF121A2E, 0x33FFFFFF, 28 * d, d));
+			panel.setBackground(Phone.shape(ak(0xFF121A2E), 0x33FFFFFF, 28 * d, d));
 			Arc arc = new Arc(ctx, up, i -> {
 				sel = i;
 				fill(a, fl, root, panel);
@@ -24246,7 +24563,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			LinearLayout r = row(ctx, d, lst, t, s);
 			if (go == null) return;
 			ImageView c = new ImageView(ctx);
-			c.setImageDrawable(new LineIcon(IC_CHEVRON, 0xFF38BDF8, (int) (2.6f * d)));
+			c.setImageDrawable(new LineIcon(IC_CHEVRON, ak(0xFF38BDF8), (int) (2.6f * d)));
 			r.addView(c, new LinearLayout.LayoutParams((int) (28 * d), (int) (28 * d)));
 			r.setOnClickListener(v -> go.run());
 		}
@@ -24294,7 +24611,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						nm = nm.substring(0, 1).toUpperCase(TR) + nm.substring(1);
 						var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (46 * d));
 						lp.rightMargin = (int) (8 * d);
-						pr.addView(Phone.pill(ctx, d, -1, nm, 15, on ? 0xFF38BDF8 : 0xFF243052, on ? 0 : 0x4D7DB4E6, on ? 0xFF07101F : 0xFFFFFFFF, v -> {
+						pr.addView(Phone.pill(ctx, d, -1, nm, 15, on ? ak(0xFF38BDF8) : 0xFF243052, on ? 0 : ak(0x4D7DB4E6), on ? ak(0xFF07101F) : 0xFFFFFFFF, v -> {
 							o.store.applyIntPref(o.pref, val);
 							draw[0].run();
 						}), lp);
@@ -24321,7 +24638,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				b.setTextColor(0xFFFFFFFF);
 				b.setGravity(Gravity.CENTER);
 				b.setContentDescription(title + (k == 0 ? " azalt" : " artır"));
-				b.setBackground(Phone.shape(0xFF243052, 0x807DB4E6, 40 * d, d));
+				b.setBackground(Phone.shape(0xFF243052, ak(0x807DB4E6), 40 * d, d));
 				b.setOnClickListener(v -> {
 					int c = o.store.getIntPref(o.pref);
 					// Katlara otur: 57 → 60 → 65
@@ -24350,7 +24667,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			String show = v.isEmpty() ? "Boş · yazmak için dokun" : key ? "Kayıtlı (gizli)" : "“" + v + "”";
 			LinearLayout r = row(ctx, d, lst, title, show + ((o.csubtitle == null) ? "" : "\n" + o.csubtitle));
 			ImageView c = new ImageView(ctx);
-			c.setImageDrawable(new LineIcon(IC_EDIT, 0xFF38BDF8, (int) (2.2f * d)));
+			c.setImageDrawable(new LineIcon(IC_EDIT, ak(0xFF38BDF8), (int) (2.2f * d)));
 			r.addView(c, new LinearLayout.LayoutParams((int) (28 * d), (int) (28 * d)));
 			r.setOnClickListener(x -> edit(a, fl, root, o, title, key));
 		}
@@ -24367,13 +24684,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			float d = ctx.getResources().getDisplayMetrics().density;
 			FrameLayout dim = new FrameLayout(ctx);
 			dim.setTag(TAG + "_edit");
-			dim.setBackgroundColor(0xCC070B18);
+			dim.setBackgroundColor(ak(0xCC070B18));
 			dim.setClickable(true);
 			dim.setElevation(60 * d);
 			LinearLayout box = new LinearLayout(ctx);
 			box.setOrientation(LinearLayout.VERTICAL);
 			box.setClickable(true);
-			box.setBackground(Phone.shape(0xFF121A2E, 0x33FFFFFF, 28 * d, d));
+			box.setBackground(Phone.shape(ak(0xFF121A2E), 0x33FFFFFF, 28 * d, d));
 			int p = (int) (18 * d);
 			box.setPadding(p, p, p, p);
 			TextView t = new TextView(ctx);
@@ -24391,13 +24708,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			e.setTextColor(0xFFFFFFFF);
 			e.setHintTextColor(0x80FFFFFF);
 			e.setMaxLines(3);
-			e.setBackground(Phone.shape(0xFF19223A, 0x807DB4E6, 22 * d, d));
+			e.setBackground(Phone.shape(0xFF19223A, ak(0x807DB4E6), 22 * d, d));
 			e.setPadding(p, (int) (12 * d), p, (int) (12 * d));
 			var el = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 			el.topMargin = el.bottomMargin = (int) (12 * d);
 			box.addView(e, el);
 			LinearLayout br = new LinearLayout(ctx);
-			br.addView(Phone.pill(ctx, d, IC_CHECK, "Kaydet", 18, 0xFF38BDF8, 0, 0xFF07101F, v -> {
+			br.addView(Phone.pill(ctx, d, IC_CHECK, "Kaydet", 18, ak(0xFF38BDF8), 0, ak(0xFF07101F), v -> {
 				String x = e.getText().toString();
 				if (o.trim) x = x.trim();
 				if (!key || !x.trim().isEmpty()) o.store.applyStringPref(o.pref, x);
@@ -24415,7 +24732,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 			var vl = new LinearLayout.LayoutParams(0, (int) (56 * d), 1f);
 			vl.leftMargin = (int) (10 * d);
-			br.addView(Phone.pill(ctx, d, IC_CLOSE, "Vazgeç", 18, 0xFF243052, 0x807DB4E6, 0xFFFFFFFF, v -> closeEdit(fl, dim)), vl);
+			br.addView(Phone.pill(ctx, d, IC_CLOSE, "Vazgeç", 18, 0xFF243052, ak(0x807DB4E6), 0xFFFFFFFF, v -> closeEdit(fl, dim)), vl);
 			box.addView(br);
 			var bl = new FrameLayout.LayoutParams((int) Math.min(fl.getWidth() * ((fl.getHeight() > fl.getWidth()) ? 0.94f : 0.8f), 640 * d), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
 			bl.topMargin = (int) (16 * d);
@@ -24529,7 +24846,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				}
 				p.setStyle(Paint.Style.STROKE);
 				p.setStrokeWidth(1.5f * u);
-				p.setColor(0x5538BDF8);
+				p.setColor(ak(0x5538BDF8));
 				rf.set(w * (ax() - rx()), cy - h * 0.45f, w * (ax() + rx()), cy + h * 0.45f);
 				c.drawArc(rf, -80, 160, false, p);
 				int b = Math.round(pos);
@@ -24637,7 +24954,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		/** Yalnız düz öğelerden oluşan menüler; içinde liste / ayar olan pencereler eskisi gibi kalır (false). */
 		private static boolean show(MainActivityDelegate a, FrameLayout fl, me.aap.utils.ui.menu.OverlayMenuView m) {
 			boolean up = fl.getHeight() > fl.getWidth() * 1.2f;
-			if ((THEME_LAYOUT[themeId] != L_ARK) || (!up && (fl.getWidth() <= fl.getHeight() * 1.2f))) return false;
+			if ((!arkish()) || (!up && (fl.getWidth() <= fl.getHeight() * 1.2f))) return false;
 			if (!(m.getChildAt(m.getChildCount() - 1) instanceof ViewGroup box)) return false;
 			String title = "";
 			java.util.List<me.aap.utils.ui.menu.OverlayMenuItemView> it = new java.util.ArrayList<>();
@@ -24652,13 +24969,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			float d = ctx.getResources().getDisplayMetrics().density;
 			FrameLayout dim = new FrameLayout(ctx);
 			dim.setTag(TAG);
-			dim.setBackgroundColor(0x99070B18);
+			dim.setBackgroundColor(ak(0x99070B18));
 			dim.setElevation(230 * d);
 			dim.setOnClickListener(v -> a.hideActiveMenu());
 			LinearLayout pn = new LinearLayout(ctx);
 			pn.setOrientation(LinearLayout.VERTICAL);
 			pn.setClickable(true);
-			pn.setBackground(Phone.shape(0xFF121A2E, 0x33FFFFFF, 30 * d, d));
+			pn.setBackground(Phone.shape(ak(0xFF121A2E), 0x33FFFFFF, 30 * d, d));
 			int p = (int) (18 * d);
 			pn.setPadding(p, (int) (14 * d), p, p);
 			if (!title.isEmpty()) {
@@ -24700,7 +25017,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						var x = it.get(i);
 						boolean on = Boolean.TRUE.equals(x.getTag());
 						String s = String.valueOf(x.getText());
-						View b = Phone.pill(ctx, d, iconFor(s), s, 17, on ? 0xFF38BDF8 : 0xFF1A2440, on ? 0 : 0x807DB4E6, on ? 0xFF07101F : 0xFFFFFFFF, v -> x.onClick(x));
+						View b = Phone.pill(ctx, d, iconFor(s), s, 17, on ? ak(0xFF38BDF8) : 0xFF1A2440, on ? 0 : ak(0x807DB4E6), on ? ak(0xFF07101F) : 0xFFFFFFFF, v -> x.onClick(x));
 						if (((ViewGroup) b).getChildAt(1) instanceof TextView tv) tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
 						r.addView(b, lp);
 					}
@@ -24730,8 +25047,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			c.setGravity(Gravity.CENTER_HORIZONTAL);
 			c.setPadding((int) (4 * d), (int) (4 * d), (int) (4 * d), 0);
 			int sz = low ? 72 : 100;
-			View b = Dock.circle(ctx, d, x ? IC_CLOSE : iconFor(s), sz, on ? 0xFF07101F : 0xFFFFFFFF, x ? 0xFF7F1D2D : on ? 0xFF38BDF8 : 0xFF0B84BD,
-					x ? 0xFFFCA5A5 : 0xFF38BDF8, 1, null);
+			View b = Dock.circle(ctx, d, x ? IC_CLOSE : iconFor(s), sz, on ? ak(0xFF07101F) : 0xFFFFFFFF, x ? 0xFF7F1D2D : on ? ak(0xFF38BDF8) : 0xFF0B84BD,
+					x ? 0xFFFCA5A5 : ak(0xFF38BDF8), 1, null);
 			b.setClickable(false);
 			c.addView(b, new LinearLayout.LayoutParams((int) (sz * d), (int) (sz * d)));
 			TextView t = new TextView(ctx);
@@ -29017,7 +29334,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				kept = (cur == 10) ? 2 : cur;
 				p.edit().putInt("kept_theme", kept).apply();
 			}
-			return new int[]{kept, 10};
+			return ((kept == 10) || (kept == T_ARK) || (kept == T_SADE)) ? new int[]{T_ARK, T_SADE, 10} : new int[]{T_ARK, T_SADE, 10, kept};
 		}
 
 		private static void fillBody(Context ctx, float d, LinearLayout body) {
@@ -30438,7 +30755,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						boolean on = bi.getId().equals(par.getId());
 						GradientDrawable gd = new GradientDrawable();
 						gd.setCornerRadius(18 * d);
-						gd.setColor(on ? 0xFF38BDF8 : 0x4D16203A);
+						gd.setColor(on ? ak(0xFF38BDF8) : ak(0x4D16203A));
 						if (!on) gd.setStroke((int) d, 0x33FFFFFF);
 						t.setBackground(gd);
 						t.setTextColor(on ? 0xFF111111 : 0xFFEEEEEE);
@@ -30718,8 +31035,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				GradientDrawable g = new GradientDrawable();
 				g.setCornerRadius(22 * d);
 				if (i == sel) {
-					g.setColor(0xFF38BDF8);
-					t.setTextColor(0xFF07101F);
+					g.setColor(ak(0xFF38BDF8));
+					t.setTextColor(ak(0xFF07101F));
 				} else {
 					g.setColor(0x59000000);
 					g.setStroke((int) d, 0x40FFFFFF);
@@ -30887,7 +31204,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			TextView t = label(ctx, s, 19 * u, 0xFFFFFFFF, true);
 			t.setGravity(Gravity.CENTER);
 			t.setPadding((int) (18 * u), 0, (int) (18 * u), 0);
-			t.setBackground(round(0xFF1A2440, 0x807DB4E6, 30 * u, Math.max(1, (int) (1.5f * u))));
+			t.setBackground(round(0xFF1A2440, ak(0x807DB4E6), 30 * u, Math.max(1, (int) (1.5f * u))));
 			t.setOnClickListener(v -> run(r));
 			return t;
 		}
@@ -30912,12 +31229,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private static LinearLayout controls(Context ctx, float u, float big, float small, float gap) {
 			LinearLayout l = new LinearLayout(ctx);
 			l.setGravity(Gravity.CENTER);
-			View pv = iconBtn(ctx, IC_PREV, small * u, 0xFF16203A, 0x807DB4E6, 0xFFFFFFFF, () -> act.getMediaSessionCallback().onSkipToPrevious());
+			View pv = iconBtn(ctx, IC_PREV, small * u, ak(0xFF16203A), ak(0x807DB4E6), 0xFFFFFFFF, () -> act.getMediaSessionCallback().onSkipToPrevious());
 			pv.setContentDescription("Önceki kanal");
-			ImageView pl = iconBtn(ctx, IC_PAUSE, big * u, 0xFF38BDF8, 0xFF38BDF8, 0xFF07101F, Deck::togglePlay);
+			ImageView pl = iconBtn(ctx, IC_PAUSE, big * u, ak(0xFF38BDF8), ak(0xFF38BDF8), ak(0xFF07101F), Deck::togglePlay);
 			pl.setContentDescription("Oynat / Durdur");
 			playIcs.add((LineIcon) pl.getDrawable());
-			View nx = iconBtn(ctx, IC_NEXT, small * u, 0xFF16203A, 0x807DB4E6, 0xFFFFFFFF, () -> act.getMediaSessionCallback().onSkipToNext());
+			View nx = iconBtn(ctx, IC_NEXT, small * u, ak(0xFF16203A), ak(0x807DB4E6), 0xFFFFFFFF, () -> act.getMediaSessionCallback().onSkipToNext());
 			nx.setContentDescription("Sonraki kanal");
 			l.addView(pv);
 			var mp = new LinearLayout.LayoutParams((int) (big * u), (int) (big * u));
@@ -31003,7 +31320,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		private static ImageView listBtn(Context ctx, float size) {
-			ImageView v = iconBtn(ctx, listMode ? IC_GRID : IC_LIST, size, 0xFF16203A, 0x807DB4E6, 0xFFFFFFFF, Deck::toggleList);
+			ImageView v = iconBtn(ctx, listMode ? IC_GRID : IC_LIST, size, ak(0xFF16203A), ak(0x807DB4E6), 0xFFFFFFFF, Deck::toggleList);
 			listIcs.put((LineIcon) v.getDrawable(), true);
 			return v;
 		}
@@ -31026,7 +31343,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (port) buildPort(ctx, w, h, u, d);
 			else if (tv) {
 				View shade = new View(ctx);
-				shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0xD9070B18, 0xA6070B18, 0x00070B18}));
+				shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{ak(0xD9070B18), ak(0xA6070B18), ak(0x00070B18)}));
 				arcLayer.addView(shade, new FrameLayout.LayoutParams((int) (w * 0.62f), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
 				arcView = new ArcList(ctx, u, true, 60 * u + shift, 215 * u, 60 * u + shift + 500 * u);
 				arcLayer.addView(arcView, new FrameLayout.LayoutParams((int) (580 * u + shift), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
@@ -31049,7 +31366,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				bt.setGravity(Gravity.CENTER_VERTICAL);
 				TextView all = textBtn(ctx, "Tüm kanallar", u, () -> setGrid(true, false));
 				bt.addView(all, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (60 * u)));
-				ImageView fv = iconBtn(ctx, IC_STAR, 60 * u, 0xFF16203A, 0x807DB4E6, 0xFFFFFFFF, () -> toggleFav(act, cur));
+				ImageView fv = iconBtn(ctx, IC_STAR, 60 * u, ak(0xFF16203A), ak(0x807DB4E6), 0xFFFFFFFF, () -> toggleFav(act, cur));
 				fv.setContentDescription("Favori");
 				favIc = (LineIcon) fv.getDrawable();
 				var fl = new LinearLayout.LayoutParams((int) (60 * u), (int) (60 * u));
@@ -31067,7 +31384,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				LinearLayout pn = new LinearLayout(ctx);
 				pn.setOrientation(LinearLayout.VERTICAL);
 				pn.setClickable(true);
-				pn.setBackground(round(0xFF121A2E, 0x33FFFFFF, 28 * u, Math.max(1, (int) (1.5f * u))));
+				pn.setBackground(round(ak(0xFF121A2E), 0x33FFFFFF, 28 * u, Math.max(1, (int) (1.5f * u))));
 				pn.setPadding(m, m, m, m);
 				pn.addView(label(ctx, "ŞİMDİ ÇALIYOR", 16 * u, 0xCCFFFFFF, true));
 				TextView nm = label(ctx, "", 30 * u, 0xFFFFFFFF, true);
@@ -31085,7 +31402,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					bars = new SeekLine(ctx, u, true);
 					seeks.add(bars);
 				} else {
-					Bars bb = new Bars(ctx, 0xFF38BDF8);
+					Bars bb = new Bars(ctx, ak(0xFF38BDF8));
 					arcBars.add(bb);
 					bars = bb;
 				}
@@ -31098,10 +31415,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if (music) {
 					LinearLayout sr = new LinearLayout(ctx);
 					sr.setGravity(Gravity.CENTER);
-					ImageView sh = iconBtn(ctx, IC_SHUFFLE, 58 * u, 0xFF16203A, 0x807DB4E6, 0xFFFFFFFF, Deck::shuffle);
+					ImageView sh = iconBtn(ctx, IC_SHUFFLE, 58 * u, ak(0xFF16203A), ak(0x807DB4E6), 0xFFFFFFFF, Deck::shuffle);
 					sh.setContentDescription("Karışık çal");
 					shufIc = (LineIcon) sh.getDrawable();
-					ImageView re = iconBtn(ctx, IC_REPEAT, 58 * u, 0xFF16203A, 0x807DB4E6, 0xFFFFFFFF, Deck::repeat);
+					ImageView re = iconBtn(ctx, IC_REPEAT, 58 * u, ak(0xFF16203A), ak(0x807DB4E6), 0xFFFFFFFF, Deck::repeat);
 					re.setContentDescription("Tekrarla");
 					repIc = (LineIcon) re.getDrawable();
 					sr.addView(sh);
@@ -31115,8 +31432,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				pn.addView(new View(ctx), new LinearLayout.LayoutParams(1, 0, 1f));
 				favTv = textBtn(ctx, "Favorilere ekle", u, () -> toggleFav(act, cur));
 				TextView all = textBtn(ctx, music ? "Şarkı listesi" : "Tüm kanallar", u, () -> setGrid(true, false));
-				all.setTextColor(0xFF07101F);
-				all.setBackground(round(0xFF38BDF8, 0, 30 * u, 0));
+				all.setTextColor(ak(0xFF07101F));
+				all.setBackground(round(ak(0xFF38BDF8), 0, 30 * u, 0));
 				for (View b : music ? new View[]{all, favTv} : new View[]{all, favTv, textBtn(ctx, "Kanal ekle", u, () -> Dock.add(act))}) {
 					var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (54 * u));
 					lp.topMargin = (int) (10 * u);
@@ -31129,7 +31446,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 			// --- Izgara: üstte sekmeler (Deck'in kendi sekmeleri), altta ince oynatıcı
 			gridPane.setClickable(true);
-			gridPane.setBackgroundColor((tv && !port) ? 0xA8070B18 : 0xFF070B18);
+			gridPane.setBackgroundColor((tv && !port) ? ak(0xA8070B18) : ak(0xFF070B18));
 			gridView = new ChannelGrid(ctx, u, music, i -> {
 				if (i instanceof PlayableItem pi) play(pi);
 			});
@@ -31144,7 +31461,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			String[] ds = {"Listeyi düzenle", music ? "Klasör ekle" : "Kanal ekle", "Kapat"};
 			Runnable[] rs = {Deck::toggleList, () -> Dock.add(act), () -> setGrid(false, true)};
 			for (int i = 0; i < 3; i++) {
-				View b = (i == 0) ? listBtn(ctx, 48 * d) : iconBtn(ctx, ics[i], 48 * d, 0xFF16203A, 0x807DB4E6, 0xFFFFFFFF, rs[i]);
+				View b = (i == 0) ? listBtn(ctx, 48 * d) : iconBtn(ctx, ics[i], 48 * d, ak(0xFF16203A), ak(0x807DB4E6), 0xFFFFFFFF, rs[i]);
 				b.setContentDescription(ds[i]);
 				var lp = new LinearLayout.LayoutParams((int) (48 * d), (int) (48 * d));
 				lp.leftMargin = (int) (8 * d);
@@ -31163,7 +31480,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			LinearLayout pb = new LinearLayout(ctx);
 			pb.setGravity(Gravity.CENTER_VERTICAL);
 			pb.setClickable(true);
-			pb.setBackground(round(tv ? 0xE60F1730 : 0xFF121A2E, 0x33FFFFFF, 30 * u, Math.max(1, (int) (1.5f * u))));
+			pb.setBackground(round(tv ? ak(0xE60F1730) : ak(0xFF121A2E), 0x33FFFFFF, 30 * u, Math.max(1, (int) (1.5f * u))));
 			pb.setPadding((int) (18 * u), 0, (int) (18 * u), 0);
 			gridDisc = new DiscView(ctx);
 			pb.addView(gridDisc, new LinearLayout.LayoutParams((int) (66 * u), (int) (66 * u)));
@@ -31188,7 +31505,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				bp.rightMargin = (int) (20 * u);
 				pb.addView(sk, bp);
 			} else if (!tv) {
-				Bars bars = new Bars(ctx, 0xFF38BDF8);
+				Bars bars = new Bars(ctx, ak(0xFF38BDF8));
 				arcBars.add(bars);
 				var bp = new LinearLayout.LayoutParams(0, (int) (44 * u), 0.8f);
 				bp.rightMargin = (int) (20 * u);
@@ -31207,8 +31524,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			int top = (int) (36 * u), hero = w * 9 / 16, y = top + hero, m = (int) (22 * u), foot = (int) (88 * d);
 			if (tv) { // görüntünün üstü ve altı düz zemin
 				View t = new View(ctx), b = new View(ctx);
-				t.setBackgroundColor(0xFF070B18);
-				b.setBackgroundColor(0xFF070B18);
+				t.setBackgroundColor(ak(0xFF070B18));
+				b.setBackgroundColor(ak(0xFF070B18));
 				b.setClickable(true);
 				arcLayer.addView(t, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, top, Gravity.TOP));
 				var bl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
@@ -31231,7 +31548,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			nc.addView(nm);
 			nc.addView(lv);
 			hd.addView(nc, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-			ImageView fv = iconBtn(ctx, IC_STAR, 60 * u, 0xFF16203A, 0x807DB4E6, 0xFFFFFFFF, () -> toggleFav(act, cur));
+			ImageView fv = iconBtn(ctx, IC_STAR, 60 * u, ak(0xFF16203A), ak(0x807DB4E6), 0xFFFFFFFF, () -> toggleFav(act, cur));
 			fv.setContentDescription("Favori");
 			favIc = (LineIcon) fv.getDrawable();
 			hd.addView(fv);
@@ -31244,7 +31561,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				View ex;
 				if (music) seeks.add(ex = new SeekLine(ctx, u, true));
 				else {
-					Bars bb = new Bars(ctx, 0xFF38BDF8);
+					Bars bb = new Bars(ctx, ak(0xFF38BDF8));
 					arcBars.add(bb);
 					ex = bb;
 				}
@@ -31261,10 +31578,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			arcLayer.addView(arcView, al);
 			LinearLayout cr = controls(ctx, u, 96, 74, 20);
 			if (music) {
-				ImageView sh = iconBtn(ctx, IC_SHUFFLE, 58 * u, 0xFF16203A, 0x807DB4E6, 0xFFFFFFFF, Deck::shuffle);
+				ImageView sh = iconBtn(ctx, IC_SHUFFLE, 58 * u, ak(0xFF16203A), ak(0x807DB4E6), 0xFFFFFFFF, Deck::shuffle);
 				sh.setContentDescription("Karışık çal");
 				shufIc = (LineIcon) sh.getDrawable();
-				ImageView re = iconBtn(ctx, IC_REPEAT, 58 * u, 0xFF16203A, 0x807DB4E6, 0xFFFFFFFF, Deck::repeat);
+				ImageView re = iconBtn(ctx, IC_REPEAT, 58 * u, ak(0xFF16203A), ak(0x807DB4E6), 0xFFFFFFFF, Deck::repeat);
 				re.setContentDescription("Tekrarla");
 				repIc = (LineIcon) re.getDrawable();
 				var l1 = new LinearLayout.LayoutParams((int) (58 * u), (int) (58 * u));
@@ -31278,9 +31595,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			cl.bottomMargin = foot;
 			arcLayer.addView(cr, cl);
 			TextView all = textBtn(ctx, music ? "Şarkı listesi" : "Tüm kanallar", u, () -> setGrid(true, false));
-			all.setTextColor(0xFF07101F);
+			all.setTextColor(ak(0xFF07101F));
 			all.setPadding(0, 0, 0, 0);
-			all.setBackground(round(0xFF38BDF8, 0, 30 * d, 0));
+			all.setBackground(round(ak(0xFF38BDF8), 0, 30 * d, 0));
 			// Sol altta üç yuvarlak düğme var (3 × 68 dp): kalan yer bu düğmenin
 			var bl = new FrameLayout.LayoutParams(Math.max((int) (120 * d), w - (int) (240 * d)), (int) (56 * d), Gravity.BOTTOM | Gravity.END);
 			bl.setMargins(0, 0, (int) (16 * d), (int) (16 * d));
@@ -31305,9 +31622,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				p.setShader(null);
 				p.setStyle(Paint.Style.STROKE);
 				p.setStrokeWidth(1.5f * u);
-				p.setColor(0x4038BDF8);
+				p.setColor(ak(0x4038BDF8));
 				c.drawCircle(x, y, r, p);
-				p.setColor(0x6638BDF8);
+				p.setColor(ak(0x6638BDF8));
 				c.drawCircle(x, y, r * 0.85f, p);
 				p.setStyle(Paint.Style.FILL);
 				if (cur != null) disc(c, p, cur, x, y, r * 0.74f, 1f, false, this);
@@ -31339,8 +31656,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					for (TextView t : new TextView[]{artistTv, gridArtistTv}) if ((t != null) && !ar.contentEquals(t.getText())) t.setText(ar);
 					var ctl = cb.getSession().getController();
 					int rm = ctl.getRepeatMode();
-					if (shufIc != null) shufIc.setColor(ctl.getShuffleMode() == android.support.v4.media.session.PlaybackStateCompat.SHUFFLE_MODE_ALL ? 0xFF38BDF8 : 0xFFFFFFFF);
-					if (repIc != null) repIc.setColor(((rm == android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_NONE) || (rm < 0)) ? 0xFFFFFFFF : 0xFF38BDF8);
+					if (shufIc != null) shufIc.setColor(ctl.getShuffleMode() == android.support.v4.media.session.PlaybackStateCompat.SHUFFLE_MODE_ALL ? ak(0xFF38BDF8) : 0xFFFFFFFF);
+					if (repIc != null) repIc.setColor(((rm == android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_NONE) || (rm < 0)) ? 0xFFFFFFFF : ak(0xFF38BDF8));
 					for (View v : seeks) if (v.isShown()) v.invalidate();
 					if ((arcView != null) && arcView.isShown()) arcView.invalidate();
 				}
@@ -31570,7 +31887,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				p.setStrokeWidth(8 * u);
 				p.setColor(0x33FFFFFF);
 				c.drawLine(l, y, r, y, p);
-				p.setColor(0xFF38BDF8);
+				p.setColor(ak(0xFF38BDF8));
 				c.drawLine(l, y, l + (r - l) * f, y, p);
 				p.setColor(0xFFFFFFFF);
 				c.drawCircle(l + (r - l) * f, y, (drag >= 0 ? 14 : 11) * u, p);
@@ -31746,7 +32063,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				float ry = (h / 2f - 44 * u) / 0.96f;
 				p.setStyle(Paint.Style.STROKE);
 				p.setStrokeWidth(1.5f * u);
-				p.setColor(0x5538BDF8);
+				p.setColor(ak(0x5538BDF8));
 				DR.set(x0 - rx, cy - ry, x0 + rx, cy + ry);
 				c.drawArc(DR, -80, 160 * stag(t, 0), false, p);
 				if (!isTv && music) {
@@ -31755,7 +32072,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					p.setStrokeCap(Paint.Cap.ROUND);
 					p.setColor(0x26FFFFFF);
 					c.drawCircle(dx, cy, r, p);
-					p.setColor(0xFF38BDF8);
+					p.setColor(ak(0xFF38BDF8));
 					DR.set(dx - r, cy - r, dx + r, cy + r);
 					c.drawArc(DR, -90, Math.max(0.5f, 360 * f * q0), false, p);
 					p.setStyle(Paint.Style.FILL);
@@ -31764,7 +32081,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					c.drawCircle(dx + r * (float) Math.cos(an), cy + r * (float) Math.sin(an), (seekF >= 0 ? 17 : 13) * u, p);
 					if (cur != null) disc(c, p, cur, dx, cy, 114 * u * (0.7f + 0.3f * q0), q0, false, this);
 					if ((cur != null) && (logos.get(cur.getId()) != null)) {
-						p.setColor(0xFF070B18);
+						p.setColor(ak(0xFF070B18));
 						c.drawCircle(dx, cy, 16 * u, p);
 						p.setStyle(Paint.Style.STROKE);
 						p.setStrokeWidth(4 * u);
@@ -31773,11 +32090,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					}
 				} else if (!isTv) {
 					float dx = x0 + 20 * u, r = 128 * u;
-					p.setColor(0x6638BDF8);
+					p.setColor(ak(0x6638BDF8));
 					c.drawCircle(dx, cy, r, p);
-					p.setColor(0x4038BDF8);
+					p.setColor(ak(0x4038BDF8));
 					c.drawCircle(dx, cy, r * 1.18f, p);
-					p.setColor(0x9938BDF8);
+					p.setColor(ak(0x9938BDF8));
 					p.setStrokeWidth(2.5f * u);
 					p.setStrokeCap(Paint.Cap.ROUND);
 					p.setPathEffect(new android.graphics.DashPathEffect(new float[]{7 * u, 15 * u}, 0));
@@ -32091,7 +32408,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					p.setColor((a / 2 << 24) | 0x7DB4E6);
 					c.drawRoundRect(DR, r * 0.42f, r * 0.42f, p);
 					p.setStyle(Paint.Style.FILL);
-					if (fic == null) fic = new LineIcon(bIcon, 0xFF38BDF8, Math.max(2, (int) (4 * u)));
+					if (fic == null) fic = new LineIcon(bIcon, ak(0xFF38BDF8), Math.max(2, (int) (4 * u)));
 					fic.setType(bIcon);
 					fic.setColor((a << 24) | 0x38BDF8);
 					int k = (int) (r * 0.5f);
@@ -32142,7 +32459,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					DR.set(14 * u, h / 2f - 29 * u, 72 * u, h / 2f + 29 * u);
 					p.setColor((a << 24) | 0x16203A);
 					c.drawRoundRect(DR, 18 * u, 18 * u, p);
-					if (fic == null) fic = new LineIcon(bIcon, 0xFF38BDF8, Math.max(2, (int) (3 * u)));
+					if (fic == null) fic = new LineIcon(bIcon, ak(0xFF38BDF8), Math.max(2, (int) (3 * u)));
 					fic.setType(bIcon);
 					icon(c, fic, (a << 24) | 0x38BDF8, 43 * u, h / 2f, 17 * u);
 					sg = new String[]{String.valueOf(this.pi.getName()).replaceFirst("^\\d+\\.\\s+", ""), "", ""};
@@ -32184,7 +32501,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private static TextView bTitle;
 		private static String bKey = "";
 		private static boolean bOk, bRows, bBuiltRows;
-		private static int bW, bH;
+		private static int bW, bH, bTheme = -1;
 		private static java.util.List<Item> bItems = new java.util.ArrayList<>();
 		private static long coverUntil;
 
@@ -32199,7 +32516,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				bItems = new java.util.ArrayList<>();
 				bKey = "";
 				bOk = false;
-				if ((bRoot == null) || (bRoot.getParent() != fl)) {
+				if ((bRoot == null) || (bRoot.getParent() != fl) || (bTheme != themeId)) {
 					int bottom = bLift;
 					bW = fl.getWidth();
 					bH = fl.getHeight() - bottom;
@@ -32269,7 +32586,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					});
 				}
 				int w = fl.getWidth(), h = fl.getHeight() - bottom;
-				if ((bRoot == null) || (bRoot.getParent() != fl) || (bW != w) || (bH != h) || (bOk && (bBuiltRows != bRows))) {
+				if ((bRoot == null) || (bRoot.getParent() != fl) || (bW != w) || (bH != h) || (bTheme != themeId) || (bOk && (bBuiltRows != bRows))) {
 					bBuiltRows = bRows;
 					bW = w;
 					bH = h;
@@ -32326,7 +32643,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			LinearLayout pb = new LinearLayout(ctx);
 			pb.setGravity(Gravity.CENTER_VERTICAL);
 			pb.setClickable(true);
-			pb.setBackground(round(0xFF121A2E, 0x33FFFFFF, 30 * u, Math.max(1, (int) (1.5f * u))));
+			pb.setBackground(round(ak(0xFF121A2E), 0x33FFFFFF, 30 * u, Math.max(1, (int) (1.5f * u))));
 			pb.setPadding((int) (18 * u), 0, (int) (18 * u), 0);
 			pb.setOnClickListener(v -> {
 				if ((act != null) && !tuneOn()) act.goToCurrent();
@@ -32343,7 +32660,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			pb.addView(nc, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 			bBars = null;
 			if (!up) {
-				bBars = new Bars(ctx, 0xFF38BDF8);
+				bBars = new Bars(ctx, ak(0xFF38BDF8));
 				var bp = new LinearLayout.LayoutParams(0, (int) (44 * u), 0.8f);
 				bp.rightMargin = (int) (20 * u);
 				pb.addView(bBars, bp);
@@ -32353,7 +32670,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			for (int i = 0; i < 3; i++) {
 				boolean m = i == 1;
 				int k = ks[i], sz = (int) ((up ? (m ? 66 : 54) : (m ? 72 : 58)) * u);
-				ImageView b = iconBtn(ctx, ics[i], sz, m ? 0xFF38BDF8 : 0xFF16203A, m ? 0xFF38BDF8 : 0x807DB4E6, m ? 0xFF07101F : 0xFFFFFFFF, () -> bCtl(k));
+				ImageView b = iconBtn(ctx, ics[i], sz, m ? ak(0xFF38BDF8) : ak(0xFF16203A), m ? ak(0xFF38BDF8) : ak(0x807DB4E6), m ? ak(0xFF07101F) : 0xFFFFFFFF, () -> bCtl(k));
 				b.setContentDescription(ds[i]);
 				if (m) bPlayIc = (LineIcon) b.getDrawable();
 				var lp = new LinearLayout.LayoutParams(sz, sz);
@@ -32421,8 +32738,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if (old.getVisibility() == View.VISIBLE) g.postDelayed(() -> g.removeView(old), 50);
 				else g.removeView(old);
 			}
+			bTheme = themeId;
 			bRoot = new MenuGuard(ctx);
-			bRoot.setBackgroundColor(0xFF070B18);
+			bRoot.setBackgroundColor(ak(0xFF070B18));
 			bRoot.setClickable(true);
 			bRoot.setVisibility(View.GONE);
 			LinearLayout top = new LinearLayout(ctx);
@@ -32433,7 +32751,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			String[] ds = {"Listeyi düzenle", bRows ? "Klasör ekle" : "Kanal ekle"};
 			Runnable[] rs = {Deck::toggleList, () -> Dock.add(a)};
 			for (int i = 0; i < 2; i++) {
-				View b = (i == 0) ? listBtn(ctx, 48 * d) : iconBtn(ctx, ics[i], 48 * d, 0xFF16203A, 0x807DB4E6, 0xFFFFFFFF, rs[i]);
+				View b = (i == 0) ? listBtn(ctx, 48 * d) : iconBtn(ctx, ics[i], 48 * d, ak(0xFF16203A), ak(0x807DB4E6), 0xFFFFFFFF, rs[i]);
 				b.setContentDescription(ds[i]);
 				var lp = new LinearLayout.LayoutParams((int) (48 * d), (int) (48 * d));
 				lp.leftMargin = (int) (8 * d);
@@ -32672,14 +32990,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		private void drawCover(Canvas c, int w, int h) {
 			if ((artKey instanceof PlayableItem pi) && ((art == null) || !Deck.isMusic(pi))) { // radyo: öbür ekranlardaki gibi yuvarlak logo
-				c.drawColor(0xFF0B1224);
+				c.drawColor(ak(0xFF0B1224));
 				float x = w / 2f, y = h / 2f, q = Math.min(w, h) * 0.36f;
 				p.setShader(null);
 				p.setStyle(Paint.Style.STROKE);
 				p.setStrokeWidth(q * 0.018f);
-				p.setColor(0x4038BDF8);
+				p.setColor(ak(0x4038BDF8));
 				c.drawCircle(x, y, q * 1.3f, p);
-				p.setColor(0x7338BDF8);
+				p.setColor(ak(0x7338BDF8));
 				c.drawCircle(x, y, q * 1.15f, p);
 				p.setStyle(Paint.Style.FILL);
 				Deck.disc(c, p, pi, x, y, q, 1f, false, this);
@@ -32687,7 +33005,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				p.setStyle(Paint.Style.FILL);
 				return;
 			}
-			c.drawColor(mix(accent, 0xFF0B1020, 0.72f)); // düz renk: geçişler araçta kare kare bozuluyordu
+			c.drawColor(mix(accent, ak(0xFF0B1020), 0.72f)); // düz renk: geçişler araçta kare kare bozuluyordu
 			float cx = w / 2f, lab = Math.min(w, h) * 0.075f;
 			float bw, bh, ratio = 1f;
 			if (art != null) {
@@ -32721,7 +33039,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				}
 				c.restore();
 			} else {
-				p.setColor(mix(accent, 0xFF0B1020, 0.4f)); // gece göz almasın
+				p.setColor(mix(accent, ak(0xFF0B1020), 0.4f)); // gece göz almasın
 				c.drawRoundRect(r, rad, rad, p);
 				LineIcon ic = new LineIcon(label.contains("RADYO") ? IC_RADIO : IC_MUSIC, 0xFFFFFFFF, Math.max(2, (int) (dw * 0.02f)));
 				int q = (int) (dw * 0.2f);
@@ -32748,7 +33066,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (w == 0 || h == 0) return;
 			float t = (SystemClock.uptimeMillis() - t0) / 1000f;
 			if (plain) {
-				c.drawColor(0xFF070B18);
+				c.drawColor(ak(0xFF070B18));
 				if (wait != null) {
 					boolean up = h > w;
 					float bs = up ? w * (Deck.arcOn ? 0.62f : 0.9f) : h, r0 = bs * 0.15f, wy = (up && Deck.arcOn) ? Deck.heroY(w, h) - bs * 0.06f : h * 0.42f;
@@ -33527,7 +33845,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	/** En yakın benzin istasyonları: Haritalar'da bulunduğun yerin çevresi. */
 	static void openFuelStatic(MainActivityDelegate a) {
 		if (SeyirMap.enabled(a)) { // Seyir Harita: yakındaki benzinlikler listesi
-			boolean ark = THEME_LAYOUT[themeId] == L_ARK;
+			boolean ark = arkish();
 			SeyirMap.near = ark ? "Benzinlik" : ""; // sayfa ilk kez açılıyorsa arama kutusu yerine bekleme ekranıyla başlasın
 			SeyirMap.show(a, null);
 			if (ark) SeyirMap.now("window.seyirWait&&seyirWait('Benzinlik')");
@@ -33671,7 +33989,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		static boolean show(MainActivityDelegate a) {
 			try {
-				if ((THEME_LAYOUT[themeId] != L_ARK) || !(a.findViewById(android.R.id.content) instanceof FrameLayout fl)) return false;
+				if ((!arkish()) || !(a.findViewById(android.R.id.content) instanceof FrameLayout fl)) return false;
 				build(a, fl);
 				return true;
 			} catch (Throwable ex) {
@@ -33698,7 +34016,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			LinearLayout root = new LinearLayout(ctx);
 			root.setTag(TAG);
 			root.setOrientation(up ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-			root.setBackgroundColor(0xFF070B18);
+			root.setBackgroundColor(ak(0xFF070B18));
 			root.setClickable(true);
 			root.setElevation(24 * d);
 			LinearLayout rail = new LinearLayout(ctx);
@@ -33737,14 +34055,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			LinearLayout br = new LinearLayout(ctx);
 			br.setOrientation(low ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
 			int bh = (int) ((low ? 58 : 68) * d);
-			if (car != null) br.addView(Phone.pill(ctx, d, IC_CAR, low ? "Götür" : "Arabama götür", low ? 18 : 21, 0xFF38BDF8, 0, 0xFF07101F, v -> go(a, car)),
+			if (car != null) br.addView(Phone.pill(ctx, d, IC_CAR, low ? "Götür" : "Arabama götür", low ? 18 : 21, ak(0xFF38BDF8), 0, ak(0xFF07101F), v -> go(a, car)),
 					low ? new LinearLayout.LayoutParams(0, bh, 1f) : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, bh));
 			var sl = low ? new LinearLayout.LayoutParams(0, bh, 1.1f) : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (60 * d));
 			if (car != null) {
 				if (low) sl.leftMargin = (int) (10 * d);
 				else sl.topMargin = (int) (10 * d);
 			}
-			br.addView(Phone.pill(ctx, d, IC_ADD, low ? "Kaydet" : "Burayı kaydet", low ? 17 : 19, 0xFF1A2440, 0x807DB4E6, 0xFFFFFFFF, v -> {
+			br.addView(Phone.pill(ctx, d, IC_ADD, low ? "Kaydet" : "Burayı kaydet", low ? 17 : 19, 0xFF1A2440, ak(0x807DB4E6), 0xFFFFFFFF, v -> {
 				if (car == null) {
 					Park.save(ctx, true);
 					build(a, fl);
@@ -33869,10 +34187,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				float w = getWidth(), h = getHeight(), cx = w / 2, cy = h / 2, r = Math.min(w, h) * 0.38f, u = r / 200f;
 				p.setStyle(Paint.Style.STROKE);
 				p.setStrokeWidth(1.5f * u);
-				p.setColor(0x4D38BDF8);
+				p.setColor(ak(0x4D38BDF8));
 				c.drawCircle(cx, cy, r * 1.1f, p);
 				p.setStrokeWidth(2.5f * u);
-				p.setColor(0x8038BDF8);
+				p.setColor(ak(0x8038BDF8));
 				p.setPathEffect(new android.graphics.DashPathEffect(new float[]{6 * u, 14 * u}, 0));
 				c.drawCircle(cx, cy, r * 1.21f, p);
 				p.setPathEffect(null);
@@ -33914,7 +34232,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						path.lineTo(cx, cy - r * 0.49f);
 						path.lineTo(cx - r * 0.21f, cy - r * 0.39f);
 						path.close();
-						p.setColor(0xFF38BDF8);
+						p.setColor(ak(0xFF38BDF8));
 						c.drawPath(path, p);
 						c.restore();
 					} else if (!dir && (out[0] >= 15)) sub += a.isCarActivity() ? " · yön için ilerle" : "";
@@ -34021,24 +34339,24 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					p.setStyle(Paint.Style.STROKE);
 					p.setStrokeWidth(4 * d);
 					p.setStrokeCap(Paint.Cap.ROUND);
-					p.setColor(0xFF38BDF8);
+					p.setColor(ak(0xFF38BDF8));
 					p.setPathEffect(new android.graphics.DashPathEffect(new float[]{1, 10 * d}, 0));
 					c.drawLine(bx, by, ax, ay, p);
 					p.setPathEffect(null);
 				}
 				p.setStyle(Paint.Style.FILL);
 				if (me != null) {
-					p.setColor(0x4038BDF8);
+					p.setColor(ak(0x4038BDF8));
 					c.drawCircle(bx, by, 18 * d, p);
 					p.setColor(0xFFFFFFFF);
 					c.drawCircle(bx, by, 10 * d, p);
-					p.setColor(0xFF38BDF8);
+					p.setColor(ak(0xFF38BDF8));
 					c.drawCircle(bx, by, 7.5f * d, p);
 				}
 				if (car != null) {
 					p.setColor(0xFFFFFFFF);
 					c.drawCircle(ax, ay, 21 * d, p);
-					p.setColor(0xFF6D4FE0);
+					p.setColor(ak(0xFF6D4FE0));
 					c.drawCircle(ax, ay, 18.5f * d, p);
 					int k = (int) (11 * d);
 					ic.setBounds((int) ax - k, (int) ay - k, (int) ax + k, (int) ay + k);
@@ -34378,7 +34696,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 		}
 
-		private static void onLoc(Location l) {
+		private static long calmT;
+
+		/** Süzülmüş hız: bütün göstergeler bunu kullanır (aynı ölçüm iki yerden gelirse bir kez sayılır). */
+		static float calm(Location l) {
+			if (l.getTime() == calmT) return speedKmh;
+			calmT = l.getTime();
 			float sp = l.hasSpeed() ? l.getSpeed() * 3.6f : 0f;
 			// Dururken GPS 1-9 km/s gibi oynuyor: belirsizlik kadar küçük hız 0 sayılır, kalkışta iki ölçüm beklenir
 			float acc = (l.hasSpeedAccuracy() ? l.getSpeedAccuracyMetersPerSecond() * 3.6f : 2.5f);
@@ -34386,6 +34709,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			slowN = (sp == 0) ? 0 : slowN + 1;
 			if ((speedKmh == 0) && (sp < 15) && (slowN < 2)) sp = 0;
 			speedKmh = sp;
+			return sp;
+		}
+
+		private static void onLoc(Location l) {
+			float sp = calm(l);
 			if (l.hasAltitude()) altitude = (float) l.getAltitude();
 			if (l.hasBearing() && (sp > 5)) bearing = l.getBearing();
 			boolean firstFix = Double.isNaN(lat);
@@ -35192,12 +35520,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						p.setColor(0x8C94A3B8);
 						c.drawLine(x0 + w * 0.06f, yy, b.right - w * 0.05f, yy, p);
 						p.setStyle(Paint.Style.FILL);
-						p.setColor(new int[]{0xD93B82F6, 0xD922D3EE, 0xD9A78BFA}[k]);
+						p.setColor(new int[]{0xD93B82F6, 0xD922D3EE, ak(0xD9A78BFA)}[k]);
 						c.drawCircle(x0 + w * (0.15f + 0.14f * ((k * 2) % 3)), yy, 7 * d, p);
 					}
 				}
 				case 8 -> { // Uygulamalar: renkli uygulama kareleri
-					int[] cols = {0xFFEF4444, 0xFFF97316, 0xFFFACC15, 0xFF22C55E, 0xFF22D3EE, 0xFF3B82F6, 0xFFA78BFA, 0xFFF472B6, 0xFFE5E7EB};
+					int[] cols = {0xFFEF4444, 0xFFF97316, 0xFFFACC15, 0xFF22C55E, 0xFF22D3EE, 0xFF3B82F6, ak(0xFFA78BFA), 0xFFF472B6, 0xFFE5E7EB};
 					float sz = h * 0.2f, gp = h * 0.08f;
 					float sx = b.right - 3 * sz - 2 * gp - w * 0.06f, sy = cy - 1.5f * sz - gp;
 					for (int k = 0; k < 9; k++) {
