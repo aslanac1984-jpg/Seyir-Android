@@ -19437,7 +19437,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				return w * 0.13f + w * 0.2f * (float) Math.sqrt(Math.max(0f, 1f - k * k));
 			}
 
-			private final Runnable hold = () -> {
+			private final Runnable hold = this::onHold;
+
+			private void onHold() {
 				int i = at(downY);
 				if (drag || (i < 0)) return;
 				held = true;
@@ -19450,7 +19452,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					SeyirMap.speak("Sohbet silindi");
 					build(a);
 				});
-			};
+			}
 
 			private int at(float y) {
 				int i = Math.round(arcPos + (y - getHeight() / 2f) / Math.max(1f, step()));
