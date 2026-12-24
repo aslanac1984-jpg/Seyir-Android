@@ -11690,7 +11690,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				Deck.cover(a, "Favoriler");
 				a.showFragment(R.id.favorites_fragment);
 			}
-			case 5 -> a.showFragment(R.id.playlists_fragment);
+			case 5 -> {
+				Deck.section = "any";
+				Deck.cover(a, "Listeler");
+				a.showFragment(R.id.playlists_fragment);
+			}
 			case 6 -> openAssistant(a);
 			case 8 -> openPhoneApps(a);
 			case 9 -> Deck.openSection(a, "music");
@@ -16038,7 +16042,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				boolean webMin = show && isWeb(f);
 				if (home0) Deck.browseOff = false;
 				boolean arcU = (Deck.arcOn || Deck.loading) && video && !home0 && !isWeb(f); // Ark kanal ekranı: alt çubuk yok
-				boolean brU = show && !video && !isWeb(f) && Deck.browsing(); // Ark listeleri: solda (dikeyde altta) düğmeler, kendi oynatıcısı
+				boolean seU = show && !video && (f instanceof SettingsFragment) && arkish() && !SidePanel.on;
+				OldSet.fit(f, seU, fl.getHeight() > fl.getWidth(), d);
+				boolean brU = seU || show && !video && !isWeb(f) && Deck.browsing(); // Ark listeleri: solda (dikeyde altta) düğmeler, kendi oynatıcısı
 				boolean barShow = show && !webMin && !arcU && !brU;
 				boolean browser = show && WebBar.isBrowser(a, f);
 				wbar.update(browser);
@@ -25588,6 +25594,206 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		});
 	}
 
+	/** Oynatıcının ayrıntılı ayar listesi (SettingsFragment) Seyir görünümünde: renkli levhalar, aç/kapa düğmeleri. */
+	public static void seyirPrefs(SettingsFragment f, androidx.recyclerview.widget.RecyclerView l) {
+		try {
+			OldSet.attach(f, l);
+		} catch (Throwable ex) {
+			Guard.log("ayar-liste", ex);
+		}
+	}
+
+	static final class OldSet {
+		private static int theme;
+
+		static void attach(SettingsFragment f, androidx.recyclerview.widget.RecyclerView l) {
+			theme = -1;
+			if (!arkish()) return;
+			float d = l.getResources().getDisplayMetrics().density;
+			l.setVerticalScrollBarEnabled(false);
+			l.setClipToPadding(false);
+			l.addOnChildAttachStateChangeListener(new androidx.recyclerview.widget.RecyclerView.OnChildAttachStateChangeListener() {
+				@Override
+				public void onChildViewAttachedToWindow(@NonNull View v) {
+					if (!(v instanceof ViewGroup r)) return;
+					style(r, d);
+					// Satır kendini yenileyince (koşullu ayarlar) yeniden giydir
+					r.setOnHierarchyChangeListener(new ViewGroup.OnHierarchyChangeListener() {
+						private boolean wait;
+
+						@Override
+						public void onChildViewAdded(View p, View c) {
+							if (wait) return;
+							wait = true;
+							r.post(() -> {
+								wait = false;
+								style(r, d);
+							});
+						}
+
+						@Override
+						public void onChildViewRemoved(View p, View c) {
+						}
+					});
+				}
+
+				@Override
+				public void onChildViewDetachedFromWindow(@NonNull View v) {
+				}
+			});
+			// Başlık listenin ilk satırının üstünde, listeyle birlikte kayar
+			Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
+			tp.setTypeface(Typeface.DEFAULT_BOLD);
+			tp.setColor(0xFFFFFFFF);
+			tp.setTextSize(28 * d);
+			l.addItemDecoration(new androidx.recyclerview.widget.RecyclerView.ItemDecoration() {
+				@Override
+				public void getItemOffsets(@NonNull Rect o, @NonNull View v, @NonNull androidx.recyclerview.widget.RecyclerView p,
+						@NonNull androidx.recyclerview.widget.RecyclerView.State st) {
+					o.set(0, (p.getChildAdapterPosition(v) == 0) ? (int) (64 * d) : 0, 0, 0);
+				}
+
+				@Override
+				public void onDraw(@NonNull Canvas c, @NonNull androidx.recyclerview.widget.RecyclerView p,
+						@NonNull androidx.recyclerview.widget.RecyclerView.State st) {
+					if (p.getChildCount() == 0) return;
+					View v = p.getChildAt(0);
+					if (p.getChildAdapterPosition(v) != 0) return;
+					c.drawText(String.valueOf(f.getTitle()), v.getLeft() + 6 * d, v.getTop() - 20 * d, tp);
+				}
+			});
+		}
+
+		/** Kenar boşlukları: yatayda solda, dikeyde altta Geri / Ana sayfa / mikrofon düğmeleri var. */
+		static void fit(ActivityFragment f, boolean show, boolean up, float d) {
+			try {
+				if (!show || !(f.getView() instanceof androidx.recyclerview.widget.RecyclerView l)) return;
+				int pl = (int) ((up ? 14 : 92) * d), pr = (int) (14 * d), pb = (int) ((up ? 92 : 14) * d);
+				if ((l.getPaddingLeft() != pl) || (l.getPaddingRight() != pr) || (l.getPaddingBottom() != pb)) l.setPadding(pl, 0, pr, pb);
+				if (theme == themeId) return;
+				theme = themeId;
+				Kristal.back(l);
+				for (int i = 0; i < l.getChildCount(); i++) if (l.getChildAt(i) instanceof ViewGroup r) style(r, d);
+			} catch (Throwable ex) {
+				Guard.log("ayar-liste-yer", ex);
+			}
+		}
+
+		private static void style(ViewGroup r, float d) {
+			try {
+				if (r.getChildCount() < 3) return;
+				int acc = ak(0xFF38BDF8);
+				boolean vis = r.getVisibility() == View.VISIBLE;
+				if (r.getLayoutParams() instanceof ViewGroup.MarginLayoutParams m) {
+					int mb = vis ? (int) (8 * d) : 0;
+					if ((m.bottomMargin != mb) || (m.leftMargin != 0)) {
+						m.setMargins(0, 0, 0, mb);
+						r.setLayoutParams(m);
+					}
+				}
+				if (!vis) return;
+				r.setBackground(Phone.shape(ak(0xFF19223A), 0x26FFFFFF, 24 * d, d));
+				r.setPadding((int) (18 * d), (int) (12 * d), (int) (16 * d), (int) (12 * d));
+				if (r.getChildAt(0) instanceof ImageView ic) ic.setColorFilter(acc);
+				if (r.getChildAt(1) instanceof TextView t) {
+					t.setTextColor(0xFFFFFFFF);
+					t.setTextSize(18);
+					t.setTypeface(Typeface.DEFAULT_BOLD);
+					t.setPadding(0, t.getPaddingTop(), (int) (10 * d), t.getPaddingBottom());
+				}
+				if (r.getChildAt(2) instanceof TextView t) {
+					t.setTextColor(0xA6FFFFFF);
+					t.setTextSize(14);
+					t.setPadding(0, t.getPaddingTop(), (int) (10 * d), t.getPaddingBottom());
+				}
+				for (int i = 3; i < r.getChildCount(); i++) {
+					View v = r.getChildAt(i);
+					if (v instanceof android.widget.CheckBox b) {
+						b.setBackground(null);
+						b.setButtonTintList(null);
+						b.setButtonDrawable(new SwIc(d));
+					} else if (v instanceof android.widget.EditText e) {
+						e.setTextColor(0xFFFFFFFF);
+						e.setHintTextColor(0x80FFFFFF);
+						e.setTextSize(17);
+						e.setBackground(Phone.shape(ak(0xFF121A2E), 0x40FFFFFF, 14 * d, d));
+						e.setPadding((int) (14 * d), (int) (9 * d), (int) (14 * d), (int) (9 * d));
+						e.setMinWidth((int) (72 * d));
+					} else if (v instanceof android.widget.SeekBar b) {
+						b.setProgressTintList(android.content.res.ColorStateList.valueOf(acc));
+						b.setThumbTintList(android.content.res.ColorStateList.valueOf(acc));
+						b.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0x66FFFFFF));
+					} else if (v instanceof ImageView im) {
+						im.setBackground(null);
+						im.setColorFilter(acc);
+					}
+				}
+			} catch (Throwable ex) {
+				Guard.log("ayar-satir-giydir", ex);
+			}
+		}
+
+		/** Onay kutusunun yerine aç / kapa düğmesi. */
+		private static final class SwIc extends Drawable {
+			private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+			private final float d;
+			private boolean chk;
+
+			SwIc(float d) {
+				this.d = d;
+			}
+
+			@Override
+			public void draw(@NonNull Canvas c) {
+				Rect b = getBounds();
+				float w = Math.min(b.width(), 60 * d), h = Math.min(b.height(), 34 * d), r = h / 2f;
+				float x = b.exactCenterX() - w / 2f, y = b.exactCenterY() - r;
+				p.setColor(chk ? ak(0xFF38BDF8) : ak(0xFF33405F));
+				c.drawRoundRect(x, y, x + w, y + h, r, r, p);
+				p.setColor(0xFFFFFFFF);
+				c.drawCircle(chk ? (x + w - r) : (x + r), y + r, r * 0.8f, p);
+			}
+
+			@Override
+			public boolean isStateful() {
+				return true;
+			}
+
+			@Override
+			protected boolean onStateChange(@NonNull int[] st) {
+				boolean n = false;
+				for (int s : st) if (s == android.R.attr.state_checked) n = true;
+				if (n == chk) return false;
+				chk = n;
+				invalidateSelf();
+				return true;
+			}
+
+			@Override
+			public int getIntrinsicWidth() {
+				return (int) (60 * d);
+			}
+
+			@Override
+			public int getIntrinsicHeight() {
+				return (int) (34 * d);
+			}
+
+			@Override
+			public void setAlpha(int a) {
+			}
+
+			@Override
+			public void setColorFilter(@Nullable android.graphics.ColorFilter f) {
+			}
+
+			@Override
+			public int getOpacity() {
+				return android.graphics.PixelFormat.TRANSLUCENT;
+			}
+		}
+	}
+
 	// ---- Ayarlar (Ark): bölümler solda yayda, seçilenin ayarları sağda ----
 	static final class SetArk {
 		private static final String TAG = "seyir_set";
@@ -25705,12 +25911,25 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				link(ctx, d, lst, "Seyir izinleri", "Hangi izin verildi, hangisi eksik: tek dokunuşla aç", () -> Perms.show(a));
 				link(ctx, d, lst, "Telefon uygulamaları için izinler", "Araçta telefon uygulamalarını açmak için gereken izinleri sırayla verir", () -> Drive.mirrorPermissions(a));
 			} else if ("#adv".equals(KEYS[sel])) {
-				link(ctx, d, lst, "Fermata ayarları", "Video, ses, tuşlar ve oynatıcı motorları (eski liste düzeni)", () -> {
+				link(ctx, d, lst, "Oynatıcı ayarları", "Video, ses, tuşlar ve oynatıcı motorları", () -> {
 					fl.removeView(root);
 					a.showFragment(R.id.settings_fragment);
 				});
 				String res = homePrefs(ctx).getString("car_res", "");
 				link(ctx, d, lst, "Seyir Auto sürümü", "Sürüm " + me.aap.fermata.BuildConfig.VERSION_NAME + (res.isEmpty() ? "" : "  ·  Araç ekranı: " + res), null);
+				link(ctx, d, lst, "Hakkında", "Seyir Auto, Andrey Pavlenko'nun açık kaynaklı Fermata Auto uygulaması üzerine yapılmıştır. Değiştirilmiş bir sürümdür, garantisi yoktur.", null);
+				link(ctx, d, lst, "Kaynak kod ve lisans", "GNU GPL sürüm 3  ·  github.com/aslanac1984-jpg/Seyir-Android", () -> {
+					if (a.isCarActivity()) {
+						Toast.makeText(ctx, "Bu sayfa telefonda açılır", Toast.LENGTH_LONG).show();
+						return;
+					}
+					try {
+						ctx.startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/aslanac1984-jpg/Seyir-Android/tree/arka-ekran"))
+								.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+					} catch (Throwable ex) {
+						Guard.log("hakkinda", ex);
+					}
+				});
 			} else {
 				var set = find(a, KEYS[sel]);
 				if (set != null) for (Object o : set.seyirPrefs()) {
@@ -33815,6 +34034,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		static boolean browseOff;
 		private static FrameLayout bRoot;
 		private static ChannelGrid bGrid;
+		private static TextView bEmpty; // liste boşsa ortadaki yazı
 		private static TextView bTitle;
 		private static String bKey = "";
 		private static boolean bOk, bRows, bBuiltRows;
@@ -33841,6 +34061,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					buildBrowse(a, fl, bottom);
 				} else bGrid.setItems(bItems);
 				bTitle.setText(name);
+				bEmpty.setVisibility(View.GONE);
 				bRoot.setVisibility(View.VISIBLE);
 				coverUntil = SystemClock.uptimeMillis() + 900;
 				fl.postDelayed(fl::requestLayout, 950);
@@ -33890,6 +34111,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 							bRows = rows;
 							bItems = ps;
 							bOk = true;
+							if (bEmpty != null) bEmpty.setVisibility(ps.isEmpty() ? View.VISIBLE : View.GONE);
 							fl.post(() -> bKeep = -1);
 							if ((bGrid != null) && (bBuiltRows == rows)) {
 								bGrid.setItems(ps);
@@ -34099,6 +34321,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			int foot = bottom + (int) ((up ? 86 : 12) * d); // dikeyde altta Geri / Ana sayfa / mikrofon sırası
 			gl.setMargins((int) ((up ? 16 : 88) * d), (int) (70 * d), (int) (16 * d), foot);
 			bRoot.addView(bGrid, gl);
+			bEmpty = label(ctx, "Burada henüz bir şey yok", 24 * u, 0xB3FFFFFF, false);
+			bEmpty.setGravity(Gravity.CENTER);
+			bEmpty.setVisibility((bOk && bItems.isEmpty()) ? View.VISIBLE : View.GONE);
+			bRoot.addView(bEmpty, new FrameLayout.LayoutParams(gl));
 			bBar = browseBar(ctx, u, d, up);
 			var bbl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (92 * u), Gravity.BOTTOM);
 			bbl.setMargins((int) ((up ? 12 : 88) * d), 0, (int) (12 * d), foot);
