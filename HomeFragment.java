@@ -4163,14 +4163,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (want && (ov == null)) {
 				View v = new View(fl.getContext());
 				v.setTag("seyir_night");
-				v.setBackgroundColor((themeId == T_KRISTAL) ? 0x26000000 : 0x55000000);
+				v.setBackgroundColor((themeId == T_KRISTAL) ? 0x14000000 : 0x55000000);
 				v.setClickable(false);
 				v.setFocusable(false);
 				v.setElevation(500 * fl.getResources().getDisplayMetrics().density);
 				fl.addView(v, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 			} else if (!want && (ov != null)) fl.removeView(ov);
 			else if (ov != null) {
-				ov.setBackgroundColor((themeId == T_KRISTAL) ? 0x26000000 : 0x55000000); // Kristal zaten koyu: az karart
+				ov.setBackgroundColor((themeId == T_KRISTAL) ? 0x14000000 : 0x55000000); // Kristal zaten koyu: az karart
 				ov.bringToFront();
 			}
 		}
@@ -5111,6 +5111,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 		}
 		if (npBars != null) npBars.setPlaying(playing);
+		if (Kristal.playing != playing) {
+			Kristal.playing = playing;
+			if (krDial != null) krDial.invalidate();
+		}
 		updateDash();
 		t = t.replaceFirst("(?i)\\.(mp3|m4a|flac|ogg|opus|wav|aac|wma)$", "").replaceFirst("^\\d+\\.\\s+", "");
 		if (!t.contentEquals(npTitle.getText())) npTitle.setText(t);
@@ -9583,7 +9587,23 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	}
 
 	static final class Kristal {
-		static final int[] COLS = {0xFF45C4B8, 0xFF6D95EE, 0xFFDBA052, 0xFFB47AE0, 0xFF62BE80, 0xFFE0719D, 0xFFE07A5F, 0xFF8F97B8};
+		static final int[] COLS = {0xFF35DCCB, 0xFF6A9BFF, 0xFFF5AF4B, 0xFFC27BFA, 0xFF55DA88, 0xFFFA6BA6, 0xFFFB7857, 0xFF9CACE0};
+		/** Bir şey çalıyor: kristaller ışıldar. */
+		static volatile boolean playing;
+
+		/** Işıldama 0..1: ışık k boyunca dolaşır (k: sıra). Sürerken daha yavaş ve hafif. */
+		static float glow(float k) {
+			if (!playing) return 0;
+			boolean still = Extra.speedKmh < 3;
+			double t = SystemClock.uptimeMillis() / 1000.0 * (still ? 1 : 0.45);
+			double a = Math.pow(0.5 + 0.5 * Math.sin(t * 3.4 - k * 0.62), 3), b = Math.pow(Math.max(0, Math.sin(t * 5.6 + k * 0.17)), 8);
+			return (float) Math.min(1, (0.75 * a + 0.4 * b) * (still ? 1 : 0.5));
+		}
+
+		/** Işıldarken yenileme aralığı (ms). */
+		static int step() {
+			return (Extra.speedKmh < 3) ? 55 : 140;
+		}
 		private static final int DK = 0xFF150F2C, WH = 0xFFFFFFFF;
 
 		static int mix(int a, int b, float t) {
@@ -9643,7 +9663,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		/** Listelerdeki küçük / büyük taş: kenarları ışık alır; içi (k oranında) boş yüz. a: saydamlık. */
 		static void stone(Canvas c, Paint p, Path t, float x, float y, float r, float k, int col, int a, boolean on) {
 			float w = r * 0.94f, h = r * 1.06f;
-			int b = mix(col, DK, on ? 0.05f : 0.22f);
+			int b = mix(col, DK, on ? 0f : 0.08f);
 			p.setStyle(Paint.Style.FILL);
 			for (int i = 0; i < 6; i++) {
 				int j = (i + 1) % 6;
@@ -9806,7 +9826,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					iy[i] = cy + HY[i] * h * k;
 				}
 				p.setStyle(Paint.Style.FILL);
-				int b = mix(col, DK, 0.22f);
+				int b = mix(col, DK, 0.06f);
 				for (int i = 0; i < 6; i++) {
 					int j = (i + 1) % 6;
 					float mx = (ox[i] + ox[j]) / 2, my = (oy[i] + oy[j]) / 2;
@@ -9821,7 +9841,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					out[2 * i] = ox[i];
 					out[2 * i + 1] = oy[i];
 				}
-				poly(c, p, t, mix(col, DK, 0.50f), in);
+				poly(c, p, t, mix(col, DK, 0.42f), in);
 				poly(c, p, t, 0x1AFFFFFF, ix[5], iy[5], ix[0], iy[0], ix[0] + (ix[1] - ix[0]) * 0.45f, iy[0] + (iy[1] - iy[0]) * 0.45f,
 						ix[4], iy[4] + (iy[5] - iy[4]) * 0.35f);
 				p.setStyle(Paint.Style.STROKE);
@@ -9847,7 +9867,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		/** Hız: çevresindeki kristaller hız arttıkça sırayla yanar; hız sınırı biliniyorsa levhası altta. */
 		static final class Dial extends View {
-			private static final int[] CL = {0xFF45C4B8, 0xFF5FB0D8, 0xFF7F92EE, 0xFFA980E6, 0xFFD873B4, 0xFFE58A6A, 0xFFECB45C};
+			private static final int[] CL = {0xFF35DCCB, 0xFF4FC3F5, 0xFF7D98FF, 0xFFB27DFA, 0xFFF26CC0, 0xFFFB8462, 0xFFFFC04F};
 			private static final int M = 27;
 			static final float OUT = 1.36f;
 			private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), tp = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -9879,16 +9899,19 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				return cy - r * (float) Math.cos(Math.toRadians(a));
 			}
 
-			private void crystal(Canvas c, float cx, float cy, float R, int k, boolean on, boolean over) {
+			/** lit: 0 sönük, 1 yanık, 1'den fazlası ışıldıyor. */
+			private void crystal(Canvas c, float cx, float cy, float R, int k, float lit, boolean over) {
 				float a = -132 + 264f * k / (M - 1), l = R * ((k % 2 == 0) ? 0.33f : 0.24f), w = 4.3f, r0 = R * 0.99f, r1 = R + l * 0.64f, r2 = R + l * 0.55f;
-				int g = over ? 0xFFE8503C : CL[k * 7 / M];
-				if (!on) g = mix(CL[k * 7 / M], DK, 0.58f);
+				float q = Math.min(1, lit), z = Math.max(0, lit - 1) * 0.55f;
+				int g = mix(CL[k * 7 / M], DK, 0.40f * (1 - q));
+				if (over && (lit >= 1)) g = 0xFFF0523C;
+				if (z > 0) g = mix(g, WH, z);
 				float ax = x(cx, r0, a - w), ay = y(cy, r0, a - w), bx = x(cx, r1, a - w * 0.82f), by = y(cy, r1, a - w * 0.82f),
 						tx = x(cx, R + l, a), ty = y(cy, R + l, a), dx = x(cx, r1, a + w * 0.82f), dy = y(cy, r1, a + w * 0.82f),
 						ex = x(cx, r0, a + w), ey = y(cy, r0, a + w), zx = x(cx, r0, a), zy = y(cy, r0, a), ux = x(cx, r2, a), uy = y(cy, r2, a);
-				poly(c, p, t, mix(g, WH, on ? 0.30f : 0.06f), ax, ay, bx, by, ux, uy, zx, zy);
+				poly(c, p, t, mix(g, WH, 0.10f + 0.22f * q), ax, ay, bx, by, ux, uy, zx, zy);
 				poly(c, p, t, mix(g, DK, 0.18f), zx, zy, ux, uy, dx, dy, ex, ey);
-				poly(c, p, t, mix(g, WH, on ? 0.6f : 0.12f), bx, by, tx, ty, ux, uy);
+				poly(c, p, t, mix(g, WH, 0.20f + 0.42f * q), bx, by, tx, ty, ux, uy);
 				poly(c, p, t, g, tx, ty, dx, dy, ux, uy);
 			}
 
@@ -9911,7 +9934,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						poly(b, p, t, 0xFF352A62, x(cx, R * 0.98f, a - 5), y(cy, R * 0.98f, a - 5), x(cx, R + l * 0.62f, a - 4), y(cy, R + l * 0.62f, a - 4),
 								x(cx, R + l, a), y(cy, R + l, a), x(cx, R + l * 0.62f, a + 4), y(cy, R + l * 0.62f, a + 4), x(cx, R * 0.98f, a + 5), y(cy, R * 0.98f, a + 5));
 					}
-					for (int k = 0; k < M; k++) crystal(b, cx, cy, R, k, false, false);
+					for (int k = 0; k < M; k++) crystal(b, cx, cy, R, k, 0, false);
 					p.setColor(0xFF0F0B24);
 					b.drawCircle(cx, cy, R, p);
 				}
@@ -9922,7 +9945,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					postInvalidateDelayed(33);
 				} else shown = target;
 				boolean over = Extra.overLimit(target);
-				if (shown > 0.5f) for (int k = 0; (k < M) && (k * 240f / (M - 1) <= shown); k++) crystal(c, cx, cy, R, k, true, over);
+				boolean play = playing;
+				for (int k = 0; k < M; k++) {
+					boolean on = (shown > 0.5f) && (k * 240f / (M - 1) <= shown);
+					if (!on && !play) continue;
+					// Çalarken ışık alttan yukarı, iki yandan dolaşır
+					float g = play ? glow(Math.min(k, M - 1 - k)) : 0;
+					crystal(c, cx, cy, R, k, on ? 1 + g : g * 1.45f, over);
+				}
+				if (play) postInvalidateDelayed(step());
 				p.setStyle(Paint.Style.STROKE);
 				p.setStrokeWidth(R * 0.02f);
 				p.setColor(over ? 0xFFFF8A78 : 0xFFCDB6FF);
@@ -9979,7 +10010,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				bmp = null;
 			}
 
-			private void spike(Canvas c, float x, float y, float w, float h, int col, float ang) {
+			private static void spike(Canvas c, Paint p, Path t, float x, float y, float w, float h, int col, float ang) {
 				c.save();
 				c.rotate(ang, x, y);
 				float l = x - w / 2, r = x + w / 2, m0 = x - w * 0.02f, m1 = x + w * 0.06f, my = y - h * 0.6f;
@@ -9990,11 +10021,22 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				c.restore();
 			}
 
-			private void cluster(Canvas c, float x, float y, int col, float s) {
-				p.setColor((0x14 << 24) | (col & 0xFFFFFF)); // çevresindeki ışık: üç düz halka
-				for (float q = 1.3f; q > 0.5f; q -= 0.35f) c.drawCircle(x, y - s * 0.45f, s * q, p);
+			/** lit: ışıldama 0..1. */
+			static void cluster(Canvas c, Paint p, Path t, float x, float y, int col, float s, float lit) {
+				p.setStyle(Paint.Style.FILL);
+				p.setColor(((0x1E + (int) (0x30 * lit)) << 24) | (col & 0xFFFFFF)); // çevresindeki ışık: üç düz halka
+				for (float q = 1.3f + 0.25f * lit; q > 0.5f; q -= 0.35f) c.drawCircle(x, y - s * 0.45f, s * q, p);
 				float[][] q = {{-0.42f, 0.62f, 0.24f, -24}, {0.44f, 0.58f, 0.22f, 26}, {-0.2f, 0.86f, 0.27f, -10}, {0.24f, 0.8f, 0.25f, 12}, {0.02f, 1.1f, 0.3f, 1}};
-				for (float[] k : q) spike(c, x + k[0] * s * 0.7f, y + s * 0.1f, k[2] * s, k[1] * s, col, k[3]);
+				int k2 = mix(col, WH, 0.10f + 0.40f * lit);
+				for (float[] k : q) spike(c, p, t, x + k[0] * s * 0.7f, y + s * 0.1f, k[2] * s, k[1] * s, k2, k[3]);
+			}
+
+			/** x, y, renk sırası, boy. */
+			float[][] clusters(int w, int h) {
+				float s = Math.min(w, h) / 640f;
+				if (h > w) return new float[][]{{w * 0.10f, h - 6 * s, 3, 74 * s}, {w * 0.90f, h - 6 * s, 0, 74 * s}};
+				return new float[][]{{cx - w * 0.135f, floor - 7 * s, 3, 46 * s}, {cx + w * 0.135f, floor - 7 * s, 0, 50 * s},
+						{cx - w * 0.06f, floor - 4 * s, 1, 28 * s}, {cx + w * 0.07f, floor - 4 * s, 5, 30 * s}};
 			}
 
 			private void paint(Canvas c, int w, int h) {
@@ -10047,15 +10089,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				float s = Math.min(w, h) / 640f;
 				poly(c, p, t, 0xFF0D0A20, -9, floor, w * 0.12f, floor - 16 * s, w * 0.25f, floor - 4 * s, w * 0.38f, floor - 14 * s, w * 0.5f, floor - 2 * s,
 						w * 0.63f, floor - 12 * s, w * 0.78f, floor, w * 0.9f, floor - 15 * s, w + 9, floor - 3 * s, w + 9, h + 9, -9, h + 9);
-				if (up) {
-					cluster(c, w * 0.10f, h - 6 * s, COLS[3], 74 * s);
-					cluster(c, w * 0.90f, h - 6 * s, COLS[0], 74 * s);
-				} else {
-					cluster(c, cx - w * 0.135f, floor - 7 * s, COLS[3], 46 * s);
-					cluster(c, cx + w * 0.135f, floor - 7 * s, COLS[0], 50 * s);
-					cluster(c, cx - w * 0.06f, floor - 4 * s, COLS[1], 28 * s);
-					cluster(c, cx + w * 0.07f, floor - 4 * s, COLS[5], 30 * s);
-				}
+				for (float[] q : clusters(w, h)) cluster(c, p, t, q[0], q[1], COLS[(int) q[2]], q[3], 0);
 			}
 
 			@Override
@@ -10090,13 +10124,34 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					removeCallbacks(this);
 					if (!isAttachedToWindow() || !isShown()) return;
 					boolean still = Extra.speedKmh < 3;
-					if (still) invalidate();
-					postDelayed(this, still ? 130 : 2000);
+					if (still || playing || was) invalidate();
+					was = playing;
+					postDelayed(this, playing ? step() : still ? 130 : 1000);
 				}
 			};
 
+			private boolean was;
+			/** Zemindeki kristaller çalarken bununla ışıldar. */
+			Cave cave;
+			/** Radyo ekranı: ortadaki taşın çevresindeki kristaller (0: yok). */
+			float ringX, ringY, ringR;
+
 			Sparks(Context c) {
 				super(c);
+			}
+
+			private void ring(Canvas c) {
+				int n = 36;
+				for (int k = 0; k < n; k++) {
+					double a = Math.PI * 2 * k / n;
+					float g = glow(Math.min(k, n - k)), sn = (float) Math.sin(a), cs = (float) -Math.cos(a), l = ringR * ((k % 2 == 0) ? 0.27f : 0.18f) * (1 + 0.25f * g), w = ringR * 0.07f;
+					int col = mix(COLS[k * 7 / n], DK, playing ? 0.35f * (1 - g) : 0.45f);
+					if (g > 0.5f) col = mix(col, WH, (g - 0.5f) * 0.7f);
+					float x0 = ringX + sn * ringR, y0 = ringY + cs * ringR, x1 = ringX + sn * (ringR + l * 0.62f), y1 = ringY + cs * (ringR + l * 0.62f), x2 = ringX + sn * (ringR + l), y2 = ringY + cs * (ringR + l);
+					float px = -cs * w, py = sn * w; // yana doğru
+					poly(c, p, t, mix(col, WH, 0.28f), x0 + px, y0 + py, x1 + px * 0.8f, y1 + py * 0.8f, x2, y2, x0, y0);
+					poly(c, p, t, mix(col, DK, 0.15f), x0 - px, y0 - py, x1 - px * 0.8f, y1 - py * 0.8f, x2, y2, x0, y0);
+				}
 			}
 
 			@Override
@@ -10113,8 +10168,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				java.util.Random r = new java.util.Random(19);
 				double n = SystemClock.uptimeMillis() / 1000.0;
 				boolean still = Extra.speedKmh < 3;
+				if (ringR > 0) ring(c);
+				if (playing && (cave != null) && (cave.floor > 0)) {
+					int k = 0;
+					for (float[] q : cave.clusters(w, h)) Cave.cluster(c, p, t, q[0], q[1], COLS[(int) q[2]], q[3], glow(3 * k++));
+				}
+				p.setStyle(Paint.Style.FILL);
 				for (int i = 0; i < 22; i++) {
-					float x = r.nextFloat() * w, y = r.nextFloat() * h * 0.84f, z = (3.5f + r.nextFloat() * 5) * s, f = 0.6f + r.nextFloat() * 1.2f;
+					float x = r.nextFloat() * w, y = r.nextFloat() * h * 0.84f, z = ((playing ? 5f : 3.5f) + r.nextFloat() * 5) * s, f = 0.6f + r.nextFloat() * 1.2f;
 					double b = still ? 0.5 + 0.5 * Math.sin(n * f * 2 + i * 1.7) : 0.4;
 					star(c, p, t, x, y, z, (int) (50 + 170 * b));
 				}
@@ -10145,6 +10206,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				d = c.getResources().getDisplayMetrics().density;
 				addView(cave = new Cave(c));
 				addView(sparks = new Sparks(c));
+				sparks.cave = cave;
 			}
 
 			@Override
@@ -32282,6 +32344,18 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				Kristal.Cave cv = new Kristal.Cave(ctx);
 				cv.set(port ? w / 2f : 268 * u + shift, port ? h * 0.24f : h / 2f, port ? h - 96 * d : h * 0.93f);
 				arcLayer.addView(cv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+				Kristal.Sparks sp = new Kristal.Sparks(ctx);
+				sp.cave = cv;
+				if (port) {
+					sp.ringX = w / 2f;
+					sp.ringY = 36 * u + w * 9 / 32f;
+					sp.ringR = Math.min(w * 9 / 32f - 6 * u, 130 * u) * 0.95f;
+				} else if (!music) { // müzikte taşın çevresi şarkıyı sarma halkası
+					sp.ringX = 268 * u + shift;
+					sp.ringY = h / 2f;
+					sp.ringR = 138 * u;
+				}
+				arcLayer.addView(sp, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 			}
 			if (port) buildPort(ctx, w, h, u, d);
 			else if (tv) {
@@ -32390,6 +32464,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			// --- Izgara: üstte sekmeler (Deck'in kendi sekmeleri), altta ince oynatıcı
 			gridPane.setClickable(true);
 			gridPane.setBackgroundColor((tv && !port) ? ak(0xA8070B18) : ak(0xFF070B18));
+			if (kr() && !tv) {
+				Kristal.Cave cv = new Kristal.Cave(ctx);
+				cv.set(w * 0.55f, h * 0.4f, h * 1.25f);
+				gridPane.addView(cv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+			}
 			gridView = new ChannelGrid(ctx, u, music, i -> {
 				if (i instanceof PlayableItem pi) play(pi);
 			});
@@ -32592,6 +32671,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				var cb = act.getMediaSessionCallback();
 				boolean pl = (cb != null) && cb.isPlaying();
 				if (tvWait && pl && (root.getParent() instanceof View pv)) pv.requestLayout(); // görüntü geldi: "açılıyor" kalksın
+				Kristal.playing = pl;
 				for (LineIcon i : playIcs) i.setType(pl ? IC_PAUSE : IC_PLAY2);
 				for (Bars b : arcBars) b.setPlaying(pl);
 				String n = (cur == null) ? "" : cleanName(cur);
@@ -32614,7 +32694,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if ((favTv != null) && !fs.contentEquals(favTv.getText())) favTv.setText(fs);
 				if (favIc != null) favIc.setColor(fav ? 0xFFFBBF24 : 0xFFFFFFFF);
 				if (gridDisc != null) gridDisc.set(cur);
-				if (port && !tv && (arcLayer.getChildAt(kr() ? 1 : 0) instanceof Hero hv) && (hv.getTag() != cur)) {
+				if (port && !tv && (arcLayer.getChildAt(kr() ? 2 : 0) instanceof Hero hv) && (hv.getTag() != cur)) {
 					hv.setTag(cur);
 					hv.invalidate();
 				}
@@ -33750,6 +33830,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			bRoot.setBackgroundColor(ak(0xFF070B18));
 			bRoot.setClickable(true);
 			bRoot.setVisibility(View.GONE);
+			if (kr()) { // mağara duvarı
+				Kristal.Cave cv = new Kristal.Cave(ctx);
+				cv.set(bW * 0.55f, bH * 0.4f, (bH + bottom) * 1.25f);
+				bRoot.addView(cv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+			}
 			LinearLayout top = new LinearLayout(ctx);
 			top.setGravity(Gravity.CENTER_VERTICAL);
 			bTitle = label(ctx, "", 30 * u, 0xFFFFFFFF, true);
@@ -33997,9 +34082,16 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		private void drawCover(Canvas c, int w, int h) {
 			if ((artKey instanceof PlayableItem pi) && ((art == null) || !Deck.isMusic(pi))) { // radyo: öbür ekranlardaki gibi yuvarlak logo
-				c.drawColor(ak(0xFF0B1224));
-				float x = w / 2f, y = h / 2f, q = Math.min(w, h) * 0.36f;
+				boolean kr = themeId == T_KRISTAL;
+				c.drawColor(kr ? 0xFF2A2154 : ak(0xFF0B1224));
+				float x = w / 2f, y = h / 2f, q = Math.min(w, h) * (kr ? 0.45f : 0.36f);
 				p.setShader(null);
+				if (kr) {
+					Deck.disc(c, p, pi, x, y, q, 1f, false, this);
+					p.setShader(null);
+					p.setStyle(Paint.Style.FILL);
+					return;
+				}
 				p.setStyle(Paint.Style.STROKE);
 				p.setStrokeWidth(q * 0.018f);
 				p.setColor(ak(0x4038BDF8));
