@@ -812,7 +812,38 @@ let nearSeq = 0;
 /** Süren aramayı bırak (Geri / Ana sayfa / başka arama): sonucu sonradan ekrana atlamasın */
 function nearStop() { nearSeq++; nearBusy = 0; arcWaitEnd(); $('toast').style.display = 'none'; }
 function nearShow(name, items) { nearBusy = 0; if (ARK) arcStart(name, items); else showList(items, 'YAKINDAKİ ' + name.toLocaleUpperCase('tr')); }
+/** Yol tarifi sürerken: rotanın önümüzdeki 60 km'si boyunca, yola yakın yerler; her birinin yolu kaç dakika uzattığı. */
+async function onRouteNear(name, tag) {
+  const my = ++nearSeq, R = route, c = here();
+  nearBusy = Date.now() + 25000; toast('Yolunun üstündeki ' + name.toLocaleLowerCase('tr') + ' aranıyor…', 30000);
+  const end = Math.min(R.cum[R.cum.length - 1], userAt + 60000), step = Math.max(400, (end - userAt) / 70), line = [];
+  let nx = userAt;
+  R.pts.forEach((p, i) => { if (R.cum[i] >= nx && R.cum[i] <= end) { line.push(p); nx = R.cum[i] + step; } });
+  if (line.length < 2) return false;
+  const j = await race(ovpFns('[out:json][timeout:20];nwr' + tag + '(around:350,' + line.map(p => p[0].toFixed(4) + ',' + p[1].toFixed(4)).join(',') + ');out center 80;'), 2500);
+  if (my !== nearSeq) return true;
+  let it = (j.elements || []).map(e => {
+    const lat = e.lat != null ? e.lat : e.center && e.center.lat, lon = e.lon != null ? e.lon : e.center && e.center.lon, t = e.tags || {};
+    if (lat == null) return null;
+    let bd = 1e9, bi = 0; R.pts.forEach((p, i) => { if (R.cum[i] < userAt - 50 || R.cum[i] > end) return; const d = dist(p, [lat, lon]); if (d < bd) { bd = d; bi = i; } });
+    return { name:t.name || t.brand || t.operator || name, sub:name, lat, lon, al:R.cum[bi] - userAt };
+  }).filter(x => x && x.al > 150).sort((a, b) => a.al - b.al);
+  // Aynı istasyon hem nokta hem bina olarak yazılmış olabilir
+  it = it.filter((x, i) => !it.slice(0, i).some(y => dist([x.lat, x.lon], [y.lat, y.lon]) < 60)).slice(0, 14);
+  if (!it.length) return false;
+  try {
+    const g = [[c[1], c[0]]].concat(it.map(i => [i.lon, i.lat]), [[dest.lon, dest.lat]]), n = g.length - 1;
+    const d = (await fetchJ('https://router.project-osrm.org/table/v1/driving/' + g.map(x => x[0].toFixed(5) + ',' + x[1].toFixed(5)).join(';') + '?annotations=duration', 6000)).durations;
+    it.forEach((x, i) => { const a = d[0][i + 1], b = d[i + 1][n], z = d[0][n]; if (a != null && b != null && z != null) x.det = Math.max(0, Math.round((a + b - z) / 60)); });
+    const ok = it.filter(x => x.det == null || x.det <= 15); if (ok.length) it = ok; // karşı şerittekiler: dönüşü uzun
+  } catch (e) {}
+  if (my !== nearSeq || !nav) return true;
+  nearBusy = 0; $('toast').style.display = 'none';
+  if (ARK) arcOpen(name, it); else showList(it, 'YOLUNUN ÜSTÜNDEKİ ' + name.toLocaleUpperCase('tr'));
+  return true;
+}
 async function nearby(name, tag) {
+  if (nav && route && route.cum && dest) { try { if (await onRouteNear(name, tag)) return; } catch (e) {} if (nav) toast('Yol üstünde bulunamadı, çevrene bakılıyor…', 4000); }
   const w = arcWaiting(name), c = here(), my = ++nearSeq, key = 'seyir_near_' + name;
   // Yakın zamanda buralarda arandıysa hemen göster (3 km, 7 gün)
   const old = store(key);
@@ -925,7 +956,7 @@ function arcOpen(name, items) {
 }
 function arcSub() {
   const h0 = here();
-  arcIt.forEach((it, i) => { arcEls[i].querySelector('span').textContent = it.min ? fmtDist(it.m) + ' · ' + it.min + ' dk' : fmtDist(dist(h0, [it.lat, it.lon])) + ' (kuş uçuşu)'; });
+  arcIt.forEach((it, i) => { arcEls[i].querySelector('span').textContent = it.al != null ? fmtDist(it.al) + ' ileride' + (it.det == null ? '' : it.det ? ' · ' + it.det + ' dk uzatır' : ' · yol üstünde') : it.min ? fmtDist(it.m) + ' · ' + it.min + ' dk' : fmtDist(dist(h0, [it.lat, it.lon])) + ' (kuş uçuşu)'; });
 }
 // Gerçek yol mesafesi ve süresi (tek istekle hepsi); gelmezse kuş uçuşu kalır
 async function roadTimes(items) {
@@ -1010,6 +1041,7 @@ function arcClose() {
   const stay = !arcDirect || nav; arcDirect = false; arcOn = false; arcSeq++; arcRS++; arcDrop(); arcIt = [];
   document.body.classList.remove('arc');
   if (!nav && !route && map.getSource('route')) map.getSource('route').setData(EMPTY);
+  if (stay && !nav && !route && !arcWait) setTimeout(() => { if (!arcOn && !arcWait && !nav && !route) $('bCenter').onclick(); }, 60); // haritada kalınıyorsa kendi yerine dön
   return stay;
 }
 $('aGo').onclick = () => { const it = arcIt[arcSel]; if (it) pick({ name:it.name, sub:it.sub, lat:it.lat, lon:it.lon }, true); };
