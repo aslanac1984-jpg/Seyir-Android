@@ -380,6 +380,30 @@ if (SADE || KRISTAL) {
   const C = KRISTAL ? { '38bdf8':'b78cff', '07101f':'1b0f33', '121a2e':'1f1842', '16203a':'33285f', '7db4e6':'a48be0', '0e1526':'1a1338', '1a2440':'2a2154', '0b1120':'150f2c', '070b18':'150f2c', '6d4fe0':'5a3fa8', 'a78bfa':'cdb6ff', '22d3ee':'b78cff' } : { '22d3ee':'ff8a1f', '38bdf8':'ff8a1f', '07101f':'1a0d03', '121a2e':'1a1512', '16203a':'2a201a', '7db4e6':'b98a5e', '0e1526':'14100e', '1a2440':'241b16', '0b1120':'0d0b0a', '070b18':'0d0b0a', '6d4fe0':'c2410c', 'a78bfa':'ffb347' };
   const f = t => t.replace(/#([0-9a-f]{6})/gi, (m, x) => C[x.toLowerCase()] ? '#' + C[x.toLowerCase()] : m);
   document.querySelectorAll('style').forEach(e => { e.textContent = f(e.textContent); });
+  if (KRISTAL) { // düğmeler sekizgen, kartlar köşesi kesik levha, işaretler altıgen taş
+    document.body.classList.add('kr');
+    const oct = 'polygon(30% 0,70% 0,100% 30%,100% 70%,70% 100%,30% 100%,0 70%,0 30%)', hex = 'polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)',
+      cut = n => `polygon(${n}px 0,calc(100% - ${n}px) 0,100% ${n}px,100% calc(100% - ${n}px),calc(100% - ${n}px) 100%,${n}px 100%,0 calc(100% - ${n}px),0 ${n}px)`;
+    const face = (c, l, k) => `linear-gradient(160deg,${l} 0,${l} 22%,${c} 23%,${c} 78%,${k} 79%)`;
+    const st = document.createElement('style');
+    st.textContent = `
+      body.kr .rb, body.kr #stop, body.kr #cx { border:0!important; border-radius:0!important; clip-path:${oct}; }
+      body.kr .rb { background:${face('#41347a', '#6f60b0', '#2f2560')}!important; }
+      body.kr .rb.on { background:${face('#7a5fc4', '#a58fe6', '#5a45a0')}!important; color:#fff!important; }
+      body.kr #bMic { background:${face('#7a4fd6', '#a987f0', '#5a37a8')}!important; }
+      body.kr #cx { background:${face('#c23a4e', '#e8788a', '#8f2436')}!important; }
+      body.kr .chip, body.kr .pbtn, body.kr #go, body.kr #arcB button { border:0!important; border-radius:0!important; clip-path:${cut(12)}; }
+      body.kr .chip { background:${face('#3a2e70', '#5b4d9c', '#2c2258')}!important; padding-left:18px; padding-right:18px; }
+      body.kr #banner, body.kr #card { border:0!important; border-radius:0!important; clip-path:${cut(18)}; background:linear-gradient(180deg,#8e77d0 0,#8e77d0 3px,#1f1842f5 3px)!important; }
+      body.kr #arrow { border-radius:0!important; clip-path:${cut(16)}; background:${face('#b78cff', '#dcc6ff', '#8d63d8')}!important; }
+      body.kr #go, body.kr #arcB #aGo { background:${face('#f5af4b', '#ffd89a', '#c9822a')}!important; color:#2a1806!important; }
+      body.kr #arcB #aLog { background:${face('#41347a', '#6f60b0', '#2f2560')}!important; }
+      body.kr .ai .c, body.kr .pinA, body.kr #arcW i { border:0!important; border-radius:0!important; clip-path:${hex}; }
+      body.kr .ai .c:not(.br), body.kr .pinA:not(.br) { background:${face('#d98f36', '#ffd08a', '#a5641c')}; }
+      body.kr .ai.on .c:not(.br), body.kr .pinA.on:not(.br) { background:${face('#b78cff', '#e6d6ff', '#8d63d8')}; }
+      body.kr .ai.on b { color:#fff; }`;
+    document.head.appendChild(st);
+  }
   document.querySelectorAll('svg [stroke], svg [fill]').forEach(e => { ['stroke', 'fill'].forEach(k => { const v = e.getAttribute(k); if (v && v[0] === '#') e.setAttribute(k, f(v)); }); });
 }
 function layoutArk() { document.body.classList.toggle('wide', innerWidth > innerHeight * 1.1); }

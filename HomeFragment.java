@@ -121,6 +121,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			case 0x16203A -> 0x33285F;
 			case 0x1A2440 -> 0x2A2154;
 			case 0x1E2A48 -> 0x2D2357;
+			case 0x19223A -> 0x281E52;
+			case 0x243052 -> 0x372B69;
+			case 0x2A3350 -> 0x3A2F6B;
+			case 0x33405F -> 0x45387C;
 			case 0x0B5F86 -> 0x5A3FA8;
 			case 0x7DB4E6 -> 0xA48BE0;
 			case 0x6D4FE0 -> 0x5A3FA8;
@@ -134,7 +138,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			case 0x070B18, 0x0B1224, 0x0B1020 -> 0x0D0B0A;
 			case 0x121A2E, 0x0F1730 -> 0x1A1512;
 			case 0x16203A, 0x1E2A48 -> 0x2A201A;
-			case 0x1A2440 -> 0x241B16;
+			case 0x1A2440, 0x19223A -> 0x241B16;
+			case 0x243052, 0x2A3350 -> 0x35281F;
+			case 0x33405F -> 0x45372C;
 			case 0x0B5F86 -> 0x8A3D06;
 			case 0x7DB4E6 -> 0xB98A5E;
 			case 0x6D4FE0 -> 0xC2410C;
@@ -411,6 +417,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		sadeDial = null;
 		krDial = null;
 		krX = null;
+		krHome = null;
 		applyTheme(ctx);
 		restoreYoutube();
 		releaseMiniVideo(null);
@@ -3523,7 +3530,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			root.setTag(STAG);
 			root.setOrientation(LinearLayout.VERTICAL);
 			root.setClickable(true);
-			root.setBackgroundColor(tc[0] | 0xFF000000);
+			if (themeId == T_KRISTAL) Kristal.back(root);
+			else root.setBackgroundColor(tc[0] | 0xFF000000);
 			root.setElevation(24 * d);
 			int p = (int) (14 * d);
 			root.setPadding(p, p, p, p);
@@ -3809,7 +3817,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			root.setTag(TAG);
 			root.setOrientation(LinearLayout.VERTICAL);
 			root.setClickable(true);
-			root.setBackgroundColor(tc[0] | 0xFF000000);
+			if (themeId == T_KRISTAL) Kristal.back(root);
+			else root.setBackgroundColor(tc[0] | 0xFF000000);
 			root.setElevation(24 * d);
 			int p = (int) (14 * d);
 			root.setPadding(p, p, p, p);
@@ -5146,6 +5155,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		if ((ecm != null) && Ext.isPlaying(ecm) && extKey(ecm).equals(extClosedKey)) extClosedKey = ""; // yeniden çaldı
 		updateMiniExt(a, extOk ? ecm : null);
 		krClose();
+		if ((krHome != null) && visible) krHome.setVideo(vid || yt);
 		if ((npExt != null) && (npArt != null)) { // alttaki oynatıcıda da kapak
 			android.graphics.Bitmap eb = extArt(npExt);
 			String ek = "ext:" + extKey(npExt);
@@ -9444,6 +9454,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	// ==================== KRİSTAL MAĞARA: menüler kesme taş, hız kristal halkada (çizimler Seyir'e özgü) ====================
 	private Kristal.Dial krDial;
 	private View krX;
+	private Kristal.Home krHome;
 
 	private static View byDesc(View v, String s) {
 		if ((v == null) || s.contentEquals((v.getContentDescription() == null) ? "" : v.getContentDescription())) return v;
@@ -9514,7 +9525,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			hv.setPadding(0, ch / 4, 0, ch / 4);
 			hv.setScaleType(ImageView.ScaleType.FIT_CENTER);
 		}
-		bar.addView(cover, new LinearLayout.LayoutParams(up ? ch : ch * 3 / 2, ch));
+		View hole = new View(ctx); // kapağın yeri: kapak bunun üstünde durur, TV açılınca ortaya büyür
+		bar.addView(hole, new LinearLayout.LayoutParams(up ? ch : ch * 3 / 2, ch));
 		npTitle.setTextSize(up ? 20 : 19);
 		npTitle.setSingleLine(true);
 		npTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -9582,6 +9594,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			bar.addView(mic, ml);
 		}
 		home.addView(home.bar = bar);
+		home.frame = new View(ctx);
+		home.frame.setBackground(new Kristal.Slab(0xFF1F1842, 0xFF9A83D8, dp(16)));
+		home.addView(home.frame);
+		home.hole = hole;
+		home.addView(home.cover = cover);
+		krHome = home;
 		arkCards = null;
 		return home;
 	}
@@ -9682,6 +9700,101 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			p.setColor(al(on ? WH : mix(col, WH, 0.5f), a));
 			c.drawPath(t, p);
 			p.setStyle(Paint.Style.FILL);
+		}
+
+		/** Tam ekran bölümlerin zemini: Kristal'de mağara duvarı, öbür temalarda düz renk. */
+		static void back(View v) {
+			if (themeId != T_KRISTAL) v.setBackgroundColor(ak(0xFF070B18));
+			else if (!(v.getBackground() instanceof Wall)) v.setBackground(new Wall(v.getContext()));
+		}
+
+		private static final class Wall extends Drawable {
+			private final Cave cave;
+			private final Paint p = new Paint(Paint.FILTER_BITMAP_FLAG);
+			private android.graphics.Bitmap bmp;
+
+			Wall(Context c) {
+				cave = new Cave(c);
+			}
+
+			@Override
+			public void draw(@NonNull Canvas c) {
+				Rect b = getBounds();
+				int w = b.width() / 2, h = b.height() / 2; // yarı boyda çizilir, belleği az tutar
+				if ((w < 2) || (h < 2)) return;
+				try {
+					if ((bmp == null) || (bmp.getWidth() != w) || (bmp.getHeight() != h)) {
+						cave.cx = w * 0.55f;
+						cave.cy = h * 0.4f;
+						cave.floor = h * 1.25f;
+						bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+						cave.paint(new Canvas(bmp), w, h);
+					}
+					c.drawBitmap(bmp, null, b, p);
+				} catch (OutOfMemoryError e) {
+					c.drawColor(DK);
+				}
+			}
+
+			@Override
+			public void setAlpha(int alpha) {
+			}
+
+			@Override
+			public void setColorFilter(ColorFilter f) {
+			}
+
+			@Override
+			public int getOpacity() {
+				return PixelFormat.OPAQUE;
+			}
+		}
+
+		/** Kişi taşı: baş harflerin arkası ya da fotoğraf taşın yüzünde. */
+		static final class Face extends Drawable {
+			private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+			private final Path t = new Path();
+			private final int col;
+			private final android.graphics.Bitmap ph;
+
+			Face(int col, android.graphics.Bitmap ph) {
+				this.col = col;
+				this.ph = ph;
+			}
+
+			@Override
+			public void draw(@NonNull Canvas c) {
+				Rect b = getBounds();
+				float r = Math.min(b.width(), b.height()) / 2f / 1.06f - 1, x = b.exactCenterX(), y = b.exactCenterY();
+				stone(c, p, t, x, y, r, 0.82f, col, 255, false);
+				if (ph != null) photo(c, p, t, ph, x, y, r, 255);
+				rim(c, p, t, x, y, r, col, 255, false);
+			}
+
+			@Override
+			public void setAlpha(int alpha) {
+			}
+
+			@Override
+			public void setColorFilter(ColorFilter f) {
+			}
+
+			@Override
+			public int getOpacity() {
+				return PixelFormat.TRANSLUCENT;
+			}
+		}
+
+		static void photo(Canvas c, Paint p, Path t, android.graphics.Bitmap ph, float x, float y, float r, int a) {
+			hex(t, x, y, r * 0.94f * 0.82f, r * 1.06f * 0.82f);
+			c.save();
+			c.clipPath(t);
+			float q = r * 1.06f * 0.82f;
+			int s = Math.min(ph.getWidth(), ph.getHeight());
+			p.setColor((a << 24) | 0xFFFFFF);
+			p.setFilterBitmap(true);
+			c.drawBitmap(ph, new Rect((ph.getWidth() - s) / 2, (ph.getHeight() - s) / 2, (ph.getWidth() + s) / 2, (ph.getHeight() + s) / 2), new RectF(x - q, y - q, x + q, y + q), p);
+			c.restore();
 		}
 
 		/** Köşeleri kesik satır levhası. */
@@ -9899,6 +10012,55 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				return cy - r * (float) Math.cos(Math.toRadians(a));
 			}
 
+			/** Video açıkken: geniş levhada hız, yanında sırayla yanan taşlar, sağda hız sınırı. */
+			private void wide(Canvas c, int w, int h) {
+				float df = target - shown, e = 2;
+				if (Math.abs(df) > 0.3f) {
+					shown += df * 0.18f;
+					postInvalidateDelayed(33);
+				} else shown = target;
+				boolean over = Extra.overLimit(target), play = playing;
+				slab(c, p, t, e, e, w - e, h - e, h * 0.2f, 0xFF0F0B24, over ? 0xFFFF8A78 : 0xFFCDB6FF, Math.max(2, h * 0.03f));
+				String s = String.valueOf(Math.round(shown));
+				tp.setTextAlign(Paint.Align.LEFT);
+				tp.setColor(over ? 0xFFFF8A78 : WH);
+				tp.setTextSize(h * 0.74f);
+				float x = h * 0.30f, nw = tp.measureText((s.length() > 2) ? "000" : "00");
+				c.drawText(s, x + nw - tp.measureText(s), h * 0.765f, tp);
+				tp.setTextSize(h * 0.25f);
+				tp.setColor(0xFFCBBDF0);
+				x += nw + h * 0.12f;
+				c.drawText("km/s", x, h * 0.765f, tp);
+				x += tp.measureText("km/s") + h * 0.22f;
+				tp.setTextAlign(Paint.Align.CENTER);
+				float r = w - h * 0.24f;
+				int lm = RoadLimit.limit;
+				if (lm > 0) {
+					float q = h * 0.32f;
+					r -= q;
+					p.setColor(0xFFE11D1D);
+					c.drawCircle(r, h / 2f, q, p);
+					p.setColor(WH);
+					c.drawCircle(r, h / 2f, q * 0.76f, p);
+					tp.setColor(0xFF111111);
+					tp.setTextSize(q * (lm > 99 ? 0.74f : 0.92f));
+					c.drawText(String.valueOf(lm), r, h / 2f + q * 0.32f, tp);
+					r -= q + h * 0.2f;
+				}
+				int n = (int) Math.min(14, (r - x) / (h * 0.24f));
+				if (n >= 4) {
+					float st = (r - x) / n, z = Math.min(st * 0.46f, h * 0.24f);
+					for (int k = 0; k < n; k++) {
+						boolean on = (shown > 0.5f) && (k * 240f / n <= shown);
+						float g = play ? glow(k) : 0, lt = on ? 1 : Math.min(1, g * 1.3f);
+						int col = mix(over && on ? 0xFFF0523C : CL[k * 7 / n], DK, 0.45f * (1 - lt));
+						if (on && (g > 0)) col = mix(col, WH, g * 0.5f);
+						stone(c, p, t, x + st * (k + 0.5f), h / 2f, z, 0.45f, col, 255, true);
+					}
+				}
+				if (play) postInvalidateDelayed(step());
+			}
+
 			/** lit: 0 sönük, 1 yanık, 1'den fazlası ışıldıyor. */
 			private void crystal(Canvas c, float cx, float cy, float R, int k, float lit, boolean over) {
 				float a = -132 + 264f * k / (M - 1), l = R * ((k % 2 == 0) ? 0.33f : 0.24f), w = 4.3f, r0 = R * 0.99f, r1 = R + l * 0.64f, r2 = R + l * 0.55f;
@@ -9924,6 +10086,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			protected void onDraw(@NonNull Canvas c) {
 				int w = getWidth(), h = getHeight();
 				if ((w < 20) || (h < 20)) return;
+				if (w > h * 1.6f) {
+					wide(c, w, h);
+					return;
+				}
 				float cx = w / 2f, cy = h / 2f, R = (Math.min(w, h) / 2f - 2) / OUT;
 				p.setStyle(Paint.Style.FILL);
 				if (back == null) { // değişmeyen kısım bir kez çizilir
@@ -10187,8 +10353,23 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			final Gem[] gems = new Gem[8];
 			final Cave cave;
 			final Sparks sparks;
-			View dial, bar, mic, top;
+			View dial, bar, mic, top, cover, hole, frame;
 			int barH;
+			private boolean video;
+
+			/** TV / YouTube: görüntü ortada büyük, hız altında. */
+			void setVideo(boolean v) {
+				if (video == v) return;
+				video = v;
+				if (hole != null) hole.setVisibility(v ? GONE : VISIBLE);
+				requestLayout();
+			}
+
+			private void video(float l, float t, float w, float h) {
+				float k = 5 * d;
+				at(frame, l, t, w, h);
+				at(cover, l + k, t + k, w - 2 * k, h - 2 * k);
+			}
 			private final boolean up;
 			private final float d;
 			private boolean covered;
@@ -10287,7 +10468,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						gem(k + 4, W - x, ys[k], w, h);
 					}
 					float D = R * Dial.OUT;
-					at(dial, cx - D, cy - D, 2 * D, 2 * D);
+					if (video) {
+						float vw = Math.max(60 * d, W - 2 * (c2 + w) - 14 * d), vh = Math.min(vw * 9 / 16, area - 72 * d), g = 8 * d, rh = area - vh - g;
+						vw = Math.min(vw, vh * 16 / 9);
+						video(cx - vw / 2, m, vw, vh);
+						if (rh >= 130 * d) at(dial, cx - rh / 2, m + vh + g, rh, rh);
+						else at(dial, cx - vw / 2, m + vh + g, vw, rh);
+					} else at(dial, cx - D, cy - D, 2 * D, 2 * D);
 					at(bar, m, by, W - 2 * m, bh);
 					floor = by - 6 * d;
 				} else {
@@ -10301,7 +10488,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					float gh = 5.16f * h, bh = barH, rest = H - y - mh - gh - bh - 34 * d;
 					float D = Math.max(40 * d, Math.min(rest, W * 0.80f) / 2);
 					cy = y + 4 * d + Math.max(D, rest / 2);
-					at(dial, cx - D, cy - D, 2 * D, 2 * D);
+					if (video) {
+						float vh = Math.min((W - 2 * m) * 9 / 16, rest - 70 * d), vw = Math.min(W - 2 * m, vh * 16 / 9);
+						video(cx - vw / 2, y + 4 * d, vw, vh);
+						at(dial, m, y + vh + 12 * d, W - 2 * m, Math.max(50 * d, Math.min(84 * d, rest - vh - 8 * d)));
+					} else at(dial, cx - D, cy - D, 2 * D, 2 * D);
 					float by = y + rest + 8 * d;
 					at(bar, m, by, W - 2 * m, bh);
 					float gy = by + bh + 10 * d + h, sx = 2.12f * w;
@@ -10311,6 +10502,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					for (int k = 0; k < 8; k++) gem(o[k], cx + ox[k] * sx, gy + ((k < 3) ? 0 : (k < 5) ? 1.58f * h : 3.16f * h), w, h);
 					at(mic, cx - 85 * d, H - mh - 8 * d, 170 * d, mh);
 					floor = gy + 3.5f * h;
+				}
+				if (!video) {
+					at(frame, 0, 0, 0, 0);
+					if ((hole != null) && (cover != null)) at(cover, bar.getLeft() + hole.getLeft(), bar.getTop() + hole.getTop(), hole.getWidth(), hole.getHeight());
 				}
 				cave.set(cx, cy, floor);
 				at(cave, 0, 0, W, H);
@@ -10477,7 +10672,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		boolean up = container.getHeight() > container.getWidth();
 		LinearLayout ov = up ? col(ctx) : row(ctx);
 		ov.setTag(ALL_TAG);
-		ov.setBackgroundColor(ak(0xFF070B18));
+		Kristal.back(ov);
 		ov.setClickable(true);
 		LinearLayout rail = up ? row(ctx) : col(ctx);
 		Phone.arkRail(rail, a, d, () -> closeArkAll(ov), () -> closeArkAll(ov));
@@ -20879,7 +21074,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			LinearLayout root = new LinearLayout(ctx);
 			root.setTag(TAG);
 			root.setOrientation(portrait ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-			root.setBackgroundColor(tc[0] | 0xFF000000);
+			if (themeId == T_KRISTAL) Kristal.back(root);
+			else root.setBackgroundColor(tc[0] | 0xFF000000);
 			root.setClickable(true);
 			root.setElevation(24 * d);
 
@@ -21027,6 +21223,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		/** Sohbetler yay üzerinde: kaydır, dokun = aç, basılı tut = sil. */
 		static final class ConvArc extends View {
+			private final Path kp = new Path();
 			private final MainActivityDelegate a;
 			private final java.util.List<Msgs.M> it;
 			private final int[] un;
@@ -21141,9 +21338,22 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					String nm = name(m);
 					p.setStyle(Paint.Style.FILL);
 					android.graphics.Bitmap ph = Phone.photo(getContext(), nm, this);
+					boolean kr = themeId == T_KRISTAL;
+					if (kr) {
+						int kc = Kristal.colorOf(nm);
+						float sh = st * 0.43f, sr0 = w - 5 * u;
+						Kristal.slab(c, p, kp, x, y - sh, sr0, y + sh, 13 * u, (al8 << 24) | (Kristal.mix(kc, 0xFF150F2C, on ? 0.40f : 0.76f) & 0xFFFFFF),
+								(al8 << 24) | (Kristal.mix(kc, 0xFFFFFFFF, on ? 0.45f : 0.05f) & 0xFFFFFF), (on ? 2.5f : 1.5f) * u);
+						Kristal.stone(c, p, kp, x, y, r, 0.82f, kc, al8, on);
+						if (ph != null) Kristal.photo(c, p, kp, ph, x, y, r, al8);
+						Kristal.rim(c, p, kp, x, y, r, kc, al8, on);
+					} else {
 					p.setColor((al8 << 24) | (Deck.DISC[Math.floorMod(nm.hashCode(), Deck.DISC.length)] & 0xFFFFFF));
 					c.drawCircle(x, y, r, p);
-					if (ph != null) {
+					}
+					if (kr && (ph != null)) {
+						// taşın yüzünde çizildi
+					} else if (ph != null) {
 						clip.reset();
 						clip.addCircle(x, y, r, android.graphics.Path.Direction.CW);
 						c.save();
@@ -21165,7 +21375,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					p.setStyle(Paint.Style.STROKE);
 					p.setStrokeWidth(on ? 3.5f * u : 1.5f * u);
 					p.setColor(on ? (al8 << 24) | (ak(0xFF38BDF8) & 0xFFFFFF) : ((al8 / 4) << 24) | 0xFFFFFF);
-					c.drawCircle(x, y, r + (on ? 2 * u : 0), p);
+					if (!kr) c.drawCircle(x, y, r + (on ? 2 * u : 0), p);
 					p.setStyle(Paint.Style.FILL);
 					if (un[i] > 0) {
 						float bx = x + r * 0.78f, by = y - r * 0.78f, br = Math.max(12 * u, r * 0.36f);
@@ -21181,7 +21391,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					p.setTextAlign(Paint.Align.LEFT);
 					p.setTypeface(Typeface.DEFAULT_BOLD);
 					p.setTextSize((on ? 26 : 23) * u);
-					p.setColor((al8 << 24) | (on ? (ak(0xFF38BDF8) & 0xFFFFFF) : 0xFFFFFF));
+					p.setColor((al8 << 24) | ((on && !kr) ? (ak(0xFF38BDF8) & 0xFFFFFF) : 0xFFFFFF));
 					c.drawText(android.text.TextUtils.ellipsize(nm, new android.text.TextPaint(p), mw, android.text.TextUtils.TruncateAt.END).toString(), tx, y - 2 * u, p);
 					// Uygulama rengi: yeşil WhatsApp, mavi SMS, mor diğer
 					p.setColor((al8 << 24) | (new int[]{0x38BDF8, 0x25D366, 0x5AA9F0, 0xAFA9EC}[group(m)]));
@@ -21756,7 +21966,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				int bh = (int) ((low ? 50 : 70) * d);
 				var kl = new LinearLayout.LayoutParams(0, bh, 1.25f);
 				kl.leftMargin = (int) (8 * d);
-				acts.addView(Phone.pill(ctx, d, IC_MIC, canReply ? "Cevapla" : "Cevap yok", low ? 17 : 21, canReply ? ak(0xFF6D4FE0) : 0xFF2A3350,
+				acts.addView(Phone.pill(ctx, d, IC_MIC, canReply ? "Cevapla" : "Cevap yok", low ? 17 : 21, canReply ? ak(0xFF6D4FE0) : ak(0xFF2A3350),
 						canReply ? ak(0xFFA78BFA) : 0, 0xFFFFFFFF, vr), kl);
 				if (canReply) { // yazarak cevap kutusunu aç / kapat
 					View kb = Dock.circle(ctx, d, IC_MSG, low ? 50 : 70, 0xFFFFFFFF, typing ? ak(0xFF0B5F86) : ak(0xFF16203A), ak(0x807DB4E6), 1, v -> {
@@ -23057,7 +23267,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			root.setClickable(true);
 			LinearLayout rail = ark ? new LinearLayout(ctx) : null, main = ark ? new LinearLayout(ctx) : root;
 			if (ark) {
-				root.setBackgroundColor(ak(0xFF070B18));
+				Kristal.back(root);
 				root.setElevation(24 * d);
 				rail.setOrientation(up ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
 				Phone.arkRail(rail, a, d, () -> hide(a), () -> {
@@ -23092,7 +23302,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					});
 				});
 			} else if (!win) {
-				root.setBackgroundColor(tc[0] | 0xFF000000);
+				if (themeId == T_KRISTAL) Kristal.back(root);
+			else root.setBackgroundColor(tc[0] | 0xFF000000);
 				root.setElevation(24 * d);
 				int p = (int) (14 * d);
 				root.setPadding(p, p, p, p);
@@ -23621,7 +23832,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			root.setTag(TAG);
 			root.setTag(R.id.home_fragment, mode);
 			root.setOrientation(portrait ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-			root.setBackgroundColor(tc[0] | 0xFF000000);
+			if (themeId == T_KRISTAL) Kristal.back(root);
+			else root.setBackgroundColor(tc[0] | 0xFF000000);
 			root.setClickable(true);
 			root.setElevation(24 * d);
 
@@ -23801,7 +24013,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			g.setShape(GradientDrawable.OVAL);
 			int col = Deck.DISC[Math.floorMod((name == null ? "" : name).hashCode(), Deck.DISC.length)];
 			g.setColor(col);
-			f.setBackground(g);
+			boolean kr = themeId == T_KRISTAL;
+			int kc = Kristal.colorOf((name == null) ? "" : name);
+			f.setBackground(kr ? new Kristal.Face(kc, null) : g);
 			TextView t = new TextView(ctx);
 			t.setText(initials(name));
 			t.setTextSize(sizeDp * 0.36f);
@@ -23812,7 +24026,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if ((photo != null) && !photo.isEmpty()) {
 				ImageView iv = new ImageView(ctx);
 				iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-				iv.setClipToOutline(true);
+				iv.setClipToOutline(!kr);
 				iv.setOutlineProvider(new android.view.ViewOutlineProvider() {
 					@Override
 					public void getOutline(View v, android.graphics.Outline o) {
@@ -23823,7 +24037,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				new Thread(() -> {
 					try (var in = ctx.getContentResolver().openInputStream(android.net.Uri.parse(photo))) {
 						android.graphics.Bitmap b = android.graphics.BitmapFactory.decodeStream(in);
-						if (b != null) iv.post(() -> iv.setImageBitmap(b));
+						if (b != null) iv.post(() -> {
+							if (kr) iv.setBackground(new Kristal.Face(kc, b));
+							else iv.setImageBitmap(b);
+						});
 					} catch (Throwable ignore) {
 					}
 				}, "SeyirAvatar").start();
@@ -23889,7 +24106,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 		}
 
-		static GradientDrawable shape(int color, int stroke, float r, float d) {
+		static Drawable shape(int color, int stroke, float r, float d) {
+			if (themeId == T_KRISTAL) return new Kristal.Slab(color, (stroke == 0) ? Kristal.mix(color, 0xFFFFFFFF, 0.4f) : ((stroke >>> 24) < 0x60) ? 0xFF55458C : 0xFF8E77D0, Math.min(r * 0.5f, 13 * d));
 			GradientDrawable g = new GradientDrawable();
 			g.setCornerRadius(r);
 			g.setColor(color);
@@ -24725,7 +24943,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			panel.setTag(TAG);
 			panel.setOrientation(LinearLayout.VERTICAL);
 			panel.setPadding(p16, p16, p16, 0);
-			panel.setBackgroundColor(ak(0xFF070B18));
+			Kristal.back(panel);
 			panel.setClickable(true);
 			panel.setElevation(30 * d);
 			LinearLayout head = new LinearLayout(ctx);
@@ -25413,7 +25631,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			float d = ctx.getResources().getDisplayMetrics().density;
 			LinearLayout root = new LinearLayout(ctx);
 			root.setTag(TAG);
-			root.setBackgroundColor(ak(0xFF070B18));
+			Kristal.back(root);
 			root.setClickable(true);
 			root.setElevation(24 * d);
 			boolean up = fl.getHeight() > fl.getWidth(); // dikey: üstte yay, altında ayarlar, en altta düğmeler
@@ -25519,7 +25737,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			LinearLayout r = new LinearLayout(ctx);
 			r.setGravity(Gravity.CENTER_VERTICAL);
 			r.setMinimumHeight((int) (76 * d));
-			r.setBackground(Phone.shape(0xFF19223A, 0x26FFFFFF, 24 * d, d));
+			r.setBackground(Phone.shape(ak(0xFF19223A), 0x26FFFFFF, 24 * d, d));
 			r.setPadding((int) (18 * d), (int) (10 * d), (int) (14 * d), (int) (10 * d));
 			LinearLayout tx = new LinearLayout(ctx);
 			tx.setOrientation(LinearLayout.VERTICAL);
@@ -25601,7 +25819,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						nm = nm.substring(0, 1).toUpperCase(TR) + nm.substring(1);
 						var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (46 * d));
 						lp.rightMargin = (int) (8 * d);
-						pr.addView(Phone.pill(ctx, d, -1, nm, 15, on ? ak(0xFF38BDF8) : 0xFF243052, on ? 0 : ak(0x4D7DB4E6), on ? ak(0xFF07101F) : 0xFFFFFFFF, v -> {
+						pr.addView(Phone.pill(ctx, d, -1, nm, 15, on ? ak(0xFF38BDF8) : ak(0xFF243052), on ? 0 : ak(0x4D7DB4E6), on ? ak(0xFF07101F) : 0xFFFFFFFF, v -> {
 							o.store.applyIntPref(o.pref, val);
 							draw[0].run();
 						}), lp);
@@ -25628,7 +25846,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				b.setTextColor(0xFFFFFFFF);
 				b.setGravity(Gravity.CENTER);
 				b.setContentDescription(title + (k == 0 ? " azalt" : " artır"));
-				b.setBackground(Phone.shape(0xFF243052, ak(0x807DB4E6), 40 * d, d));
+				b.setBackground(Phone.shape(ak(0xFF243052), ak(0x807DB4E6), 40 * d, d));
 				b.setOnClickListener(v -> {
 					int c = o.store.getIntPref(o.pref);
 					// Katlara otur: 57 → 60 → 65
@@ -25698,7 +25916,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			e.setTextColor(0xFFFFFFFF);
 			e.setHintTextColor(0x80FFFFFF);
 			e.setMaxLines(3);
-			e.setBackground(Phone.shape(0xFF19223A, ak(0x807DB4E6), 22 * d, d));
+			e.setBackground(Phone.shape(ak(0xFF19223A), ak(0x807DB4E6), 22 * d, d));
 			e.setPadding(p, (int) (12 * d), p, (int) (12 * d));
 			var el = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 			el.topMargin = el.bottomMargin = (int) (12 * d);
@@ -25722,7 +25940,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 			var vl = new LinearLayout.LayoutParams(0, (int) (56 * d), 1f);
 			vl.leftMargin = (int) (10 * d);
-			br.addView(Phone.pill(ctx, d, IC_CLOSE, "Vazgeç", 18, 0xFF243052, ak(0x807DB4E6), 0xFFFFFFFF, v -> closeEdit(fl, dim)), vl);
+			br.addView(Phone.pill(ctx, d, IC_CLOSE, "Vazgeç", 18, ak(0xFF243052), ak(0x807DB4E6), 0xFFFFFFFF, v -> closeEdit(fl, dim)), vl);
 			box.addView(br);
 			var bl = new FrameLayout.LayoutParams((int) Math.min(fl.getWidth() * ((fl.getHeight() > fl.getWidth()) ? 0.94f : 0.8f), 640 * d), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
 			bl.topMargin = (int) (16 * d);
@@ -25754,7 +25972,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				x += (to - x) * 0.3f;
 				if (Math.abs(to - x) < 0.02f) x = to;
 				else postInvalidateOnAnimation();
-				p.setColor(0xFF33405F);
+				p.setColor(ak(0xFF33405F));
 				c.drawRoundRect(0, 0, w, h, r, r, p);
 				p.setColor(((int) (255 * x) << 24) | (ak(0xFF38BDF8) & 0xFFFFFF));
 				c.drawRoundRect(0, 0, w, h, r, r, p);
@@ -25769,6 +25987,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		/** Bölümler yayda: 8 bölüm, kaydırınca ya da dokununca döner; ortadaki seçilir. */
 		private static final class Arc extends View {
+			private final Path kp = new Path();
 			private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
 			private final RectF rf = new RectF();
 			private final OnSel cb;
@@ -25850,6 +26069,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					int al = (int) (255 * ((ar > half) ? (half + 0.5f - ar) * 2f : 1f) * (1f - 0.07f * ar) * q);
 					if (al <= 2) continue;
 					float y = cy + rel * st, x = xAt(rel * st), r = Math.min((on ? 45 : 36) * u, st * 0.47f) * (0.5f + 0.5f * q);
+					boolean kr = themeId == T_KRISTAL;
+					if (kr) {
+						int kc = Kristal.COLS[i % 8];
+						float sh = st * 0.42f;
+						Kristal.slab(c, p, kp, x, y - sh, w - 5 * u, y + sh, 13 * u, (al << 24) | (Kristal.mix(kc, 0xFF150F2C, on ? 0.40f : 0.76f) & 0xFFFFFF),
+								(al << 24) | (Kristal.mix(kc, 0xFFFFFFFF, on ? 0.45f : 0.05f) & 0xFFFFFF), (on ? 2.5f : 1.5f) * u);
+						Kristal.stone(c, p, kp, x, y, r, 0.80f, kc, al, on);
+						Kristal.rim(c, p, kp, x, y, r, kc, al, on);
+					} else {
 					p.setStyle(Paint.Style.FILL);
 					if (on) {
 						p.setColor((al / 5 << 24) | (ak(0xFF38BDF8) & 0xFFFFFF));
@@ -25861,6 +26089,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					p.setStrokeWidth((on ? 3.5f : 1.5f) * u);
 					p.setColor(on ? (al << 24) | (ak(0xFF38BDF8) & 0xFFFFFF) : (al / 4 << 24) | 0xFFFFFF);
 					c.drawCircle(x, y, r, p);
+					}
 					p.setStyle(Paint.Style.FILL);
 					int k = (int) (r * 0.5f);
 					ic[i].setColor((al << 24) | 0xFFFFFF);
@@ -25868,7 +26097,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					ic[i].draw(c);
 					p.setTypeface(Typeface.DEFAULT_BOLD);
 					p.setTextSize((on ? 28 : 23) * u);
-					p.setColor((al << 24) | (on ? (ak(0xFF38BDF8) & 0xFFFFFF) : 0xFFFFFF));
+					p.setTextAlign(Paint.Align.LEFT);
+					p.setColor((al << 24) | ((on && !kr) ? (ak(0xFF38BDF8) & 0xFFFFFF) : 0xFFFFFF));
 					c.drawText(NAMES[i], x + r + 16 * u, y + p.getTextSize() * 0.35f, p);
 				}
 				if (moving || (t < 0.9f)) postInvalidateOnAnimation();
@@ -35115,7 +35345,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			LinearLayout root = new LinearLayout(ctx);
 			root.setTag(TAG);
 			root.setOrientation(up ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-			root.setBackgroundColor(ak(0xFF070B18));
+			Kristal.back(root);
 			root.setClickable(true);
 			root.setElevation(24 * d);
 			LinearLayout rail = new LinearLayout(ctx);
