@@ -204,6 +204,8 @@ jobs:
             gh release delete-asset son "$a" -R "${{ github.repository }}" -y || true
           done
           gh release upload son "Seyir-Auto-${{ github.run_number }}.apk" -R "${{ github.repository }}" --clobber
+          # Sayfadaki "Source code" zip'i hep bu APK'nin kodu olsun (eski kod kalmasin)
+          gh api -X PATCH "repos/${{ github.repository }}/git/refs/tags/son" -f sha="${{ github.sha }}" -F force=true >/dev/null || echo "::warning::son etiketi tasinamadi"
           gh release edit son -R "${{ github.repository }}" --notes "Son derleme: ${{ github.run_number }} · dal: ${{ github.ref_name }}"
 
       - name: APK yukle
