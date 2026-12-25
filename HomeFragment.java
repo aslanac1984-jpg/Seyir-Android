@@ -8674,8 +8674,20 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		LinearLayout box = pairBox;
 		if ((box == null) || !(box.getParent() instanceof View p) || (p.getWidth() == 0)) return;
 		boolean wide = p.getWidth() >= box.getChildCount() * dp(146) + dp(20);
-		for (int i = 0; i < box.getChildCount(); i++)
-			((ViewGroup) box.getChildAt(i)).getChildAt(2).setVisibility(wide ? View.VISIBLE : View.GONE);
+		int n = Math.max(1, box.getChildCount());
+		// Sığmıyorsa baloncuklar biraz küçülür: sonuncusu saatin altında kesilmesin
+		int sz = wide ? dp(37) : Math.max(dp(28), Math.min(dp(37), ((p.getWidth() - dp(12)) / n - dp(13)) / 2)), ip = sz / 4;
+		for (int i = 0; i < box.getChildCount(); i++) {
+			ViewGroup b = (ViewGroup) box.getChildAt(i);
+			b.getChildAt(2).setVisibility(wide ? View.VISIBLE : View.GONE);
+			for (int k = 0; k < 2; k++) {
+				View v = b.getChildAt(k);
+				if (v.getLayoutParams().width == sz) continue;
+				v.getLayoutParams().width = v.getLayoutParams().height = sz;
+				v.setPadding(ip, ip, ip, ip);
+				v.requestLayout();
+			}
+		}
 	}
 
 	private static boolean isTaskItem(int i) {
@@ -8972,7 +8984,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		ps.setHorizontalScrollBarEnabled(false);
 		pairBox = new LinearLayout(ctx);
 		pairBox.setGravity(Gravity.CENTER_VERTICAL);
-		pairBox.setPadding(dp(14), 0, dp(6), 0);
+		pairBox.setPadding(dp(10), 0, 0, 0);
 		ps.addView(pairBox, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
 		ps.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
 			if ((r - l) != (or - ol)) v.post(this::namePairs);
