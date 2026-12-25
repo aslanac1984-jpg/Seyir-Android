@@ -456,6 +456,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		miniVideo = null;
 		headerView = null;
 		taskBadge = null;
+		pairBox = null;
 		taskMini = null;
 		cockInfo = null;
 		limitTv = null;
@@ -1498,7 +1499,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		/** p sayfası sola / sağa, öbür sayfa kalan yarıya. */
 		static void split(MainActivityDelegate a, FrameLayout fl, int p, boolean left) {
 			int o = other(p);
-			if (o < 0) return;
+			if (o >= 0) both(a, fl, p, o, left);
+		}
+
+		private static void both(MainActivityDelegate a, FrameLayout fl, int p, int o, boolean left) {
 			int s = p, m = o;
 			if (!over(p) || ((p == 11) && over(o))) { // harita hep asıl yerinde dursun
 				s = o;
@@ -1532,6 +1536,109 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			seat(fl);
 			cur = -1;
 			go(a, m);
+		}
+
+		// ---- Hazır düzenler: kayıtlı sayfa çiftleri, ana ekranın alt sırasından tek dokunuşla açılır ----
+		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> AUTO =
+				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_DUZEN_AUTO", false);
+		private static final int MAX_SAVED = 3;
+
+		/** Kayıtlı düzenler: {soldaki, sağdaki}. */
+		static java.util.List<int[]> saved(Context c) {
+			java.util.List<int[]> l = new java.util.ArrayList<>();
+			for (String q : homePrefs(c).getString("duzenler", "11,15;0,14").split(";")) {
+				try {
+					String[] t = q.split(",");
+					int x = Integer.parseInt(t[0].trim()), y = Integer.parseInt(t[1].trim());
+					if ((x != y) && (x >= 0) && (y >= 0) && (x < CARD_ICONS.length) && (y < CARD_ICONS.length) && (l.size() < MAX_SAVED)) l.add(new int[]{x, y});
+				} catch (RuntimeException ignore) { // boş ya da bozuk kayıt
+				}
+			}
+			return l;
+		}
+
+		private static void store(Context c, java.util.List<int[]> l) {
+			StringBuilder b = new StringBuilder();
+			for (int[] q : l) b.append(q[0]).append(',').append(q[1]).append(';');
+			homePrefs(c).edit().putString("duzenler", b.toString()).apply();
+			key = "";
+			HomeFragment h = (home == null) ? null : home.get();
+			if ((h != null) && h.isAdded()) h.fillPairs();
+		}
+
+		static String title(int[] q) {
+			boolean map = (q[0] == 11) || (q[1] == 11);
+			if (map && (audio(q[0]) || audio(q[1]))) return "Müzik";
+			if (map) return "Yol";
+			if ((q[0] == 0) || (q[1] == 0) || (q[0] == 2) || (q[1] == 2)) return "Mola";
+			return audio(q[0]) || audio(q[1]) ? "Müzik" : "Düzen";
+		}
+
+		static String both(int[] q) {
+			return NAMES[q[0]] + " + " + NAMES[q[1]];
+		}
+
+		private static int[] shown() {
+			return ((pair < 0) || (cur < 0)) ? null : pairLeft ? new int[]{pair, cur} : new int[]{cur, pair};
+		}
+
+		/** Şu an yan yana duran iki sayfa kayıtlı değilse kaydedilebilir. */
+		private static boolean canSave(Context c) {
+			int[] n = shown();
+			if (n == null) return false;
+			for (int[] q : saved(c)) if ((q[0] == n[0]) && (q[1] == n[1])) return false;
+			return true;
+		}
+
+		private static void save(MainActivityDelegate a, FrameLayout fl) {
+			int[] n = shown();
+			if (n == null) return;
+			java.util.List<int[]> l = saved(fl.getContext());
+			if (l.size() >= MAX_SAVED) {
+				Dock.toast(a, "3 düzen dolu. Ana ekranda birine basılı tutup sil, sonra kaydet");
+				return;
+			}
+			l.add(n);
+			store(fl.getContext(), l);
+			Dock.toast(a, "Kaydedildi: " + both(n) + ". Ana ekranın alt sırasında");
+			fl.requestLayout();
+		}
+
+		static void forget(Context c, int[] d) {
+			java.util.List<int[]> l = saved(c);
+			l.removeIf(q -> (q[0] == d[0]) && (q[1] == d[1]));
+			store(c, l);
+		}
+
+		static void openPair(MainActivityDelegate a, int[] q) {
+			try {
+				if (!(a.findViewById(android.R.id.content) instanceof FrameLayout fl)) return;
+				if (SidePanel.on) {
+					Dock.toast(a, "Yan panel açık. Önce onu kapat");
+					return;
+				}
+				if (!fits(fl)) {
+					Dock.toast(a, "Yan yana iki sayfa için ekranı yan çevir");
+					return;
+				}
+				check(fl);
+				a.hideActiveMenu();
+				both(a, fl, q[0], q[1], true);
+				fl.requestLayout();
+			} catch (Throwable ex) {
+				Guard.log("duzen", ex);
+			}
+		}
+
+		/** Araca bağlanınca (ayar açıksa): görüntü oynatmayan ilk düzen açılır. */
+		static void auto(MainActivityDelegate a) {
+			if (SidePanel.on || (pair >= 0) || !list.isEmpty() || !(a.getActiveFragment() instanceof HomeFragment)
+					|| !a.getPrefs().getBooleanPref(AUTO)) return;
+			for (int[] q : saved(a.getContext())) {
+				if ((q[0] == 0) || (q[1] == 0) || (q[0] == 2) || (q[1] == 2)) continue;
+				openPair(a, q);
+				return;
+			}
 		}
 
 		/** p yanına konacak sayfa: öndeki, yoksa en son açılan. */
@@ -1718,7 +1825,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					fl.postDelayed(fl::requestLayout, 900);
 				}
 				grip(a, fl, show && (top >= 0), top);
-				String k = list + "|" + now + "|" + pair + pairLeft + "|" + fl.getPaddingLeft() + "|" + fl.getPaddingRight() + "|" + themeId + "|" + tv + "|" + show + "|" + want;
+				String k = list + "|" + now + "|" + pair + pairLeft + canSave(fl.getContext()) + "|" + fl.getPaddingLeft() + "|" + fl.getPaddingRight() + "|" + themeId + "|" + tv + "|" + show + "|" + want;
 				View old = fl.findViewWithTag(TAG);
 				if (k.equals(key) && ((old != null) == show)) return;
 				boolean mark = !k.equals(key);
@@ -1773,6 +1880,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			var sl = new LinearLayout.LayoutParams((int) Math.max(1, d), (int) (30 * d));
 			sl.setMargins((int) (6 * d), 0, (int) (6 * d), 0);
 			r.addView(sep, sl);
+			if (canSave(ctx)) r.addView(bub(ctx, d, IC_STAR, 0xFFD99A1C, 0xFFD99A1C, false, "Bu düzeni kaydet", v -> save(a, fl), null));
 			r.addView(bub(ctx, d, IC_CLOSE, 0xFFC0392B, 0xFFC0392B, false, "Bütün sayfaları kapat", v -> closeAll(a), null));
 			box.addView(r, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (56 * d), Gravity.TOP | Gravity.CENTER_HORIZONTAL));
 			return box;
@@ -8505,6 +8613,70 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	private static java.lang.ref.WeakReference<HomeFragment> taskHome;
 	private final java.util.Map<Integer, View> taskBtns = new java.util.HashMap<>();
 	private TextView taskBadge;
+	private LinearLayout pairBox;
+
+	/** Alt sıradaki kayıtlı düzenler. */
+	void fillPairs() {
+		LinearLayout box = pairBox;
+		if (box == null) return;
+		Context ctx = box.getContext();
+		box.removeAllViews();
+		for (int[] q : Pages.saved(ctx)) {
+			LinearLayout b = new LinearLayout(ctx);
+			b.setGravity(Gravity.CENTER_VERTICAL);
+			b.setPadding(dp(5), 0, dp(6), 0);
+			GradientDrawable g = new GradientDrawable();
+			g.setCornerRadius(dp(24));
+			g.setColor((AMBER & 0x00FFFFFF) | 0x1F000000);
+			g.setStroke(dp(2), AMBER);
+			b.setBackground(g);
+			for (int i = 0; i < 2; i++) {
+				ImageView v = new ImageView(ctx);
+				v.setImageDrawable(new LineIcon(CARD_ICONS[q[i]], 0xFFFFFFFF, dp(2)));
+				v.setPadding(dp(9), dp(9), dp(9), dp(9));
+				v.setBackground(bubble(COLORS[q[i]][0], COLORS[q[i]][1]));
+				var lp = new LinearLayout.LayoutParams(dp(37), dp(37));
+				if (i > 0) lp.leftMargin = -dp(7);
+				b.addView(v, lp);
+			}
+			TextView n = new TextView(ctx);
+			n.setText(Pages.title(q));
+			n.setTextSize(16);
+			n.setTypeface(Typeface.DEFAULT_BOLD);
+			n.setTextColor(TEXT);
+			n.setSingleLine(true);
+			n.setPadding(dp(7), 0, dp(6), 0);
+			n.setVisibility(View.GONE);
+			b.addView(n);
+			b.setContentDescription(Pages.title(q) + " düzeni: " + Pages.both(q));
+			b.setClickable(true);
+			b.setOnClickListener(v -> Pages.openPair(MainActivityDelegate.get(v.getContext()), q));
+			b.setOnLongClickListener(v -> {
+				MsgScreen.askDelete(v, "Düzen silinsin mi?", Pages.both(q), () -> Pages.forget(v.getContext(), q));
+				return true;
+			});
+			b.setOnTouchListener((v, e) -> {
+				int act = e.getActionMasked();
+				if (act == MotionEvent.ACTION_DOWN) v.animate().scaleX(0.92f).scaleY(0.92f).setDuration(70).start();
+				else if ((act == MotionEvent.ACTION_UP) || (act == MotionEvent.ACTION_CANCEL))
+					v.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
+				return false;
+			});
+			var bl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48));
+			bl.rightMargin = dp(8);
+			box.addView(b, bl);
+		}
+		box.post(this::namePairs);
+	}
+
+	/** Dar ekranda (araç) yalnız baloncuklar, genişte adlarıyla. */
+	private void namePairs() {
+		LinearLayout box = pairBox;
+		if ((box == null) || !(box.getParent() instanceof View p) || (p.getWidth() == 0)) return;
+		boolean wide = p.getWidth() >= box.getChildCount() * dp(146) + dp(20);
+		for (int i = 0; i < box.getChildCount(); i++)
+			((ViewGroup) box.getChildAt(i)).getChildAt(2).setVisibility(wide ? View.VISIBLE : View.GONE);
+	}
 
 	private static boolean isTaskItem(int i) {
 		for (int t : TASK_ITEMS) if (t == i) return true;
@@ -8795,7 +8967,18 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			sbl.leftMargin = dp(16);
 			bar.addView(spb, sbl);
 		}
-		bar.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
+		// Hazır düzenler: boş kalan yerde ikili baloncuklar; yer varsa adlarıyla
+		var ps = new android.widget.HorizontalScrollView(ctx);
+		ps.setHorizontalScrollBarEnabled(false);
+		pairBox = new LinearLayout(ctx);
+		pairBox.setGravity(Gravity.CENTER_VERTICAL);
+		pairBox.setPadding(dp(14), 0, dp(6), 0);
+		ps.addView(pairBox, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+		ps.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+			if ((r - l) != (or - ol)) v.post(this::namePairs);
+		});
+		fillPairs();
+		bar.addView(ps, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
 		taskMini = Mini.make(MainActivityDelegate.get(ctx), ctx, getResources().getDisplayMetrics().density);
 		var tml = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(52));
 		tml.rightMargin = dp(10);
@@ -16217,6 +16400,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (a.isCarActivity()) MAPS_H.postDelayed(() -> {
 				try {
 					SidePanel.restore(a);
+					Pages.auto(a);
 				} catch (Throwable ex) {
 					Guard.log("yan-panel", ex);
 				}
@@ -26685,6 +26869,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			o.pref = ScamGuard.CALL_FOREIGN;
 			o.ctitle = "Yurt dışı numaraları sessize al";
 			o.csubtitle = "Rehberde olmayan yurt dışı numaralar çalmaz, yalnız bildirim gelir (dolandırıcılar çoğunlukla bu numaralarla arar)";
+		});
+		conn.addBooleanPref(o -> {
+			o.store = store;
+			o.pref = Pages.AUTO;
+			o.ctitle = "Araca bağlanınca düzen açılsın";
+			o.csubtitle = "Alt sıradaki ilk hazır düzen (örneğin Harita + Mesajlar) kendiliğinden açılır; TV ve YouTube olan düzenler açılmaz";
 		});
 		conn.addBooleanPref(o -> {
 			o.store = store;
