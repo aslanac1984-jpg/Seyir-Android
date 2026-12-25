@@ -2223,15 +2223,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						band(c, w * 0.8f, w, false, "Sağa");
 					}
 				}
-				// Kapat
-				boolean k = act == SHUT;
-				if ((act != LEFT) && (act != RIGHT)) {
-					float cr = (k ? 42 : 32) * d, cy = shutY();
-					pt.setStyle(Paint.Style.FILL);
-					pt.setColor(k ? 0xFFE0402F : 0xFF8E2C22);
-					c.drawCircle(w / 2f, cy, cr, pt);
-					icon(c, IC_CLOSE, w / 2f, cy, cr * 0.42f);
-				}
+				if (act == NONE || act == OPEN) shut(c, 32 * d, 0xFF8E2C22);
 				// Tutulan sayfa
 				float gw = 210 * d, gh = 126 * d;
 				if (shot != null) {
@@ -2259,6 +2251,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				pt.setStrokeWidth(3 * d);
 				pt.setColor(ak(0xFF38BDF8));
 				c.drawRoundRect(q, 18 * d, 18 * d, pt);
+				if (act == SHUT) shut(c, 44 * d, 0xFFE0402F); // sayfanın üstünde büyüsün
 				// Bırakınca ne olacak
 				String s = switch (act) {
 					case SHUT -> "Bırak: " + NAMES[p] + " kapansın";
@@ -2275,6 +2268,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				pt.setColor(0xF2202127);
 				c.drawRoundRect(w / 2 - hw, ty - 20 * d, w / 2 + hw, ty + 20 * d, 20 * d, 20 * d, pt);
 				word(c, s, w / 2, ty, 18, 0xFFFFFFFF);
+			}
+
+			private void shut(Canvas c, float r, int col) {
+				pt.setStyle(Paint.Style.FILL);
+				pt.setColor(col);
+				c.drawCircle(getWidth() / 2f, shutY(), r, pt);
+				icon(c, IC_CLOSE, getWidth() / 2f, shutY(), r * 0.42f);
 			}
 
 			private void icon(Canvas c, int ic, float cx, float cy, float r) {
