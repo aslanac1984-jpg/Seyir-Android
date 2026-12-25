@@ -8043,7 +8043,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		bb.setColor(THEME_COLORS[themeId][1]);
 		bb.setStroke(dp(1), CARD_STROKE);
 		bar.setBackground(bb);
-		View home = taskBubble(ctx, IC_HOME, (AMBER & 0x00FFFFFF) | 0x33000000, AMBER, v -> closeAllWins());
+		View home = taskBubble(ctx, IC_HOME, (AMBER & 0x00FFFFFF) | 0x33000000, AMBER, v -> Dock.home(MainActivityDelegate.get(v.getContext())));
 		home.setContentDescription("Ana ekran: pencereleri kapat");
 		bar.addView(home, taskLp(0));
 		View sep = new View(ctx);
