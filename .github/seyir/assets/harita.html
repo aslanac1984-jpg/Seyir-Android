@@ -248,6 +248,9 @@
   body.ark:not(.wide) #tools { top:146px; right:12px; } body.ark:not(.wide) #spd { bottom:86px; right:12px; } body.ark:not(.wide) #lim { bottom:101px; right:110px; }
   body.ark:not(.wide).card #lim { bottom:190px; right:12px; }
   @media (max-height:400px) { body.ark #tools { gap:7px; } body.ark #tools .rb { width:42px; height:42px; } body.ark.wide #spd { width:72px; height:72px; } body.ark #spd b { font-size:25px; } body.ark.wide #lim { right:98px; } }
+  @media (max-height:350px) { body.ark.wide #tools { gap:5px; } body.ark.wide #tools .rb { width:36px; height:36px; } body.ark.wide #tools .rb svg { width:19px; height:19px; } body.ark.wide #spd { width:66px; height:66px; bottom:10px; } body.ark.wide #lim { right:92px; bottom:16px; } }
+  /* Gece: renkler oturana kadar harita beyaz parlamasın */
+  body.ark.night #map { background:#0e1526; } body.ark.night:not(.hz) .maplibregl-canvas { opacity:0; }
   @media (max-height:520px) {
     body.ark:not(.wide) #tools #bTheme, body.ark:not(.wide) #tools #bCompass { display:none; }
     body.ark #arrow { width:60px; height:60px; border-radius:18px; } body.ark #arrow svg { width:42px; height:42px; } body.ark #bMain { padding:10px 16px 10px 10px; } body.ark #bDist { font-size:28px; }
@@ -454,7 +457,7 @@ let wasNight = null;
 function paintTheme() {
   const n = isNight(); document.body.classList.toggle('night', n); $('thIc').innerHTML = TH_IC[theme];
   // Ark'ta gece haritası renkleriyle çizilir (ters çevirme yok): değişince harita yeniden yüklenir
-  if (ARK && wasNight !== null && wasNight !== n && styleOk) { styleOk = false; map.setStyle(STYLE, { diff:false }); }
+  if (ARK && wasNight !== null && wasNight !== n && styleOk) { styleOk = false; document.body.classList.remove('hz'); map.setStyle(STYLE, { diff:false }); setTimeout(() => document.body.classList.add('hz'), 4000); }
   wasNight = n;
 }
 const STYLE = 'https://tiles.openfreemap.org/styles/liberty';
@@ -591,7 +594,9 @@ map.on('style.load', () => {
   if (ARK && isNight()) { if (!raster) arkNight(); } else buildings3d();
   addRouteLayers();
   if (arcOn) arcShow(true);
+  setTimeout(() => document.body.classList.add('hz'), 120);
 });
+setTimeout(() => document.body.classList.add('hz'), 10000);
 setTimeout(() => { if (!styleOk) map.setStyle(RASTER); }, 9000);
 map.on('error', e => { if (!styleOk && e && e.error && /style/i.test(String(e.error.message || ''))) map.setStyle(RASTER); });
 

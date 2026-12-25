@@ -1560,8 +1560,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if (k.equals(key) && ((old != null) == show)) return;
 				boolean mark = !k.equals(key);
 				key = k;
-				if (old != null) fl.removeView(old);
-				if (show) fl.addView(row(a, fl, d, now, tv), place(d, tv, want));
+				if (old != null) {
+					if (show && Boolean.valueOf(tv).equals(old.getTag(R.id.home_fragment))) { // yenisi çizilene kadar eskisi dursun
+						old.setTag(null);
+						fl.postDelayed(() -> fl.removeView(old), 60);
+					} else fl.removeView(old);
+				}
+				if (show) {
+					View nw = row(a, fl, d, now, tv);
+					nw.setTag(R.id.home_fragment, tv);
+					fl.addView(nw, place(d, tv, want));
+				}
 				HomeFragment h = (home == null) ? null : home.get();
 				if (mark && (h != null) && h.isAdded()) h.markTask();
 			} catch (Throwable ex) {
@@ -1654,6 +1663,14 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					default -> {
 						drop(a, fl, -1);
 						if (base(a, a.getActiveFragment()) == p) break;
+						PlayableItem pl = a.getCurrentPlayable();
+						String ty = (p == 0) ? "tv" : (p == 1) ? "radio" : (p == 9) ? "music" : "";
+						if ((pl != null) && ty.equals(Deck.type(pl)) && (Deck.isTv(pl) || isRadioItem(pl))
+								&& (a.getMediaSessionCallback() != null) && a.getMediaSessionCallback().isPlaying()) {
+							Deck.section = ty;
+							a.goToCurrent();
+							break;
+						}
 						int web = (p == 2) ? R.id.youtube_fragment : ((p == 3) || (p == 10)) ? R.id.web_browser_fragment : 0;
 						if ((web != 0) && (webViewOf(a, web) != null)) a.showFragment(web); // sayfa kaldığı yerden
 						else if ((h != null) && h.isAdded()) h.open(p, a);
@@ -21126,6 +21143,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					if (Phone.digits(x.smsTo).equals(dg)) {
 						openKey = key(x);
 						chan = 2;
+						chanKey = null;
 						build(a);
 						return;
 					}
@@ -21141,6 +21159,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			else base.waNum = number;
 			draft = base;
 			chan = ch;
+			chanKey = null;
 			openKey = "draft";
 			build(a);
 		}
@@ -21338,6 +21357,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		/** Sohbetler: her kişi için en yeni mesaj (en yeni sohbet üstte). */
 		// ---- Nereden gönderilsin: WhatsApp mı, SMS mi ----
+		private static String chanKey; // seçimin ait olduğu sohbet (null: sıradaki sohbet)
 		private static int chan; // 0: sohbetin kendi uygulaması, 1: WhatsApp, 2: SMS
 		private static Msgs.M draft; // Yeni mesaj: henüz yazışma olmayan kişi
 		private static boolean newMode;
@@ -21667,7 +21687,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 
 			private float step() {
-				return (getHeight() - getHeight() * 0.16f) / (few() ? 4f : 6f);
+				return few() ? getHeight() * 0.2f : (getHeight() - getHeight() * 0.16f) / 6f;
 			}
 
 			/** Alçak ekran: 7 küçük satır yerine 5 büyük satır. */
@@ -22111,6 +22131,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		private static View threadView(MainActivityDelegate a, Context ctx, float d, String k, boolean portrait) {
 			final boolean tiny = tiny(a, d);
+			// WhatsApp / SMS seçimi yalnız yapıldığı sohbette geçerli: yoksa cevap yanlış yerden giderdi
+			if ((chanKey != null) && !chanKey.equals(k)) chan = 0;
+			chanKey = k;
 			final View.OnClickListener[] ask = new View.OnClickListener[1];
 			java.util.List<Msgs.M> th = thread(ctx, k);
 			LinearLayout col = new LinearLayout(ctx);
@@ -22369,11 +22392,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				String[] c = Phone.find(ctx, lastF.who);
 				if (c != null) num = c[1];
 			}
+			final boolean firm = (lastF.smsTo != null) && lastF.smsTo.matches(".*\\p{L}.*"); // BANKA, MARKET...: cevap verilemez
+			if (firm) num = null;
 			int defCh = (group(lastF) == 1) ? 1 : (group(lastF) == 2) ? 2 : 0;
 			int ch = (chan != 0) && (num != null) ? chan : defCh;
 			final Msgs.M tgt = (num == null) ? lastF : target(lastF, ch, num);
-			boolean canReply = (tgt.reply != null) || (tgt.smsTo != null)
-					|| ((group(tgt) == 1) && ((tgt.waNum != null) || !tgt.who.contains(" · ")));
+			boolean canReply = !firm && ((tgt.reply != null) || (tgt.smsTo != null)
+					|| ((group(tgt) == 1) && ((tgt.waNum != null) || !tgt.who.contains(" · "))));
 			var rl = new LinearLayout.LayoutParams(0, (int) (52 * d), 1.3f);
 			rl.leftMargin = (int) (8 * d);
 			View.OnClickListener vr = v -> {
