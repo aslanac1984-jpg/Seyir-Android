@@ -1948,8 +1948,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				c.setAction(MotionEvent.ACTION_CANCEL);
 				send(c); // sayfanın kendi basılı tutması çalışmasın
 				c.recycle();
-				performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
-				Drag.start(a, fl, p, true, this, x0, y0);
+				Drag.start(a, fl, p, true, this, x0, y0, down.getEventTime());
 			}
 
 			@Override
@@ -1975,7 +1974,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						y0 = e.getY();
 						if (down != null) down.recycle();
 						down = MotionEvent.obtain(e);
-						postDelayed(hold, 420);
+						postDelayed(hold, 320);
 					}
 					case MotionEvent.ACTION_MOVE -> {
 						float q = 12 * getResources().getDisplayMetrics().density;
@@ -1989,8 +1988,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		// ---- Sayfayı tutup sürükleme: kenara = yan yana, yana = öbür sayfa, Kapat'a = kapat ----
+		// Kablosuz Android Auto ekranı video gibi sıkıştırıp yollar: bütün ekran birden değişirse yayın
+		// takılır, parmağın gerisinde kalır. Bu yüzden karartma yok; yalnız küçük parçalar çizilir ve oynar.
 		@android.annotation.SuppressLint("ViewConstructor")
-		private static final class Drag extends View {
+		private static final class Drag extends FrameLayout {
 			private static final int NONE = 0, SHUT = 1, LEFT = 2, RIGHT = 3, OPEN = 4;
 			static View from;
 			private static Drag now;
@@ -1999,14 +2000,34 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			private final int p;
 			private final boolean top, canSplit;
 			private final float d, x0, y0;
+			private final int W, H, step;
 			private float x, y, ax, ay, bx, by;
-			private long at, bt, moved;
+			private long at, bt, t0, moved, drawn;
+			private boolean wait;
 			private int act, to = -1;
-			private android.graphics.Bitmap shot;
-			private final Paint pt = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-			private final Path clip = new Path();
+			private final Bit ghost, left, right, shut, pill;
+			private final Paint pt = new Paint(Paint.ANTI_ALIAS_FLAG);
+			private final Runnable put = this::put;
 
-			private Drag(MainActivityDelegate a, FrameLayout fl, int p, boolean top, float x, float y) {
+			/** Tek küçük parça: kendi alanı kadar yer tutar, yalnız değişince çizilir. */
+			private final class Bit extends View {
+				Bit(float w, float h) {
+					super(fl.getContext());
+					setLayoutParams(new FrameLayout.LayoutParams((int) (w * d), (int) (h * d), Gravity.TOP | Gravity.LEFT));
+				}
+
+				void mid(float cx, float cy) {
+					setTranslationX(cx - getLayoutParams().width / 2f);
+					setTranslationY(cy - getLayoutParams().height / 2f);
+				}
+
+				@Override
+				protected void onDraw(@NonNull Canvas c) {
+					paint(this, c, getWidth(), getHeight());
+				}
+			}
+
+			private Drag(MainActivityDelegate a, FrameLayout fl, int p, boolean top, float x, float y, long t) {
 				super(fl.getContext());
 				this.a = a;
 				this.fl = fl;
@@ -2015,8 +2036,30 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				this.d = dd(fl);
 				this.x = this.x0 = this.ax = this.bx = x;
 				this.y = this.y0 = this.ay = this.by = y;
-				at = bt = moved = SystemClock.uptimeMillis();
+				W = fl.getWidth();
+				H = fl.getHeight();
+				step = a.isCarActivity() ? 40 : 12;
+				at = bt = t0 = t;
+				moved = SystemClock.uptimeMillis();
 				canSplit = Pages.fits(fl) && (other(p) >= 0);
+				left = new Bit(92, 170);
+				right = new Bit(92, 170);
+				shut = new Bit(96, 96);
+				pill = new Bit(430, 44);
+				ghost = new Bit(150, 92);
+				if (canSplit) {
+					addView(left);
+					addView(right);
+				}
+				addView(shut);
+				addView(pill);
+				addView(ghost);
+				left.mid(52 * d, H / 2f);
+				right.mid(W - 52 * d, H / 2f);
+				shut.mid(W / 2f, top ? H - 58 * d : 58 * d);
+				pill.mid(W / 2f, top ? 30 * d : H - 30 * d);
+				ghost.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+				put();
 			}
 
 			/** Sürükleme sürüyor mu (parmak kaybolduysa kendiliğinden biter). */
@@ -2031,39 +2074,56 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				Drag g = now;
 				now = null;
 				from = null;
-				if ((g != null) && (g.getParent() instanceof ViewGroup v)) v.removeView(g);
+				if (g == null) return;
+				g.removeCallbacks(g.put);
+				if (g.getParent() instanceof ViewGroup v) v.removeView(g);
 			}
 
-			/** Baloncuk: dokununca geç, basılı tutunca sürükle. */
+			/** Baloncuk: dokununca geç; kısa basılı tutunca ya da tutup çekince sürükle. */
 			static View.OnTouchListener hold(MainActivityDelegate a, FrameLayout fl, int p, boolean top) {
 				float[] xy = new float[2];
-				boolean[] set = new boolean[1];
+				Runnable[] run = new Runnable[1];
+				float slop = 16 * fl.getResources().getDisplayMetrics().density;
 				return (v, e) -> {
 					if (from == v) return touch(v, e);
-					if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+					int k = e.getActionMasked();
+					if (k == MotionEvent.ACTION_DOWN) {
 						xy[0] = e.getX();
 						xy[1] = e.getY();
-						if (!set[0]) {
-							set[0] = true;
-							v.setOnLongClickListener(q -> {
-								q.setPressed(false);
-								start(a, fl, p, top, q, xy[0], xy[1]);
-								return true;
-							});
+						long t = e.getEventTime();
+						if (run[0] != null) v.removeCallbacks(run[0]);
+						run[0] = () -> {
+							run[0] = null;
+							if (!v.isAttachedToWindow()) return;
+							v.setPressed(false);
+							v.cancelLongPress();
+							start(a, fl, p, top, v, xy[0], xy[1], t);
+						};
+						v.postDelayed(run[0], 230);
+						v.animate().scaleX(1.15f).scaleY(1.15f).setDuration(60).start(); // dokunduğu hemen belli olsun
+					} else if (k == MotionEvent.ACTION_MOVE) {
+						if ((run[0] != null) && (Math.hypot(e.getX() - xy[0], e.getY() - xy[1]) > slop)) {
+							Runnable q = run[0];
+							v.removeCallbacks(q);
+							q.run();
+							return (from == v) && touch(v, e);
 						}
+					} else if ((k == MotionEvent.ACTION_UP) || (k == MotionEvent.ACTION_CANCEL)) {
+						if (run[0] != null) v.removeCallbacks(run[0]);
+						run[0] = null;
+						v.animate().scaleX(1f).scaleY(1f).setDuration(90).start();
 					}
 					return false;
 				};
 			}
 
-			private static void start(MainActivityDelegate a, FrameLayout fl, int p, boolean top, View v, float px, float py) {
+			private static void start(MainActivityDelegate a, FrameLayout fl, int p, boolean top, View v, float px, float py, long t) {
 				try {
 					end();
 					int[] o = new int[2], q = new int[2];
 					v.getLocationInWindow(o);
 					fl.getLocationInWindow(q);
-					Drag g = new Drag(a, fl, p, top, o[0] - q[0] + px, o[1] - q[1] + py);
-					g.snap();
+					Drag g = new Drag(a, fl, p, top, o[0] - q[0] + px, o[1] - q[1] + py, t);
 					g.setElevation(95 * g.d);
 					var lp = new FrameLayout.LayoutParams(fl.getWidth(), fl.getHeight(), Gravity.TOP | Gravity.LEFT);
 					lp.leftMargin = -fl.getPaddingLeft();
@@ -2071,26 +2131,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					now = g;
 					from = v;
 					fl.addView(g, lp);
+					v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
 					fl.postDelayed(fl::requestLayout, 10500);
 				} catch (Throwable ex) {
 					Guard.log("surukle", ex);
 					end();
-				}
-			}
-
-			/** Sayfanın küçük resmi (harita ve videonun resmi alınamaz: onlarda simge görünür). */
-			private void snap() {
-				View v = (p == 11) ? null : find(fl, p);
-				if ((v == null) || (v.getWidth() < 2) || (v.getHeight() < 2)) return;
-				try {
-					float k = 230 * d / Math.max(v.getWidth(), v.getHeight());
-					shot = android.graphics.Bitmap.createBitmap(Math.max(1, (int) (v.getWidth() * k)), Math.max(1, (int) (v.getHeight() * k)),
-							android.graphics.Bitmap.Config.ARGB_8888);
-					Canvas c = new Canvas(shot);
-					c.scale(k, k);
-					v.draw(c);
-				} catch (Throwable ex) {
-					shot = null;
 				}
 			}
 
@@ -2100,12 +2145,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				int[] o = new int[2], q = new int[2];
 				v.getLocationInWindow(o);
 				g.fl.getLocationInWindow(q);
-				long t = SystemClock.uptimeMillis();
+				long t = e.getEventTime(); // olayın kendi saati: ekran geç kalsa da hız doğru ölçülür
 				int k = e.getActionMasked();
-				g.moved = t;
+				g.moved = SystemClock.uptimeMillis();
 				if ((k == MotionEvent.ACTION_MOVE) || (k == MotionEvent.ACTION_UP)) {
-					g.x = o[0] - q[0] + e.getX();
-					g.y = o[1] - q[1] + e.getY();
+					g.x = o[0] - q[0] + e.getX() * v.getScaleX();
+					g.y = o[1] - q[1] + e.getY() * v.getScaleY();
 					if (t - g.bt > 50) { // hız için son iki nokta
 						g.ax = g.bx;
 						g.ay = g.by;
@@ -2114,32 +2159,43 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						g.by = g.y;
 						g.bt = t;
 					}
-					int was = g.act;
-					g.pick();
-					if ((g.act != was) && (g.act != NONE)) v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
-					g.invalidate();
 				}
-				if (k == MotionEvent.ACTION_UP) g.drop(t);
+				if (k == MotionEvent.ACTION_UP) g.drop(v, t);
 				else if (k == MotionEvent.ACTION_CANCEL) {
 					end();
+					v.animate().scaleX(1f).scaleY(1f).setDuration(90).start();
 					g.fl.requestLayout();
+				} else if (!g.wait) { // yalnız en son yeri çiz, aradakileri atla
+					g.wait = true;
+					g.postDelayed(g.put, Math.max(0, g.step - (g.moved - g.drawn)));
 				}
 				return true;
 			}
 
-			private float shutY() {
-				return top ? getHeight() - 58 * d : 58 * d;
+			private void put() {
+				wait = false;
+				drawn = SystemClock.uptimeMillis();
+				int was = act, wt = to;
+				pick();
+				float hw = 75 * d, hh = 46 * d;
+				ghost.mid(Math.max(hw, Math.min(W - hw, x)), Math.max(hh, Math.min(H - hh, y + ((top != (act == SHUT)) ? 62 : -62) * d))); // çarpının üstünü örtmesin
+				if ((act == was) && (to == wt)) return;
+				if (act != NONE) performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+				pill.invalidate();
+				if ((act == SHUT) != (was == SHUT)) shut.invalidate();
+				if ((act == LEFT) != (was == LEFT)) left.invalidate();
+				if ((act == RIGHT) != (was == RIGHT)) right.invalidate();
 			}
 
 			private void pick() {
-				float w = getWidth(), dx = x - x0, dy = y - y0;
+				float dx = x - x0, dy = y - y0;
 				act = NONE;
 				to = -1;
 				if (dx * dx + dy * dy < 1600 * d * d) return;
-				float cx = x - w / 2f, cy = y - shutY();
+				float cx = x - W / 2f, cy = y - (top ? H - 58 * d : 58 * d);
 				if (cx * cx + cy * cy < 8100 * d * d) act = SHUT;
-				else if (canSplit && (x < w * 0.2f)) act = LEFT;
-				else if (canSplit && (x > w * 0.8f)) act = RIGHT;
+				else if (canSplit && (x < W * 0.24f)) act = LEFT;
+				else if (canSplit && (x > W * 0.76f)) act = RIGHT;
 				else if ((p != cur) && (p != pair)) {
 					act = OPEN;
 					to = p;
@@ -2158,25 +2214,35 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				}
 			}
 
-			private void drop(long t) {
+			private void drop(View v, long t) {
+				removeCallbacks(put);
+				pick();
 				float vx = 0, vy = 0;
 				if (t - at < 250) {
 					float s = Math.max(16, t - at) / 1000f * d;
 					vx = (x - ax) / s;
 					vy = (y - ay) / s;
 				}
+				boolean front = (p == cur) || (p == pair);
 				if ((Math.abs(vy) > 900) && (Math.abs(vy) > 1.5f * Math.abs(vx)) && ((vy > 0) == top)) act = SHUT; // fırlat: kapat
-				else if ((Math.abs(vx) > 900) && (Math.abs(vx) > 1.5f * Math.abs(vy)) && ((p == cur) || (p == pair))) { // hızlı çek: öbür sayfa
-					act = NONE;
-					side(vx);
+				else if ((Math.abs(vx) > 900) && (Math.abs(vx) > 1.5f * Math.abs(vy))) {
+					if (front) { // öndeki sayfayı hızlı çek: öbür sayfa
+						act = NONE;
+						side(vx);
+					} else if (canSplit) act = (vx < 0) ? LEFT : RIGHT; // sıradaki sayfayı kenara fırlat: yan yana
 				}
 				int k = act, q = to;
+				boolean tap = (k == NONE) && !(v instanceof Grip) && (t - t0 < 700) && (Math.hypot(x - x0, y - y0) < 24 * d);
 				end();
+				v.animate().scaleX(1f).scaleY(1f).setDuration(90).start();
 				try {
 					switch (k) {
 						case SHUT -> close(a, p);
 						case LEFT, RIGHT -> split(a, fl, p, k == LEFT);
 						case OPEN -> go(a, q);
+						default -> {
+							if (tap) go(a, p); // biraz uzun dokunuş: yine geçsin
+						}
 					}
 				} catch (Throwable ex) {
 					Guard.log("birak", ex);
@@ -2184,97 +2250,58 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				fl.requestLayout();
 			}
 
-			private void word(Canvas c, String s, float cx, float cy, float size, int col) {
+			private void word(Canvas c, String s, float cx, float cy, float size, float mw, int col) {
 				pt.setStyle(Paint.Style.FILL);
 				pt.setTextAlign(Paint.Align.CENTER);
 				pt.setTypeface(Typeface.DEFAULT_BOLD);
 				pt.setTextSize(size * d);
-				float mw = getWidth() * 0.9f, tw = pt.measureText(s);
+				float tw = pt.measureText(s);
 				if (tw > mw) pt.setTextSize(size * d * mw / tw);
 				pt.setColor(col);
 				c.drawText(s, cx, cy + pt.getTextSize() * 0.35f, pt);
 			}
 
-			private void band(Canvas c, float l, float r, boolean on, String s) {
-				int am = ak(0xFF38BDF8) & 0xFFFFFF;
-				float g = 8 * d;
+			private void box(Canvas c, float w, float h, float rad, int fill, int line, float sw) {
+				float g = sw * d / 2 + 1;
 				pt.setStyle(Paint.Style.FILL);
-				pt.setColor(am | (on ? 0x59000000 : 0x24000000));
-				c.drawRoundRect(l + g, g, r - g, getHeight() - g, 22 * d, 22 * d, pt);
+				pt.setColor(fill);
+				c.drawRoundRect(g, g, w - g, h - g, rad * d, rad * d, pt);
 				pt.setStyle(Paint.Style.STROKE);
-				pt.setStrokeWidth((on ? 3 : 1.5f) * d);
-				pt.setColor(am | (on ? 0xFF000000 : 0x80000000));
-				c.drawRoundRect(l + g, g, r - g, getHeight() - g, 22 * d, 22 * d, pt);
-				word(c, s, (l + r) / 2f, getHeight() / 2f, on ? 24 : 17, 0xFFFFFFFF);
+				pt.setStrokeWidth(sw * d);
+				pt.setColor(line);
+				c.drawRoundRect(g, g, w - g, h - g, rad * d, rad * d, pt);
 			}
 
-			@Override
-			protected void onDraw(@NonNull Canvas c) {
-				float w = getWidth(), h = getHeight();
-				c.drawColor(0xD90B0C0F);
-				if (canSplit) {
-					boolean l = act == LEFT, r = act == RIGHT;
-					String o = NAMES[other(p)];
-					if (l || r) {
-						band(c, 0, w / 2f, l, l ? NAMES[p] : o);
-						band(c, w / 2f, w, r, r ? NAMES[p] : o);
-					} else {
-						band(c, 0, w * 0.2f, false, "Sola");
-						band(c, w * 0.8f, w, false, "Sağa");
-					}
-				}
-				if (act == NONE || act == OPEN) shut(c, 32 * d, 0xFF8E2C22);
-				// Tutulan sayfa
-				float gw = 210 * d, gh = 126 * d;
-				if (shot != null) {
-					gw = shot.getWidth();
-					gh = shot.getHeight();
-				}
-				float gx = Math.max(gw / 2, Math.min(w - gw / 2, x)), gy = Math.max(gh / 2, Math.min(h - gh / 2, y + (top ? 40 : -40) * d));
-				RectF q = new RectF(gx - gw / 2, gy - gh / 2, gx + gw / 2, gy + gh / 2);
-				pt.setStyle(Paint.Style.FILL);
-				if (shot != null) {
-					clip.rewind();
-					clip.addRoundRect(q, 18 * d, 18 * d, Path.Direction.CW);
-					c.save();
-					c.clipPath(clip);
-					pt.setColor(0xFFFFFFFF);
-					c.drawBitmap(shot, q.left, q.top, pt);
-					c.restore();
+			private void paint(Bit v, Canvas c, float w, float h) {
+				int am = ak(0xFF38BDF8);
+				if (v == ghost) {
+					box(c, w, h, 18, Kristal.mix(COLORS[p][0], COLORS[p][1], 0.4f), am, 3);
+					icon(c, CARD_ICONS[p], w / 2, h * 0.36f, 18 * d);
+					word(c, NAMES[p], w / 2, h * 0.78f, 17, w - 16 * d, 0xFFFFFFFF);
+				} else if ((v == left) || (v == right)) {
+					boolean on = act == ((v == left) ? LEFT : RIGHT);
+					int ink = on ? 0xFF14151A : 0xFFFFFFFF;
+					box(c, w, h, 24, on ? am : 0xF21B1C22, am, 2);
+					word(c, (v == left) ? "‹" : "›", w / 2, h * 0.36f, 46, w, ink);
+					word(c, (v == left) ? "Sola" : "Sağa", w / 2, h * 0.64f, 18, w - 12 * d, ink);
+				} else if (v == shut) {
+					boolean on = act == SHUT;
+					float cr = (on ? 44 : 32) * d;
+					pt.setStyle(Paint.Style.FILL);
+					pt.setColor(on ? 0xFFE0402F : 0xFFA03328);
+					c.drawCircle(w / 2, h / 2, cr, pt);
+					icon(c, IC_CLOSE, w / 2, h / 2, cr * 0.42f);
 				} else {
-					pt.setColor(Kristal.mix(COLORS[p][0], COLORS[p][1], 0.4f));
-					c.drawRoundRect(q, 18 * d, 18 * d, pt);
-					icon(c, CARD_ICONS[p], gx, gy - 14 * d, 26 * d);
-					word(c, NAMES[p], gx, gy + 38 * d, 19, 0xFFFFFFFF);
+					String s = switch (act) {
+						case SHUT -> "Bırak: " + NAMES[p] + " kapansın";
+						case LEFT -> "Bırak: " + NAMES[p] + " solda, " + NAMES[other(p)] + " sağda";
+						case RIGHT -> "Bırak: " + NAMES[other(p)] + " solda, " + NAMES[p] + " sağda";
+						case OPEN -> "Bırak: " + NAMES[to] + " açılsın";
+						default -> canSplit ? "Kenara çek: yan yana · Çarpıya çek: kapat" : "Yana çek: öbür sayfa · Çarpıya çek: kapat";
+					};
+					box(c, w, h, 22, 0xFF1B1C22, 0x40FFFFFF, 1);
+					word(c, s, w / 2, h / 2, 17, w - 24 * d, 0xFFFFFFFF);
 				}
-				pt.setStyle(Paint.Style.STROKE);
-				pt.setStrokeWidth(3 * d);
-				pt.setColor(ak(0xFF38BDF8));
-				c.drawRoundRect(q, 18 * d, 18 * d, pt);
-				if (act == SHUT) shut(c, 44 * d, 0xFFE0402F); // sayfanın üstünde büyüsün
-				// Bırakınca ne olacak
-				String s = switch (act) {
-					case SHUT -> "Bırak: " + NAMES[p] + " kapansın";
-					case LEFT -> "Bırak: " + NAMES[p] + " solda dursun";
-					case RIGHT -> "Bırak: " + NAMES[p] + " sağda dursun";
-					case OPEN -> "Bırak: " + NAMES[to] + " açılsın";
-					default -> canSplit ? "Kenara çek: yan yana · Kırmızıya çek: kapat" : "Yana çek: öbür sayfa · Kırmızıya çek: kapat";
-				};
-				float ty = top ? 30 * d : h - 30 * d;
-				pt.setTypeface(Typeface.DEFAULT_BOLD);
-				pt.setTextSize(18 * d);
-				float hw = Math.min(w * 0.48f, pt.measureText(s) / 2 + 20 * d);
-				pt.setStyle(Paint.Style.FILL);
-				pt.setColor(0xF2202127);
-				c.drawRoundRect(w / 2 - hw, ty - 20 * d, w / 2 + hw, ty + 20 * d, 20 * d, 20 * d, pt);
-				word(c, s, w / 2, ty, 18, 0xFFFFFFFF);
-			}
-
-			private void shut(Canvas c, float r, int col) {
-				pt.setStyle(Paint.Style.FILL);
-				pt.setColor(col);
-				c.drawCircle(getWidth() / 2f, shutY(), r, pt);
-				icon(c, IC_CLOSE, getWidth() / 2f, shutY(), r * 0.42f);
 			}
 
 			private void icon(Canvas c, int ic, float cx, float cy, float r) {
@@ -14126,7 +14153,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		/** "Grup (4 mesaj)" → "Grup": sayı değiştikçe aynı sohbet ayrı ayrı görünmesin. */
 		static String bare(String t) {
-			return (t == null) ? "" : t.replaceAll("(?i)\\s*\\(\\d+\\+?\\s+(yeni |new )?(mesaj|messages?)\\)", "").trim();
+			return (t == null) ? "" : t.replaceAll("[\\u200e\\u200f\\u202a-\\u202e\\u2060\\u2066-\\u2069\\ufeff]", "").replaceAll("[\\u00a0\\s]+", " ") // görünmeyen işaretler
+					.replaceAll("(?i)\\s*\\(\\d+\\+?\\s+(yeni |new )?(mesaj|messages?)\\)", "").trim();
 		}
 
 		/** "Grup · Gönderen" → "Grup"; kişi sohbetinde kişinin adı. */
