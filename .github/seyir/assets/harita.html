@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Seyir Harita</title>
+<!-- Tema uygulanana kadar beyaz sayfa görünmesin; betik çalışmazsa 3 sn sonra yine de açılır -->
+<style>html { background:#131418!important; } body { opacity:0; } body.hazir { opacity:1; }</style>
+<script>setTimeout(() => document.body && document.body.classList.add('hazir'), 3000);</script>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <style>
@@ -255,6 +258,14 @@
     body.ark:not(.wide) #tools #bTheme, body.ark:not(.wide) #tools #bCompass { display:none; }
     body.ark #arrow { width:60px; height:60px; border-radius:18px; } body.ark #arrow svg { width:42px; height:42px; } body.ark #bMain { padding:10px 16px 10px 10px; } body.ark #bDist { font-size:28px; }
   }
+  /* Dar ve alçak (yan panelin yanı, yan yana iki sayfa): araç düğmeleri alttaki sıranın sağına, kartla çakışmasın */
+  @media (max-height:520px) {
+    body.ark:not(.wide):not(.arc) #tools { top:auto; bottom:19px; right:12px; flex-direction:row; gap:8px; }
+    body.ark:not(.wide).card #spd { bottom:188px; width:72px; height:72px; }
+  }
+  @media (max-height:520px) and (max-width:410px) { body.ark:not(.wide) #tools #bMute { display:none; } }
+  @media (max-height:400px) { body.ark:not(.wide).card #spd, body.ark:not(.wide).card #lim { display:none!important; } }
+  body.ark:not(.wide):has(#res[style*="block"]) #spd, body.ark:not(.wide):has(#res[style*="block"]) #lim { visibility:hidden; }
   /* Yakındakiler: solda yay, sağda harita */
   #arcP { position:absolute; z-index:4; display:none; touch-action:none; overflow:hidden; }
   body.arc #arcP { display:block; } body.arc #top, body.arc #spd, body.arc #lim, body.arc #tools > :not(#bCenter), body.arc #banner, body.arc #card { display:none!important; }
@@ -426,7 +437,7 @@ if (SADE || KRISTAL || BONCUK) {
   }
   document.querySelectorAll('svg [stroke], svg [fill]').forEach(e => { ['stroke', 'fill'].forEach(k => { const v = e.getAttribute(k); if (v && v[0] === '#') e.setAttribute(k, f(v)); }); });
 }
-function layoutArk() { document.body.classList.toggle('wide', innerWidth > innerHeight * 1.1); }
+function layoutArk() { document.body.classList.toggle('wide', innerWidth > innerHeight * 1.1 && innerWidth >= 460); }
 if (ARK) {
   document.body.classList.add('ark'); layoutArk(); addEventListener('resize', layoutArk);
   ['bCenter', 'bCompass', 'bTheme', 'bMute', 'bPrefs'].forEach(i => $('tools').appendChild($(i)));
@@ -463,6 +474,7 @@ function paintTheme() {
 const STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 let styleOk = false;
 paintTheme(); setInterval(paintTheme, 60000);
+requestAnimationFrame(() => document.body.classList.add('hazir'));
 $('bTheme').onclick = () => { theme = (theme + 1) % 3; store(TKEY, theme); paintTheme();
   toast(['Gündüz haritası', 'Gece haritası', 'Otomatik: akşam 19:00\'dan sonra gece'][theme], 1600); };
 
