@@ -100,16 +100,16 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			{0xFF0D0B0A, 0xFF1A1512, 0xFF4A3626, 0xFFFF8A1F, 0xFFFFF4E8, 0xFFC9B8A8},
 			{0xFF150F2C, 0xFF1F1842, 0xFF4B3D82, 0xFFB78CFF, 0xFFF6F1FF, 0xFFBDB0E2}};
 	static final int L_CARDS = 0, L_COCKPIT = 1, L_SIDE = 2, L_BIG = 3, L_CAROUSEL = 4, L_DASH = 5, L_TASK = 6, L_ARK = 7, L_SADE = 8, L_KRISTAL = 9;
-	static final int T_ARK = 11, T_SADE = 12, T_KRISTAL = 13;
+	static final int T_BON = 10, T_ARK = 11, T_SADE = 12, T_KRISTAL = 13;
 	static final int[] THEME_LAYOUT = {L_CARDS, L_CARDS, L_COCKPIT, L_SIDE, L_BIG, L_CAROUSEL,
 			L_COCKPIT, L_COCKPIT, L_COCKPIT, L_DASH, L_TASK, L_ARK, L_SADE, L_KRISTAL};
 	/** Kokpit göstergesi: 0 düz halka, 1 parçalı halka, 2 ibreli kadran, 3 halka + pusula. */
 	static final int[] THEME_GAUGE = {0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 0, 0, 0, 0};
 
-	/** Ark ya da Sade: iç ekranlar (radyo, müzik, telefon, ayarlar...) aynı yapıda. */
+	/** Ark, Sade, Kristal, Baloncuk: iç ekranlar (radyo, müzik, telefon, ayarlar...) aynı yapıda. */
 	static boolean arkish() {
 		int l = THEME_LAYOUT[themeId];
-		return (l == L_ARK) || (l == L_SADE) || (l == L_KRISTAL);
+		return (l == L_ARK) || (l == L_SADE) || (l == L_KRISTAL) || (l == L_TASK);
 	}
 
 	/** Ark renginin Sade temadaki karşılığı (saydamlığı korunur). */
@@ -130,6 +130,24 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			case 0x6D4FE0 -> 0x5A3FA8;
 			case 0xA78BFA -> 0xCDB6FF;
 			case 0x07101F -> 0x1B0F33;
+			default -> c & 0xFFFFFF;
+		};
+		if (themeId == T_BON) return (c & 0xFF000000) | switch (c & 0xFFFFFF) {
+			case 0x38BDF8, 0x22D3EE -> 0xF2B227;
+			case 0x070B18, 0x0B1224, 0x0B1020 -> 0x0D0E10;
+			case 0x121A2E, 0x0F1730 -> 0x1A1B20;
+			case 0x16203A -> 0x2A2D35;
+			case 0x1A2440 -> 0x24262D;
+			case 0x1E2A48 -> 0x2B2E36;
+			case 0x19223A -> 0x1F2127;
+			case 0x243052 -> 0x32353F;
+			case 0x2A3350 -> 0x353843;
+			case 0x33405F -> 0x454955;
+			case 0x0B5F86 -> 0x7A5410;
+			case 0x7DB4E6 -> 0x8E95A3;
+			case 0x6D4FE0 -> 0xB7791F;
+			case 0xA78BFA -> 0xFFD27A;
+			case 0x07101F -> 0x1D1503;
 			default -> c & 0xFFFFFF;
 		};
 		if (themeId != T_SADE) return c;
@@ -3530,7 +3548,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			root.setTag(STAG);
 			root.setOrientation(LinearLayout.VERTICAL);
 			root.setClickable(true);
-			if (themeId == T_KRISTAL) Kristal.back(root);
+			if (Kristal.on()) Kristal.back(root);
 			else root.setBackgroundColor(tc[0] | 0xFF000000);
 			root.setElevation(24 * d);
 			int p = (int) (14 * d);
@@ -3817,7 +3835,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			root.setTag(TAG);
 			root.setOrientation(LinearLayout.VERTICAL);
 			root.setClickable(true);
-			if (themeId == T_KRISTAL) Kristal.back(root);
+			if (Kristal.on()) Kristal.back(root);
 			else root.setBackgroundColor(tc[0] | 0xFF000000);
 			root.setElevation(24 * d);
 			int p = (int) (14 * d);
@@ -4688,7 +4706,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if (canRec && !want.equals(rec.getTag(R.id.home_fragment))) {
 					rec.setTag(R.id.home_fragment, want);
 					if (rec.getBackground() instanceof GradientDrawable rg) rg.setColor(Extra.recOn ? 0xFFC0392B : 0xE61A1B1F);
-					else rec.setBackground(new Kristal.Octa(Extra.recOn ? 0xFFC0392B : 0xFF41347A));
+					else rec.setBackground(new Kristal.Octa(Extra.recOn ? 0xFFC0392B : Kristal.dark()));
 					rec.setImageDrawable(new LineIcon(IC_REC, Extra.recOn ? 0xFFFFFFFF : 0xFFFF5252,
 							(int) (2 * m.getResources().getDisplayMetrics().density)));
 				}
@@ -9624,6 +9642,52 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 		private static final int DK = 0xFF150F2C, WH = 0xFFFFFFFF;
 
+		/** Kristal ya da Baloncuk: aynı ekranlar, taş yerine baloncuk çizilir. */
+		static boolean on() {
+			return (themeId == T_KRISTAL) || (themeId == T_BON);
+		}
+
+		static boolean bub() {
+			return themeId == T_BON;
+		}
+
+		/** Temanın en koyu tonu (renkler buna karıştırılıp koyulaşır). */
+		static int dk() {
+			return bub() ? 0xFF121316 : DK;
+		}
+
+		/** Vurgusuz düğme rengi. */
+		static int dark() {
+			return bub() ? 0xFF3B3F4A : 0xFF41347A;
+		}
+
+		// ---- Baloncuk çizimleri: üst üste düz renkler (renk geçişleri kablosuz araç ekranında bozuluyor) ----
+		/** Kabarık renkli top. */
+		static void ball(Canvas c, Paint p, float x, float y, float r, int col, int a, boolean lit) {
+			p.setStyle(Paint.Style.FILL);
+			p.setColor(al(mix(col, 0xFF000000, lit ? 0.35f : 0.5f), a));
+			c.drawCircle(x, y, r, p);
+			p.setColor(al(mix(col, 0xFF000000, lit ? 0.05f : 0.2f), a));
+			c.drawCircle(x, y - r * 0.035f, r * 0.95f, p);
+			p.setColor(al(mix(col, lit ? WH : 0xFF000000, lit ? 0.12f : 0.06f), a));
+			c.drawCircle(x - r * 0.05f, y - r * 0.12f, r * 0.82f, p);
+		}
+
+		/** Üstteki parlama ve küçük ışık noktası. k: güç. */
+		static void gloss(Canvas c, Paint p, float x, float y, float r, int a, float k) {
+			p.setStyle(Paint.Style.FILL);
+			p.setColor(((int) (a * k) << 24) | 0xFFFFFF);
+			c.drawOval(x - r * 0.60f, y - r * 0.90f, x + r * 0.60f, y - r * 0.34f, p);
+			c.drawOval(x - r * 0.44f, y - r * 0.86f, x + r * 0.44f, y - r * 0.52f, p);
+			c.drawCircle(x + r * 0.56f, y + r * 0.58f, r * 0.07f, p);
+		}
+
+		/** Klasör / kanal grubu. */
+		static void folder(Canvas c, Paint p, Path t, float x, float y, float r, int col, int a) {
+			stone(c, p, t, x, y, r, 0.78f, col, a, false);
+			if (bub()) rim(c, p, t, x, y, r, col, a, false);
+		}
+
 		static int mix(int a, int b, float t) {
 			int r = 0xFF;
 			for (int s = 16; s >= 0; s -= 8) {
@@ -9665,6 +9729,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		static void hex(Path t, float x, float y, float w, float h) {
 			t.rewind();
+			if (bub()) { // baloncukta yüz yuvarlak
+				t.addCircle(x, y, h * 0.96f, Path.Direction.CW);
+				return;
+			}
 			t.moveTo(x, y - h);
 			t.lineTo(x + w, y - h / 2);
 			t.lineTo(x + w, y + h / 2);
@@ -9680,6 +9748,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		/** Listelerdeki küçük / büyük taş: kenarları ışık alır; içi (k oranında) boş yüz. a: saydamlık. */
 		static void stone(Canvas c, Paint p, Path t, float x, float y, float r, float k, int col, int a, boolean on) {
+			if (bub()) {
+				ball(c, p, x, y, r * 1.02f, col, a, on);
+				return;
+			}
 			float w = r * 0.94f, h = r * 1.06f;
 			int b = mix(col, DK, on ? 0f : 0.08f);
 			p.setStyle(Paint.Style.FILL);
@@ -9694,6 +9766,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		static void rim(Canvas c, Paint p, Path t, float x, float y, float r, int col, int a, boolean on) {
+			if (bub()) {
+				gloss(c, p, x, y, r, a, 0.17f);
+				p.setStyle(Paint.Style.STROKE);
+				p.setStrokeWidth(on ? r * 0.08f : r * 0.035f);
+				p.setColor(al(on ? 0xFFF2B227 : mix(col, WH, 0.45f), a));
+				c.drawCircle(x, y, r * 1.02f, p);
+				p.setStyle(Paint.Style.FILL);
+				return;
+			}
 			hex(t, x, y, r * 0.94f, r * 1.06f);
 			p.setStyle(Paint.Style.STROKE);
 			p.setStrokeWidth(on ? r * 0.08f : r * 0.035f);
@@ -9704,12 +9785,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		/** Tam ekran bölümlerin zemini: Kristal'de mağara duvarı, öbür temalarda düz renk. */
 		static void back(View v) {
-			if (themeId != T_KRISTAL) v.setBackgroundColor(ak(0xFF070B18));
-			else if (!(v.getBackground() instanceof Wall)) v.setBackground(new Wall(v.getContext()));
+			if (!on()) v.setBackgroundColor(ak(0xFF070B18));
+			else if (!(v.getBackground() instanceof Wall w) || (w.th != themeId)) v.setBackground(new Wall(v.getContext()));
 		}
 
 		private static final class Wall extends Drawable {
 			private final Cave cave;
+			final int th = themeId;
 			private final Paint p = new Paint(Paint.FILTER_BITMAP_FLAG);
 			private android.graphics.Bitmap bmp;
 
@@ -9732,7 +9814,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					}
 					c.drawBitmap(bmp, null, b, p);
 				} catch (OutOfMemoryError e) {
-					c.drawColor(DK);
+					c.drawColor(dk());
 				}
 			}
 
@@ -9800,6 +9882,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		/** Köşeleri kesik satır levhası. */
 		static void slab(Canvas c, Paint p, Path t, float l, float y, float r, float m, float cut, int fill, int edge, float sw) {
 			p.setStyle(Paint.Style.FILL);
+			if (bub()) {
+				pill(c, p, l, y, r, m, (m - y) / 2, fill, edge, sw);
+				return;
+			}
 			float[] q = {l + cut, y, r - cut, y, r, y + cut, r, m - cut, r - cut, m, l + cut, m, l, m - cut, l, y + cut};
 			poly(c, p, t, fill, q);
 			p.setStyle(Paint.Style.STROKE);
@@ -9808,8 +9894,29 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			p.setStyle(Paint.Style.FILL);
 		}
 
+		/** Kabarık hap / kutu: üst kenarında ışık şeridi. */
+		static void pill(Canvas c, Paint p, float l, float y, float r, float m, float q, int fill, int edge, float sw) {
+			float h = m - y;
+			q = Math.min(q, Math.min(h, r - l) / 2);
+			p.setStyle(Paint.Style.FILL);
+			p.setColor(fill);
+			c.drawRoundRect(l, y, r, m, q, q, p);
+			boolean box = q < h * 0.46f; // kutu: ışık ince ve hafif, yazıyı bastırmasın
+			float g = box ? q * 0.34f : h * 0.30f, in = q * (box ? 0.75f : 0.55f);
+			if ((r - l) > 2 * in + g) {
+				p.setColor(((fill >>> 24) * (box ? 13 : 20) / 255 << 24) | 0xFFFFFF);
+				c.drawRoundRect(l + in, y + g * 0.18f, r - in, y + g * 1.18f, g / 2, g / 2, p);
+			}
+			p.setStyle(Paint.Style.STROKE);
+			p.setStrokeWidth(sw);
+			p.setColor(edge);
+			c.drawRoundRect(l, y, r, m, q, q, p);
+			p.setStyle(Paint.Style.FILL);
+		}
+
 		/** Düğme rengi: vurgu rengi altın taş, koyu düğmeler mor taş olur. */
 		static int btn(int bg) {
+			if (bub()) return ((bg & 0xFFFFFF) == 0x2A2D35) || ((bg & 0xFFFFFF) == 0x1A1B20) ? dark() : (bg | 0xFF000000);
 			return (bg == 0xFFB78CFF) ? 0xFFECB45C : ((bg & 0xFFFFFF) == 0x33285F) ? 0xFF41347A : (bg | 0xFF000000);
 		}
 
@@ -9830,6 +9937,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			public void draw(@NonNull Canvas c) {
 				Rect b = getBounds();
 				float l = b.left + 1.5f, y = b.top + 1.5f, r = b.right - 1.5f, m = b.bottom - 1.5f, k = cut * 0.36f;
+				if (bub()) {
+					pill(c, p, l, y, r, m, cut * 1.95f, col, edge, Math.max(1.5f, cut * 0.1f));
+					return;
+				}
 				p.setStyle(Paint.Style.FILL);
 				float[] q = {l + cut, y, r - cut, y, r, y + cut, r, m - cut, r - cut, m, l + cut, m, l, m - cut, l, y + cut};
 				poly(c, p, t, col, q);
@@ -9869,6 +9980,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			public void draw(@NonNull Canvas c) {
 				Rect b = getBounds();
 				float cx = b.exactCenterX(), cy = b.exactCenterY(), R = Math.min(b.width(), b.height()) / 2f, r = R * 0.76f;
+				if (bub()) {
+					ball(c, p, cx, cy, R - 1, col, 255, true);
+					gloss(c, p, cx, cy, R - 1, 255, 0.15f);
+					return;
+				}
 				float[] in = new float[16];
 				for (int k = 0; k < 8; k++) { // açı: 22,5°'den saat yönünde
 					double a = Math.toRadians(22.5 + 45 * k - 45), e = a + Math.toRadians(45);
@@ -10189,6 +10305,16 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 			/** lit: ışıldama 0..1. */
 			static void cluster(Canvas c, Paint p, Path t, float x, float y, int col, float s, float lit) {
+				if (bub()) { // dipte birikmiş baloncuklar
+					float[][] b = {{-0.62f, -0.24f, 0.25f}, {0.60f, -0.28f, 0.29f}, {-0.05f, -0.40f, 0.41f}, {0.30f, -0.92f, 0.20f}, {-0.40f, -0.80f, 0.15f}};
+					for (float[] k : b) {
+						float bx = x + k[0] * s, by = y + k[1] * s - s * 0.06f * lit, r = k[2] * s * (1 + 0.08f * lit);
+						int bc = mix(mix(col, dk(), 0.35f * (1 - lit)), WH, 0.18f * lit);
+						ball(c, p, bx, by, r, bc, 255, true);
+						gloss(c, p, bx, by, r, 255, 0.18f + 0.12f * lit);
+					}
+					return;
+				}
 				p.setStyle(Paint.Style.FILL);
 				p.setColor(((0x1E + (int) (0x30 * lit)) << 24) | (col & 0xFFFFFF)); // çevresindeki ışık: üç düz halka
 				for (float q = 1.3f + 0.25f * lit; q > 0.5f; q -= 0.35f) c.drawCircle(x, y - s * 0.45f, s * q, p);
@@ -10208,6 +10334,31 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			private void paint(Canvas c, int w, int h) {
 				java.util.Random r = new java.util.Random(7);
 				p.setStyle(Paint.Style.FILL);
+				if (bub()) { // koyu zemin, ortaya doğru hafif aydınlık, arkada büyük sönük baloncuklar
+					c.drawColor(0xFF0D0E10);
+					float far = Math.max(w, h) * 0.55f, sc = Math.min(w, h) / 640f;
+					int[] tone = {0xFF111215, 0xFF15161A, 0xFF191B20};
+					for (int k = 0; k < 3; k++) {
+						p.setColor(tone[k]);
+						c.drawCircle(cx, cy, far * (1 - 0.3f * k), p);
+					}
+					for (int k = 0; k < 16; k++) {
+						float x = r.nextFloat() * w, y = r.nextFloat() * h, q = (26 + r.nextFloat() * r.nextFloat() * 120) * sc;
+						int bc = COLS[r.nextInt(7)];
+						p.setStyle(Paint.Style.FILL);
+						p.setColor(al(bc, 13));
+						c.drawCircle(x, y, q, p);
+						p.setColor(0x0CFFFFFF);
+						c.drawOval(x - q * 0.55f, y - q * 0.86f, x + q * 0.45f, y - q * 0.42f, p);
+						p.setStyle(Paint.Style.STROKE);
+						p.setStrokeWidth(Math.max(1, 1.6f * sc));
+						p.setColor(al(mix(bc, WH, 0.4f), 34));
+						c.drawCircle(x, y, q, p);
+					}
+					p.setStyle(Paint.Style.FILL);
+					for (float[] q : clusters(w, h)) cluster(c, p, t, q[0], q[1], COLS[(int) q[2]], q[3], 0);
+					return;
+				}
 				c.drawColor(0xFF1A1338);
 				// Arka duvar: ortaya doğru aydınlanan üçgen yüzeyler
 				boolean up = h > w;
@@ -10275,7 +10426,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					c.drawBitmap(bmp, 0, 0, null);
 				} catch (OutOfMemoryError e) {
 					bmp = null;
-					c.drawColor(0xFF1A1338);
+					c.drawColor(bub() ? 0xFF111215 : 0xFF1A1338);
 				}
 			}
 		}
@@ -10306,7 +10457,26 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				super(c);
 			}
 
+			/** Çalan kanalın çevresindeki boncuk halka: çalarken ışık dolaşır. */
+			private void beads(Canvas c) {
+				int n = 30;
+				float R = ringR * 1.24f;
+				for (int k = 0; k < n; k++) {
+					double a = Math.PI * 2 * k / n;
+					float g = glow(Math.min(k, n - k)), q = ringR * ((k % 2 == 0) ? 0.080f : 0.058f) * (1 + 0.3f * g);
+					float x = ringX + (float) Math.sin(a) * R, y = ringY - (float) Math.cos(a) * R;
+					int col = mix(COLS[k * 7 / n], dk(), playing ? 0.40f * (1 - g) : 0.5f);
+					if (g > 0.5f) col = mix(col, WH, (g - 0.5f) * 0.6f);
+					ball(c, p, x, y, q, col, 255, true);
+					gloss(c, p, x, y, q, 255, 0.22f);
+				}
+			}
+
 			private void ring(Canvas c) {
+				if (bub()) {
+					beads(c);
+					return;
+				}
 				int n = 36;
 				for (int k = 0; k < n; k++) {
 					double a = Math.PI * 2 * k / n;
@@ -10340,6 +10510,22 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					for (float[] q : cave.clusters(w, h)) Cave.cluster(c, p, t, q[0], q[1], COLS[(int) q[2]], q[3], glow(3 * k++));
 				}
 				p.setStyle(Paint.Style.FILL);
+				if (bub()) { // yavaşça yükselen küçük baloncuklar; sürerken yerinde durur
+					for (int i = 0; i < 16; i++) {
+						float x = r.nextFloat() * w, y = r.nextFloat() * h, z = (3 + r.nextFloat() * 7) * s, f = (6 + r.nextFloat() * 12) * s;
+						if (still) {
+							y = (float) ((((y - n * f) % h) + h) % h);
+							x += (float) Math.sin(n * 0.7 + i) * 6 * s;
+						}
+						p.setStyle(Paint.Style.STROKE);
+						p.setStrokeWidth(Math.max(1, 1.4f * s));
+						p.setColor((playing ? 0x70000000 : 0x48000000) | (mix(COLS[i % 7], WH, 0.45f) & 0xFFFFFF));
+						c.drawCircle(x, y, z, p);
+						p.setStyle(Paint.Style.FILL);
+						c.drawCircle(x - z * 0.32f, y - z * 0.36f, z * 0.22f, p);
+					}
+					return;
+				}
 				for (int i = 0; i < 22; i++) {
 					float x = r.nextFloat() * w, y = r.nextFloat() * h * 0.84f, z = ((playing ? 5f : 3.5f) + r.nextFloat() * 5) * s, f = 0.6f + r.nextFloat() * 1.2f;
 					double b = still ? 0.5 + 0.5 * Math.sin(n * f * 2 + i * 1.7) : 0.4;
@@ -16644,7 +16830,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (want.equals(v.getTag())) return;
 			v.setTag(want);
 			if (v.getBackground() instanceof GradientDrawable g) g.setColor(Extra.recOn ? 0xFFC0392B : 0xE61A1B1F);
-			else if (themeId == T_KRISTAL) v.setBackground(new Kristal.Octa(Extra.recOn ? 0xFFC0392B : 0xFF41347A));
+			else if (Kristal.on()) v.setBackground(new Kristal.Octa(Extra.recOn ? 0xFFC0392B : Kristal.dark()));
 			if (v instanceof ImageView iv) iv.setImageDrawable(new LineIcon(IC_REC,
 					Extra.recOn ? 0xFFFFFFFF : 0xFFFF5252, (int) (2 * v.getResources().getDisplayMetrics().density)));
 		}
@@ -16693,10 +16879,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			bg.setColor(bgColor);
 			bg.setStroke((int) (strokeDp * d), strokeColor);
 			b.setBackground(bg);
-			if ((themeId == T_KRISTAL) && ((bgColor >>> 24) > 0x60)) {
+			if (Kristal.on() && ((bgColor >>> 24) > 0x60)) {
 				int kb = Kristal.btn(bgColor);
 				b.setBackground(new Kristal.Octa(kb));
-				if ((kb == 0xFFECB45C) && (b.getDrawable() instanceof LineIcon li)) li.setColor(0xFF2A1806);
+				if (((kb == 0xFFECB45C) || (Kristal.bub() && (kb == 0xFFF2B227))) && (b.getDrawable() instanceof LineIcon li)) li.setColor(0xFF2A1806);
 			}
 			b.setClickable(true);
 			b.setFocusable(true);
@@ -17163,7 +17349,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		private void circleBg(View v, int fill, int stroke) {
-			if ((themeId == T_KRISTAL) && ((fill >>> 24) > 0x60)) {
+			if (Kristal.on() && ((fill >>> 24) > 0x60)) {
 				v.setBackground(new Kristal.Octa(Kristal.btn(fill)));
 				return;
 			}
@@ -18351,7 +18537,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		private void circleBg(View v, int fill, int stroke) {
-			if ((themeId == T_KRISTAL) && ((fill >>> 24) > 0x60)) {
+			if (Kristal.on() && ((fill >>> 24) > 0x60)) {
 				v.setBackground(new Kristal.Octa(Kristal.btn(fill)));
 				return;
 			}
@@ -20034,7 +20220,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		private void circleBg(View v, int fill, int stroke) {
-			if ((themeId == T_KRISTAL) && ((fill >>> 24) > 0x60)) {
+			if (Kristal.on() && ((fill >>> 24) > 0x60)) {
 				v.setBackground(new Kristal.Octa(Kristal.btn(fill)));
 				return;
 			}
@@ -21080,7 +21266,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			LinearLayout root = new LinearLayout(ctx);
 			root.setTag(TAG);
 			root.setOrientation(portrait ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-			if (themeId == T_KRISTAL) Kristal.back(root);
+			if (Kristal.on()) Kristal.back(root);
 			else root.setBackgroundColor(tc[0] | 0xFF000000);
 			root.setClickable(true);
 			root.setElevation(24 * d);
@@ -21344,11 +21530,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					String nm = name(m);
 					p.setStyle(Paint.Style.FILL);
 					android.graphics.Bitmap ph = Phone.photo(getContext(), nm, this);
-					boolean kr = themeId == T_KRISTAL;
+					boolean kr = Kristal.on();
 					if (kr) {
 						int kc = Kristal.colorOf(nm);
 						float sh = st * 0.43f, sr0 = w - 5 * u;
-						Kristal.slab(c, p, kp, x, y - sh, sr0, y + sh, 13 * u, (al8 << 24) | (Kristal.mix(kc, 0xFF150F2C, on ? 0.40f : 0.76f) & 0xFFFFFF),
+						Kristal.slab(c, p, kp, x, y - sh, sr0, y + sh, 13 * u, (al8 << 24) | (Kristal.mix(kc, Kristal.dk(), on ? 0.40f : 0.76f) & 0xFFFFFF),
 								(al8 << 24) | (Kristal.mix(kc, 0xFFFFFFFF, on ? 0.45f : 0.05f) & 0xFFFFFF), (on ? 2.5f : 1.5f) * u);
 						Kristal.stone(c, p, kp, x, y, r, 0.82f, kc, al8, on);
 						if (ph != null) Kristal.photo(c, p, kp, ph, x, y, r, al8);
@@ -23308,7 +23494,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					});
 				});
 			} else if (!win) {
-				if (themeId == T_KRISTAL) Kristal.back(root);
+				if (Kristal.on()) Kristal.back(root);
 			else root.setBackgroundColor(tc[0] | 0xFF000000);
 				root.setElevation(24 * d);
 				int p = (int) (14 * d);
@@ -23838,7 +24024,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			root.setTag(TAG);
 			root.setTag(R.id.home_fragment, mode);
 			root.setOrientation(portrait ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-			if (themeId == T_KRISTAL) Kristal.back(root);
+			if (Kristal.on()) Kristal.back(root);
 			else root.setBackgroundColor(tc[0] | 0xFF000000);
 			root.setClickable(true);
 			root.setElevation(24 * d);
@@ -24019,7 +24205,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			g.setShape(GradientDrawable.OVAL);
 			int col = Deck.DISC[Math.floorMod((name == null ? "" : name).hashCode(), Deck.DISC.length)];
 			g.setColor(col);
-			boolean kr = themeId == T_KRISTAL;
+			boolean kr = Kristal.on();
 			int kc = Kristal.colorOf((name == null) ? "" : name);
 			f.setBackground(kr ? new Kristal.Face(kc, null) : g);
 			TextView t = new TextView(ctx);
@@ -24113,7 +24299,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		static Drawable shape(int color, int stroke, float r, float d) {
-			if (themeId == T_KRISTAL) return new Kristal.Slab(color, (stroke == 0) ? Kristal.mix(color, 0xFFFFFFFF, 0.4f) : ((stroke >>> 24) < 0x60) ? 0xFF55458C : 0xFF8E77D0, Math.min(r * 0.5f, 13 * d));
+			if (Kristal.on()) return new Kristal.Slab(color, (stroke == 0) ? Kristal.mix(color, 0xFFFFFFFF, 0.4f) : ((stroke >>> 24) < 0x60) ? (Kristal.bub() ? 0xFF3C404B : 0xFF55458C) : Kristal.bub() ? 0xFF6B7180 : 0xFF8E77D0, Math.min(r * 0.5f, 13 * d));
 			GradientDrawable g = new GradientDrawable();
 			g.setCornerRadius(r);
 			g.setColor(color);
@@ -26288,11 +26474,11 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					int al = (int) (255 * ((ar > half) ? (half + 0.5f - ar) * 2f : 1f) * (1f - 0.07f * ar) * q);
 					if (al <= 2) continue;
 					float y = cy + rel * st, x = xAt(rel * st), r = Math.min((on ? 45 : 36) * u, st * 0.47f) * (0.5f + 0.5f * q);
-					boolean kr = themeId == T_KRISTAL;
+					boolean kr = Kristal.on();
 					if (kr) {
 						int kc = Kristal.COLS[i % 8];
 						float sh = st * 0.42f;
-						Kristal.slab(c, p, kp, x, y - sh, w - 5 * u, y + sh, 13 * u, (al << 24) | (Kristal.mix(kc, 0xFF150F2C, on ? 0.40f : 0.76f) & 0xFFFFFF),
+						Kristal.slab(c, p, kp, x, y - sh, w - 5 * u, y + sh, 13 * u, (al << 24) | (Kristal.mix(kc, Kristal.dk(), on ? 0.40f : 0.76f) & 0xFFFFFF),
 								(al << 24) | (Kristal.mix(kc, 0xFFFFFFFF, on ? 0.45f : 0.05f) & 0xFFFFFF), (on ? 2.5f : 1.5f) * u);
 						Kristal.stone(c, p, kp, x, y, r, 0.80f, kc, al, on);
 						Kristal.rim(c, p, kp, x, y, r, kc, al, on);
@@ -32629,12 +32815,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		/** Levha zemini: Kristal'de köşeleri kesik taş, öbür temalarda yuvarlak köşeli. */
 		private static Drawable panel(int color, int stroke, float r, int sw) {
-			if (themeId != T_KRISTAL) return round(color, stroke, r, sw);
-			return new Kristal.Slab(color, (sw > 0) ? 0xFF7C68B8 : Kristal.mix(color, 0xFFFFFFFF, 0.4f), r * 0.55f);
+			if (!Kristal.on()) return round(color, stroke, r, sw);
+			return new Kristal.Slab(color, (sw > 0) ? Kristal.bub() ? 0xFF5C616D : 0xFF7C68B8 : Kristal.mix(color, 0xFFFFFFFF, 0.4f), r * 0.55f);
 		}
 
 		private static boolean kr() {
-			return themeId == T_KRISTAL;
+			return Kristal.on();
 		}
 
 		private static TextView label(Context ctx, String s, float px, int color, boolean bold) {
@@ -33278,7 +33464,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				c.drawBitmap(bm, null, DR, p);
 			} else text(c, p, initials(n), x, y + r * 0.22f, r * 0.62f, a);
 			Kristal.rim(c, p, HP, x, y, r, col, a, on);
-			if (r > 60) Kristal.star(c, p, HP, x - r * 0.78f, y - r * 0.50f, r * 0.10f, a * 9 / 10);
+			if ((r > 60) && !Kristal.bub()) Kristal.star(c, p, HP, x - r * 0.78f, y - r * 0.50f, r * 0.10f, a * 9 / 10);
 		}
 
 		private static void text(Canvas c, Paint p, String s, float x, float y, float size, int a) {
@@ -33637,7 +33823,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						int kc = Kristal.colorOf(cleanName(pi)), ka = (int) (255 * al);
 						float sh = Math.min(st * 0.86f, Math.max(1.56f * r, 58 * u)) / 2, sr = right + 8 * u;
 						if (sr > x + 60 * u) Kristal.slab(c, p, HP, x, cy + y - sh, sr, cy + y + sh, 13 * u,
-								((ka * (isTv && !port ? 215 : 248) / 255) << 24) | (Kristal.mix(kc, 0xFF150F2C, on ? 0.38f : 0.74f) & 0xFFFFFF),
+								((ka * (isTv && !port ? 215 : 248) / 255) << 24) | (Kristal.mix(kc, Kristal.dk(), on ? 0.38f : 0.74f) & 0xFFFFFF),
 								(ka << 24) | (Kristal.mix(kc, 0xFFFFFFFF, on ? 0.45f : 0.05f) & 0xFFFFFF), (on ? 2.5f : 1.5f) * u);
 					}
 					disc(c, p, pi, x, cy + y, r, al, on, this);
@@ -33924,7 +34110,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if (!(pi instanceof PlayableItem)) { // klasör / kanal grubu
 					float x = w / 2f, y = 66 * u;
 					int a = (int) (255 * q);
-					if (kr()) Kristal.stone(c, p, HP, x, y, r, 0.78f, Kristal.colorOf(String.valueOf(pi.getName())), a, false);
+					if (kr()) Kristal.folder(c, p, HP, x, y, r, Kristal.colorOf(String.valueOf(pi.getName())), a);
 					else {
 					DR.set(x - r, y - r, x + r, y + r);
 					p.setShader(null);
@@ -33973,8 +34159,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				p.setShader(null);
 				if (kr()) {
 					int kc = Kristal.colorOf((pi != null) ? cleanName(pi) : String.valueOf(this.pi.getName()));
-					Kristal.slab(c, p, HP, 2 * u, 2 * u, w - 2 * u, h - 2 * u, 14 * u, (a << 24) | (Kristal.mix(kc, 0xFF150F2C, on ? 0.38f : isPressed() ? 0.55f : 0.78f) & 0xFFFFFF),
-							(a << 24) | (Kristal.mix(kc, on ? 0xFFFFFFFF : 0xFF150F2C, on ? 0.45f : 0.25f) & 0xFFFFFF), (on ? 2.5f : 1.5f) * u);
+					Kristal.slab(c, p, HP, 2 * u, 2 * u, w - 2 * u, h - 2 * u, 14 * u, (a << 24) | (Kristal.mix(kc, Kristal.dk(), on ? 0.38f : isPressed() ? 0.55f : 0.78f) & 0xFFFFFF),
+							(a << 24) | (Kristal.mix(kc, on ? 0xFFFFFFFF : Kristal.dk(), on ? 0.45f : 0.25f) & 0xFFFFFF), (on ? 2.5f : 1.5f) * u);
 				} else {
 				DR.set(2 * u, 2 * u, w - 2 * u, h - 2 * u);
 				p.setStyle(Paint.Style.FILL);
@@ -33991,7 +34177,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					disc(c, p, pi, 44 * u, h / 2f, 30 * u, q, false, this);
 					sg = isMusic(pi) ? song(pi, this) : new String[]{cleanName(pi), "Canlı yayın", ""};
 				} else {
-					if (kr()) Kristal.stone(c, p, HP, 43 * u, h / 2f, 31 * u, 0.78f, Kristal.colorOf(String.valueOf(this.pi.getName())), a, false);
+					if (kr()) Kristal.folder(c, p, HP, 43 * u, h / 2f, 31 * u, Kristal.colorOf(String.valueOf(this.pi.getName())), a);
 					DR.set(14 * u, h / 2f - 29 * u, 72 * u, h / 2f + 29 * u);
 					p.setColor((a << 24) | (ak(0xFF16203A) & 0xFFFFFF));
 					if (!kr()) c.drawRoundRect(DR, 18 * u, 18 * u, p);
@@ -34538,8 +34724,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		private void drawCover(Canvas c, int w, int h) {
 			if ((artKey instanceof PlayableItem pi) && ((art == null) || !Deck.isMusic(pi))) { // radyo: öbür ekranlardaki gibi yuvarlak logo
-				boolean kr = themeId == T_KRISTAL;
-				c.drawColor(kr ? 0xFF2A2154 : ak(0xFF0B1224));
+				boolean kr = Kristal.on();
+				c.drawColor(kr ? ak(0xFF1A2440) : ak(0xFF0B1224));
 				float x = w / 2f, y = h / 2f, q = Math.min(w, h) * (kr ? 0.45f : 0.36f);
 				p.setShader(null);
 				if (kr) {
