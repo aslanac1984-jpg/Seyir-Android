@@ -200,7 +200,7 @@ jobs:
           gh release view son -R "${{ github.repository }}" >/dev/null 2>&1 || \
             gh release create son -R "${{ github.repository }}" --title "Seyir Auto (son sürüm)" \
               --notes "Her derlemede güncellenir." --prerelease
-          for a in $(gh release view son -R "${{ github.repository }}" --json assets --jq '.assets[].name'); do
+          for a in $(gh release view son -R "${{ github.repository }}" --json assets --jq '.assets[].name' | sort -V | head -n -1); do # bir onceki APK da kalsin (yenisi sorunluysa donulebilsin)
             gh release delete-asset son "$a" -R "${{ github.repository }}" -y || true
           done
           gh release upload son "Seyir-Auto-${{ github.run_number }}.apk" -R "${{ github.repository }}" --clobber
