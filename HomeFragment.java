@@ -414,10 +414,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		container.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
 			int w = r - l, h = b - t;
 			if (w == 0 || h == 0) return;
-			int land = (w > h) ? 1 : 0;
+			int land = wide(w, h) ? 1 : 0;
 			if (land != builtLand) v.post(this::rebuild);
 		});
 		return container;
+	}
+
+	/** Yatay düzen sığar mı (görev çubuğu yan panelin yanında sıkışmasın). */
+	private static boolean wide(int w, int h) {
+		return w > h * ((SidePanel.on && (THEME_LAYOUT[themeId] == L_TASK)) ? 1.4f : 1f);
 	}
 
 	/** Ana ekranı ayarlara göre baştan çizer (düzenleme sonrası ve yön değişince). */
@@ -425,7 +430,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		if ((container == null) || (getContext() == null)) return;
 		Context ctx = container.getContext();
 		int w = container.getWidth(), h = container.getHeight();
-		boolean land = (w > 0 && h > 0) ? (w > h)
+		boolean land = (w > 0 && h > 0) ? wide(w, h)
 				: (getResources().getDisplayMetrics().widthPixels > getResources().getDisplayMetrics().heightPixels);
 		builtLand = land ? 1 : 0;
 		migrateDesignB(ctx);
@@ -572,6 +577,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 	/** Boncuk simge: renkli küre, üstte parlama, gölgeli. */
 	private Drawable bubble(int c0, int c1) {
+		if (themeId == T_BON) return new Kristal.Octa(Kristal.mix(c0, c1, 0.4f)); // simge parlamanın altında kaybolmasın
 		GradientDrawable ball = new GradientDrawable();
 		ball.setShape(GradientDrawable.OVAL);
 		ball.setGradientType(GradientDrawable.RADIAL_GRADIENT);
@@ -1413,12 +1419,54 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			return (int) Math.max(260 * d, fl.getWidth() * f);
 		}
 
-		/** Ana ekrana / harita ekranına panelin yanındaki boşluğu ver. */
-		static void margins(FrameLayout fl, FrameLayout.LayoutParams lp) {
-			int w = on ? width(fl) : 0;
+		/** Ekranın panel dışında kalan genişliği. */
+		static int w(View v) {
+			return v.getWidth() - v.getPaddingLeft() - v.getPaddingRight();
+		}
+
+		private static java.lang.ref.WeakReference<FrameLayout> msgBox;
+
+		/** Paneldeki Mesajlar sekmesi (açıksa): sohbet de onun içinde açılır, panelin altında tam ekran açılmaz. */
+		static FrameLayout msgHost() {
+			FrameLayout f = (msgBox == null) ? null : msgBox.get();
+			return (on && (f != null) && f.isAttachedToWindow()) ? f : null;
+		}
+
+		/** Panel açıkken bütün ekran (sayfalar, düğmeler, harita, uygulama) panelin yanına sığar. true: yer değişti. */
+		static boolean pad(FrameLayout fl) {
+			int pw = on ? width(fl) : 0;
 			boolean l = left(fl.getContext());
-			lp.leftMargin = l ? w : 0;
-			lp.rightMargin = l ? 0 : w;
+			int nl = l ? pw : 0, nr = l ? 0 : pw;
+			View box = fl.findViewWithTag(TAG);
+			if ((box != null) && (box.getLayoutParams() instanceof FrameLayout.LayoutParams lp)
+					&& ((lp.width != pw) || (lp.leftMargin != -nl) || (lp.rightMargin != -nr))) {
+				lp.width = pw;
+				lp.leftMargin = -nl;
+				lp.rightMargin = -nr;
+				box.setLayoutParams(lp);
+			}
+			if ((fl.getPaddingLeft() == nl) && (fl.getPaddingRight() == nr)) return false;
+			fl.setClipToPadding(false);
+			fl.setPadding(nl, fl.getPaddingTop(), nr, fl.getPaddingBottom());
+			over(fl, fl.findViewWithTag("seyir_night"));
+			return true;
+		}
+
+		/** Panel duruyorsa boşluğu da dursun (sürüklerken dokunma). */
+		static void keep(FrameLayout fl) {
+			if (!drag && (fl.getWidth() > 0) && (fl.findViewWithTag(TAG) != null)) pad(fl);
+		}
+
+		private static boolean drag;
+
+		/** Paneli de örten katman (gece karartması). */
+		static void over(FrameLayout fl, View v) {
+			if ((v == null) || !(v.getLayoutParams() instanceof FrameLayout.LayoutParams lp)) return;
+			int l = -fl.getPaddingLeft(), r = -fl.getPaddingRight();
+			if ((lp.leftMargin == l) && (lp.rightMargin == r)) return;
+			lp.leftMargin = l;
+			lp.rightMargin = r;
+			v.setLayoutParams(lp);
 		}
 
 		/** Seyir açılınca son düzen (yan panel + harita / uygulama) geri gelsin. */
@@ -1468,27 +1516,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		static void fit(MainActivityDelegate a, boolean reopenVd) {
 			View c = a.findViewById(android.R.id.content);
 			if (!(c instanceof FrameLayout fl)) return;
-			for (String t : new String[]{"seyir_map", "seyir_vd", "seyir_apps"}) {
-				View v = fl.findViewWithTag(t);
-				if ((v == null) || !(v.getLayoutParams() instanceof FrameLayout.LayoutParams lp)) continue;
-				int ol = lp.leftMargin, or = lp.rightMargin;
-				margins(fl, lp);
-				if ((lp.leftMargin == ol) && (lp.rightMargin == or)) continue;
-				v.setLayoutParams(lp);
+			boolean up = fl.getHeight() > w(fl);
+			if (pad(fl)) {
 				// Telefon uygulaması ekranı yeni boyutta yeniden açılır (görüntü sıkışmasın)
-				if (reopenVd && "seyir_vd".equals(t)) VdScreen.reopen(a);
-			}
-			// Ana sayfa da panele yer açsın (kartların üstüne binmesin)
-			HomeFragment hf = (taskHome == null) ? null : taskHome.get();
-			View hv = (hf == null) ? null : hf.getView();
-			if ((hv != null) && (hv.getLayoutParams() instanceof ViewGroup.MarginLayoutParams mp)) {
-				int w = on ? width(fl) : 0;
-				boolean l = left(fl.getContext());
-				int nl = l ? w : 0, nr = l ? 0 : w;
-				if ((mp.leftMargin != nl) || (mp.rightMargin != nr)) {
-					mp.leftMargin = nl;
-					mp.rightMargin = nr;
-					hv.setLayoutParams(mp);
+				if (reopenVd && (fl.findViewWithTag("seyir_vd") != null)) VdScreen.reopen(a);
+				// Tam ekran Mesajlar / Telefon: dar kaldıysa dikey, genişlediyse yatay düzene geçsin
+				if (up != (fl.getHeight() > w(fl))) for (int i = 0; i < fl.getChildCount(); i++) {
+					Object t = fl.getChildAt(i).getTag();
+					if ("seyir_msgs".equals(t)) fl.post(MsgScreen::refresh);
+					else if ("seyir_phone".equals(t)) fl.post(() -> Phone.refit(a));
 				}
 			}
 			View p = fl.findViewWithTag(TAG);
@@ -1499,6 +1535,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			View cv = a.findViewById(android.R.id.content);
 			if (!(cv instanceof FrameLayout fl)) return;
 			on = true;
+			drag = false;
 			prefs(a.getContext()).edit().putBoolean("side_on", true).apply();
 			View old = fl.findViewWithTag(TAG);
 			if (old != null) fl.removeView(old);
@@ -1517,6 +1554,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			bg.setColor(0xF2121419);
 			bg.setStroke((int) (2 * d), 0xFF2A2D36);
 			p.setBackground(bg);
+			boolean kr = Kristal.on();
+			if (kr) Kristal.back(p);
 
 			// Saat ve hız
 			LinearLayout top = new LinearLayout(ctx);
@@ -1546,7 +1585,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			GradientDrawable swg = new GradientDrawable();
 			swg.setShape(GradientDrawable.OVAL);
 			swg.setColor(0xFF2A2D36);
-			sw.setBackground(swg);
+			sw.setBackground(kr ? new Kristal.Octa(Kristal.dark()) : swg);
 			sw.setContentDescription("Panelin tarafını değiştir");
 			sw.setOnClickListener(v -> {
 				prefs(ctx).edit().putBoolean("side_left", !left(ctx)).apply();
@@ -1575,7 +1614,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				GradientDrawable tg = new GradientDrawable();
 				tg.setCornerRadius(20 * d);
 				tg.setColor((i == cur) ? AMBER : 0xFF2A2D36);
-				tb.setBackground(tg);
+				tb.setBackground(kr ? Phone.shape((i == cur) ? AMBER : ak(0xFF16203A), (i == cur) ? 0 : ak(0x807DB4E6), 26 * d, d) : tg);
 				tb.setTextColor((i == cur) ? 0xFF111214 : Color.WHITE);
 				tb.setOnClickListener(v -> {
 					prefs(ctx).edit().putInt("side_tab", ti).apply();
@@ -1670,7 +1709,19 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			TextView ytNext = new TextView(ctx);
 			if (cur == 1) {
 				// Mesajlar: pencere düzeninde (tek bölme, liste → sohbet)
-				content.post(() -> MsgScreen.showIn(a, content));
+				TextView wt = new TextView(ctx);
+				wt.setText("Mesajlar yükleniyor…");
+				wt.setTextColor(TEXT_DIM);
+				wt.setTextSize(15);
+				wt.setGravity(Gravity.CENTER);
+				content.addView(wt, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+				msgBox = new java.lang.ref.WeakReference<>(content);
+				// Önce ana ekran yeni genişliğine otursun, sonra mesajlar yüklensin
+				content.postDelayed(() -> {
+					if (!content.isAttachedToWindow()) return;
+					MsgScreen.showIn(a, content);
+					content.removeView(wt);
+				}, 90);
 			} else if (cur == 2) {
 				SpeedDash sd = new SpeedDash(ctx, a);
 				content.addView(sd, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -1713,7 +1764,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					GradientDrawable ig = new GradientDrawable();
 					ig.setShape(GradientDrawable.OVAL);
 					ig.setColor((bb[1] == 1) ? AMBER : 0xFF2A2D36);
-					iv.setBackground(ig);
+					iv.setBackground(kr ? new Kristal.Octa((bb[1] == 1) ? AMBER : Kristal.dark()) : ig);
 					final int k = bb[1];
 					iv.setOnClickListener(v -> seyirYtmMedia(k, false));
 					var il = new LinearLayout.LayoutParams((int) (58 * d), (int) (58 * d));
@@ -1774,7 +1825,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				GradientDrawable g = new GradientDrawable();
 				g.setCornerRadius(24 * d);
 				g.setColor((i == 2) ? 0xFF3A3D44 : AMBER);
-				b.setBackground(g);
+				b.setBackground(kr ? Phone.shape((i == 2) ? Kristal.dark() : AMBER, 0, 26 * d, d) : g);
 				b.setTextColor((i == 2) ? Color.WHITE : 0xFF111214);
 				b.setOnClickListener(v -> {
 					if (k == 0) {
@@ -1815,11 +1866,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				nw = Math.max((int) (260 * d), Math.min((int) (W * 0.6f), nw));
 				switch (e.getActionMasked()) {
 					case android.view.MotionEvent.ACTION_MOVE -> {
+						drag = true;
 						blp.width = nw;
 						box.setLayoutParams(blp);
 					}
 					case android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
-						prefs(ctx).edit().putFloat("side_frac", nw / (float) W).apply();
+						drag = false;
+						prefs(ctx).edit().putFloat("side_frac", Math.max(0.05f, (nw + 0.5f) / W)).apply();
 						fit(a, true);
 					}
 					default -> {
@@ -1827,6 +1880,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				}
 				return true;
 			});
+			blp.leftMargin = -fl.getPaddingLeft();
+			blp.rightMargin = -fl.getPaddingRight();
 			fl.addView(box, blp);
 			fit(a, true);
 			Runnable[] t = new Runnable[1];
@@ -2478,7 +2533,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				c.addView(t);
 				c.addView(b);
 				c.setOnClickListener(v -> fl.removeView(c));
-				var lp = new FrameLayout.LayoutParams((int) Math.min(Math.max(fl.getWidth() * 0.6f, 320 * d), 640 * d),
+				var lp = new FrameLayout.LayoutParams((int) Math.min(Math.max(SidePanel.w(fl) * 0.6f, 320 * d), 640 * d),
 						ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
 				lp.topMargin = (int) (14 * d);
 				fl.addView(c, lp);
@@ -3063,7 +3118,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			root.addView(head);
 
 			LinearLayout body = new LinearLayout(ctx);
-			boolean land = fl.getWidth() > fl.getHeight();
+			boolean land = SidePanel.w(fl) > fl.getHeight();
 			body.setOrientation(land ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
 			root.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 			LinearLayout left = new LinearLayout(ctx);
@@ -4195,6 +4250,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				v.setFocusable(false);
 				v.setElevation(500 * fl.getResources().getDisplayMetrics().density);
 				fl.addView(v, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+				SidePanel.over(fl, v);
 			} else if (!want && (ov != null)) fl.removeView(ov);
 			else if (ov != null) {
 				ov.setBackgroundColor((themeId == T_KRISTAL) ? 0x14000000 : 0x55000000); // Kristal zaten koyu: az karart
@@ -7787,9 +7843,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		LinearLayout t = col(ctx);
 		t.setGravity(Gravity.CENTER);
 		t.setPadding(dp(4), dp(4), dp(4), dp(4));
-		t.setBackground(new LayerDrawable(new Drawable[]{tileBg(i, 16),
-				new CardPattern(i, dp(16), 0, getResources().getDisplayMetrics().density)}));
-		t.addView(tileIcon(ctx, i, 8), new LinearLayout.LayoutParams(dp(32), dp(32)));
+		CardPattern pat = new CardPattern(i, dp(16), 0, getResources().getDisplayMetrics().density);
+		pat.fade = 95; // desen adın ve simgenin arkasında silik kalsın
+		t.setBackground(new LayerDrawable(new Drawable[]{tileBg(i, 16), pat}));
+		t.addView(tileIcon(ctx, i, 8), new LinearLayout.LayoutParams(dp(36), dp(36)));
 		TextView n = new TextView(ctx);
 		n.setText(cardName(i));
 		n.setTextColor(TEXT);
@@ -7798,6 +7855,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		n.setSingleLine(true);
 		n.setEllipsize(android.text.TextUtils.TruncateAt.END);
 		n.setGravity(Gravity.CENTER);
+		n.setShadowLayer(dp(3), 0, dp(1), 0xCC000000);
 		n.setIncludeFontPadding(false);
 		n.setPadding(0, dp(4), 0, 0);
 		t.addView(n, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -13936,7 +13994,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			normalButtons(a, m, ctx, d);
 			if (card.getParent() instanceof ViewGroup g && g != fl) g.removeView(card);
 			if (card.getParent() == null) {
-				var lp = new FrameLayout.LayoutParams((int) Math.min(fl.getWidth() * 0.62f, 640 * d),
+				var lp = new FrameLayout.LayoutParams((int) Math.min(SidePanel.w(fl) * 0.62f, 640 * d),
 						ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
 				lp.topMargin = (int) (12 * d);
 				fl.addView(card, lp);
@@ -14475,7 +14533,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			Context ctx = a.getContext();
 			float d = ctx.getResources().getDisplayMetrics().density;
 			// Dik ekranda düğmeler altta, yatayda (araç ya da yan çevrilmiş telefon) solda
-			boolean land = fl.getWidth() > fl.getHeight();
+			boolean land = SidePanel.w(fl) > fl.getHeight();
 			boolean phone = !land;
 			if ((root == null) || (root.getContext() != ctx) || (builtPortrait != phone)) {
 				if ((root != null) && (root.getParent() instanceof ViewGroup g0)) g0.removeView(root);
@@ -15092,7 +15150,6 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			rail.addView(bClose, new LinearLayout.LayoutParams((int) (48 * d), (int) (48 * d)));
 			root.addView(rail, new FrameLayout.LayoutParams((int) (64 * d), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
 			var rlp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-			SidePanel.margins(fl, rlp); // yan panel açıksa uygulama yanında kalır
 			SidePanel.remember(ctx, "app:" + curComp, label);
 			fl.addView(root, rlp);
 			View sp0 = fl.findViewWithTag(SidePanel.TAG);
@@ -16191,6 +16248,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 			ViewTreeObserver.OnGlobalLayoutListener l0 = () -> {
 				menuFront(a, fl, d);
+				if (SidePanel.on) SidePanel.keep(fl);
 				ActivityFragment f = a.getActiveFragment();
 				boolean home0 = f instanceof HomeFragment;
 				boolean video = a.isVideoMode();
@@ -16228,8 +16286,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				boolean webMin = show && isWeb(f);
 				if (home0) Deck.browseOff = false;
 				boolean arcU = (Deck.arcOn || Deck.loading) && video && !home0 && !isWeb(f); // Ark kanal ekranı: alt çubuk yok
-				boolean seU = show && !video && (f instanceof SettingsFragment) && arkish() && !SidePanel.on;
-				OldSet.fit(f, seU, fl.getHeight() > fl.getWidth(), d);
+				boolean seU = show && !video && (f instanceof SettingsFragment) && arkish();
+				OldSet.fit(f, seU, fl.getHeight() > SidePanel.w(fl), d);
 				boolean brU = seU || show && !video && !isWeb(f) && Deck.browsing(); // Ark listeleri: solda (dikeyde altta) düğmeler, kendi oynatıcısı
 				boolean barShow = show && !webMin && !arcU && !brU;
 				boolean browser = show && WebBar.isBrowser(a, f);
@@ -16300,7 +16358,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					// Oynatıcı kartı alt çubuğun hemen üstünde, ekran genişliğine sığsın
 					var llp = (FrameLayout.LayoutParams) lbar.getLayoutParams();
 					int lbm = lift + barH + (int) (4 * d);
-					int lw = Math.min((int) (720 * d), Math.max(0, fl.getWidth() - (int) (20 * d)));
+					int lw = Math.min((int) (720 * d), Math.max(0, SidePanel.w(fl) - (int) (20 * d)));
 					if ((llp.bottomMargin != lbm) || ((lw > 0) && (llp.width != lw))) {
 						llp.bottomMargin = lbm;
 						if (lw > 0) llp.width = lw;
@@ -16333,7 +16391,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					vSeek.removeCallbacks(vsTick[0]);
 					vsTick[0].run();
 				}
-				boolean low = (arcU || brU) && (fl.getHeight() > fl.getWidth());
+				boolean low = (arcU || brU) && (fl.getHeight() > SidePanel.w(fl));
 				View[] rail = {tvBack, tvHome, tvMic};
 				for (int i = 0; i < 3; i++) {
 					var rl = (FrameLayout.LayoutParams) rail[i].getLayoutParams();
@@ -16391,7 +16449,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						|| (webFs[0] && System.currentTimeMillis() < fsShowUntil[0]));
 				// Yatay ekranda web sayfası soldan 64 dp kayar: düğmeler bu boş şeritte durur,
 				// YT Müzik / Haritalar'ın sol menüsünü kapatmaz.
-				boolean land = fl.getWidth() > fl.getHeight();
+				boolean land = SidePanel.w(fl) > fl.getHeight();
 				boolean strip = (show && isWeb(f)) && land && !browser;
 				int stripW = (strip || (ytp && !phoneR) || (ytm && !ytmD.low)) ? (int) (64 * d) : (browser ? wbar.railW : 0);
 				int rightW = ytH.rightSpace();
@@ -16553,7 +16611,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		private static void fitPlayerBar(LinearLayout pbar, FrameLayout fl, float d) {
-			int w = fl.getWidth(), h = fl.getHeight();
+			int w = SidePanel.w(fl), h = fl.getHeight();
 			if ((w <= 0) || (h <= 0)) return;
 			// Tasarım C: kısa kenara göre büyüklük (dar / alçak ekranda biraz küçülür)
 			float m = Math.min(w, h) / d;
@@ -16759,7 +16817,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			BodyLayout b = a.getBody();
 			if ((b == null) || (p == null)) return;
 			if (SystemClock.uptimeMillis() < videoPendingUntil) return; // yeni kanal açılıyor: araya eski liste girmesin
-			if (radio && b.isVideoMode() && !p.equals(autoSplitItem) && (fl.getWidth() > fl.getHeight())
+			if (radio && b.isVideoMode() && !p.equals(autoSplitItem) && (SidePanel.w(fl) > fl.getHeight())
 					&& (a.getActiveMediaLibFragment() != null)) {
 				autoSplitItem = p;
 				fl.post(() -> {
@@ -20982,6 +21040,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			FrameLayout fl = content(a);
 			View v = (fl == null) ? null : fl.findViewWithTag(TAG);
 			if (v == null) return false;
+			FrameLayout side = SidePanel.msgHost();
+			if ((side != null) && (v.getParent() == side)) { // yan panelde: sohbetten listeye; listedeyse Geri başka işe yarasın
+				host = side;
+				if (!newMode && (openKey == null)) return false;
+				newMode = false;
+				openKey = null;
+				build(a);
+				return true;
+			}
 			if (newMode) {
 				newMode = false;
 				build(a);
@@ -21000,7 +21067,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				return true;
 			}
 			// Telefonda sohbet açıksa önce listeye
-			if ((openKey != null) && (fl.getHeight() > fl.getWidth())) {
+			if ((openKey != null) && (fl.getHeight() > SidePanel.w(fl))) {
 				openKey = null;
 				build(a);
 			} else {
@@ -21112,7 +21179,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				br.addView(b, lp);
 			}
 			box.addView(br);
-			dim.addView(box, new FrameLayout.LayoutParams((int) Math.min(fl.getWidth() * 0.85f, 520 * d),
+			dim.addView(box, new FrameLayout.LayoutParams((int) Math.min(SidePanel.w(fl) * 0.85f, 520 * d),
 					ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 			fl.addView(dim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 		}
@@ -21224,6 +21291,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		private static void build(MainActivityDelegate a) {
 			if ((host != null) && !host.isAttachedToWindow()) host = null;
+			if (host == null) host = SidePanel.msgHost();
 			FrameLayout fl = (host != null) ? host : content(a);
 			if (fl == null) return;
 			actRef = new java.lang.ref.WeakReference<>(a);
@@ -21240,8 +21308,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			boolean win = (fl == host);
 			// Pencerede tek bölme: önce liste, sohbete girince sohbet (geri düğmesiyle listeye)
 			// Ekran yönü: görünüm henüz yeni boyutunu almamış olabilir (döndürmeden hemen sonra); sistem yönüne bak
-			boolean portrait = win || ((fl.getWidth() > 0) && (fl.getHeight() > 0)
-					? (fl.getHeight() > fl.getWidth())
+			boolean portrait = win || ((SidePanel.w(fl) > 0) && (fl.getHeight() > 0)
+					? (fl.getHeight() > SidePanel.w(fl))
 					: (ctx.getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT));
 			if (!win && (ctx.getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT)
 					&& !a.isCarActivity()) portrait = true;
@@ -22609,7 +22677,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 			if ((card.getParent() instanceof ViewGroup g) && (g != fl)) g.removeView(card);
 			if (card.getParent() == null) {
-				var lp = new FrameLayout.LayoutParams((int) Math.min(Math.max(fl.getWidth() * 0.6f, 340 * d), 660 * d),
+				var lp = new FrameLayout.LayoutParams((int) Math.min(Math.max(SidePanel.w(fl) * 0.6f, 340 * d), 660 * d),
 						ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
 				lp.topMargin = (int) (14 * d);
 				fl.addView(card, lp);
@@ -23454,7 +23522,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 			LinearLayout root = new LinearLayout(ctx);
 			root.setTag(TAG);
-			boolean ark = !win && (arkish()), up = fl.getHeight() > fl.getWidth();
+			boolean ark = !win && (arkish()), up = fl.getHeight() > SidePanel.w(fl);
 			root.setOrientation((ark && !up) ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
 			root.setClickable(true);
 			LinearLayout rail = ark ? new LinearLayout(ctx) : null, main = ark ? new LinearLayout(ctx) : root;
@@ -23763,6 +23831,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	// ---- Telefon: favori kişiler (büyük kartlar), son aramalar, kişiler, tuş takımı, sesle arama ----
 	static final class Phone {
 		private static final String TAG = "seyir_phone";
+
+		/** Tam ekran Telefon sayfasını yeni genişliğe göre yeniden dizer. */
+		static void refit(MainActivityDelegate a) {
+			FrameLayout fl = content(a);
+			View v = (fl == null) ? null : fl.findViewWithTag(TAG);
+			if ((v != null) && (v.getParent() == fl) && (v.getTag(R.id.home_fragment) instanceof Integer m)) build(a, m);
+		}
 		private static final String PREFS = "seyir_phone";
 		static final String[] PERMS = {android.Manifest.permission.READ_CONTACTS,
 				android.Manifest.permission.READ_CALL_LOG, android.Manifest.permission.CALL_PHONE,
@@ -24017,7 +24092,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			Context ctx = fl.getContext();
 			float d = ctx.getResources().getDisplayMetrics().density;
 			boolean win = (fl == host);
-			boolean portrait = win ? (fl.getWidth() < 560 * d) : (fl.getHeight() > fl.getWidth());
+			boolean portrait = win ? (SidePanel.w(fl) < 560 * d) : (fl.getHeight() > SidePanel.w(fl));
 			int[] tc = THEME_COLORS[themeId];
 
 			LinearLayout root = new LinearLayout(ctx);
@@ -24387,9 +24462,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			};
 			LinearLayout br = new LinearLayout(ctx);
 			br.setGravity(Gravity.CENTER);
-			boolean up = fl.getHeight() > fl.getWidth();
+			boolean up = fl.getHeight() > SidePanel.w(fl);
 			float bs = up ? 19 : 22 * k;
-			int bw = (int) Math.min(260 * d, fl.getWidth() * (up ? 0.44f : 0.36f)), bh = (int) (84 * d * k);
+			int bw = (int) Math.min(260 * d, SidePanel.w(fl) * (up ? 0.44f : 0.36f)), bh = (int) (84 * d * k);
 			br.addView(pill(ctx, d, IC_CLOSE, "Vazgeç", bs, 0xFFD93B3B, 0, 0xFFFFFFFF, v -> {
 				done[0] = true;
 				fl.removeView(box);
@@ -26026,7 +26101,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			Kristal.back(root);
 			root.setClickable(true);
 			root.setElevation(24 * d);
-			boolean up = fl.getHeight() > fl.getWidth(); // dikey: üstte yay, altında ayarlar, en altta düğmeler
+			boolean up = fl.getHeight() > SidePanel.w(fl); // dikey: üstte yay, altında ayarlar, en altta düğmeler
 			if (up) root.setOrientation(LinearLayout.VERTICAL);
 			LinearLayout rail = new LinearLayout(ctx);
 			rail.setOrientation(up ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
@@ -26347,7 +26422,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			vl.leftMargin = (int) (10 * d);
 			br.addView(Phone.pill(ctx, d, IC_CLOSE, "Vazgeç", 18, ak(0xFF243052), ak(0x807DB4E6), 0xFFFFFFFF, v -> closeEdit(fl, dim)), vl);
 			box.addView(br);
-			var bl = new FrameLayout.LayoutParams((int) Math.min(fl.getWidth() * ((fl.getHeight() > fl.getWidth()) ? 0.94f : 0.8f), 640 * d), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+			var bl = new FrameLayout.LayoutParams((int) Math.min(SidePanel.w(fl) * ((fl.getHeight() > SidePanel.w(fl)) ? 0.94f : 0.8f), 640 * d), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
 			bl.topMargin = (int) (16 * d);
 			dim.addView(box, bl);
 			fl.addView(dim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -26578,8 +26653,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		/** Yalnız düz öğelerden oluşan menüler; içinde liste / ayar olan pencereler eskisi gibi kalır (false). */
 		private static boolean show(MainActivityDelegate a, FrameLayout fl, me.aap.utils.ui.menu.OverlayMenuView m) {
-			boolean up = fl.getHeight() > fl.getWidth() * 1.2f;
-			if ((!arkish()) || (!up && (fl.getWidth() <= fl.getHeight() * 1.2f))) return false;
+			boolean up = fl.getHeight() > SidePanel.w(fl) * 1.2f;
+			if ((!arkish()) || (!up && (SidePanel.w(fl) <= fl.getHeight() * 1.2f))) return false;
 			if (!(m.getChildAt(m.getChildCount() - 1) instanceof ViewGroup box)) return false;
 			String title = "";
 			java.util.List<me.aap.utils.ui.menu.OverlayMenuItemView> it = new java.util.ArrayList<>();
@@ -31309,7 +31384,6 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			panel.addView(grid, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
 			var aplp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-			SidePanel.margins(fl, aplp); // yan panel açıksa liste panelin altında kalmasın
 			fl.addView(panel, aplp);
 			View spx = fl.findViewWithTag(SidePanel.TAG);
 			if (spx != null) spx.bringToFront();
@@ -31487,7 +31561,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		/** Yatay ekran ya da dikey tutulan telefon (kareye yakın bölünmüş pencerede eski düzen kalır). */
 		static boolean fits(View v) {
-			int w = v.getWidth(), h = v.getHeight();
+			int w = SidePanel.w(v), h = v.getHeight();
 			return (h > 0) && ((w > h * 1.3f) || (h > w * 1.2f));
 		}
 
@@ -34231,7 +34305,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		/** Bölüme geçerken: o bölümün Ark ekranı hemen (boş) gelsin, arada eski liste görünmesin. */
 		static void cover(MainActivityDelegate a, String name) {
 			try {
-				if (!(a.findViewById(android.R.id.content) instanceof FrameLayout fl) || SidePanel.on) return;
+				if (!(a.findViewById(android.R.id.content) instanceof FrameLayout fl)) return;
 				if (!fits(fl)) return;
 				act = a;
 				browseOff = false;
@@ -34241,7 +34315,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				bOk = false;
 				if ((bRoot == null) || (bRoot.getParent() != fl) || (bTheme != themeId)) {
 					int bottom = bLift;
-					bW = fl.getWidth();
+					bW = SidePanel.w(fl);
 					bH = fl.getHeight() - bottom;
 					bBuiltRows = bRows;
 					buildBrowse(a, fl, bottom);
@@ -34258,7 +34332,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		static void browse(MainActivityDelegate a, FrameLayout fl, ActivityFragment f, boolean can, int bottom) {
 			try {
-				boolean base = can && !browseOff && !SidePanel.on && fits(fl)
+				boolean base = can && !browseOff && fits(fl)
 						&& (f instanceof MediaLibFragment);
 				BrowsableItem par = null;
 				if (base) {
@@ -34310,7 +34384,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						}
 					});
 				}
-				int w = fl.getWidth(), h = fl.getHeight() - bottom;
+				int w = SidePanel.w(fl), h = fl.getHeight() - bottom;
 				if ((bRoot == null) || (bRoot.getParent() != fl) || (bW != w) || (bH != h) || (bTheme != themeId) || (bOk && (bBuiltRows != bRows))) {
 					bBuiltRows = bRows;
 					bW = w;
@@ -35752,7 +35826,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (old != null) fl.removeView(old);
 			Context ctx = fl.getContext();
 			float d = ctx.getResources().getDisplayMetrics().density;
-			boolean up = fl.getHeight() > fl.getWidth();
+			boolean up = fl.getHeight() > SidePanel.w(fl);
 			double[] car = Park.saved(ctx);
 			LinearLayout root = new LinearLayout(ctx);
 			root.setTag(TAG);
@@ -37169,6 +37243,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	 */
 	static final class CardPattern extends Drawable {
 		private final int type, base;
+		int fade = 255;
 		private final float radius, d;
 		private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
 		private final Path clip = new Path();
@@ -37187,7 +37262,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			float w = b.width(), h = b.height(), x0 = b.left + w * 0.42f, L = b.left, T = b.top;
 			clip.reset();
 			clip.addRoundRect(new RectF(b), radius, radius, Path.Direction.CW);
-			int sc = c.save();
+			int sc = (fade < 255) ? c.saveLayerAlpha(new RectF(b), fade) : c.save();
 			c.clipPath(clip);
 			c.clipRect(x0, b.top, b.right, b.bottom);
 			p.setShader(null);
