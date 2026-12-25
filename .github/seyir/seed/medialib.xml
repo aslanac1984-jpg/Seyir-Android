@@ -1,15 +1,6 @@
 <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
 <map>
-    <string name="TV#M3UID#1">1</string>
-    <string name="TV#M3UID#6">8</string>
-    <string name="TV#M3UID#7">9</string>
-    <string name="TV#M3UID#4">6</string>
-    <string name="TV#M3UID#5">7</string>
-    <string name="TV#M3UID#2">2</string>
-    <string name="TV#M3UID#3">5</string>
     <boolean name="EXO_ENABLED" value="true" />
     <int name="VIDEO_ENGINE" value="2" />
-    <int name="TV#SOURCE_COUNTER" value="7" />
     <boolean name="VLC_ENABLED" value="true" />
-    <string name="TV#SOURCE_IDS">1 2 5 7</string>
 </map>
