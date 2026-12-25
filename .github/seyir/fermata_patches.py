@@ -524,7 +524,7 @@ patch("depends/utils/src/main/java/me/aap/utils/ui/menu/OverlayMenuItemView.java
       "\t\t});",
       "seyirBubbleMenu")
 
-# 21) Hazir kanallar: TV / radyo listeleri, favoriler ve ana sayfa duzeni uygulamayla gelsin.
+# 21) Hazir ayarlar: radyo listesi (TV listesi YOK: herkes kendi listesini ekler), favoriler ve ana sayfa duzeni uygulamayla gelsin.
 #     Yalnizca ILK kurulumda (hic ayar yokken) bir kez yuklenir; kullanici silerse geri gelmez.
 import os, shutil
 SEED_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "seed")
@@ -542,7 +542,7 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 
-/** Seyir: ilk kurulumda hazir kanal listelerini ve ayarlari yukler (bir kez). */
+/** Seyir: ilk kurulumda hazir radyo listesini ve ayarlari yukler (TV listesi yok) (bir kez). */
 public final class SeyirSeed {
 	public static void apply(Context ctx) {
 		try {
