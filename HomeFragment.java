@@ -2249,9 +2249,42 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					} else if (canSplit) act = (vx < 0) ? LEFT : RIGHT; // sıradaki sayfayı kenara fırlat: yan yana
 				}
 				int k = act, q = to;
-				boolean tap = (k == NONE) && !(v instanceof Grip) && (t - t0 < 700) && (Math.hypot(x - x0, y - y0) < 24 * d);
-				end();
+				boolean still = (k == NONE) && (Math.hypot(x - x0, y - y0) < 24 * d);
 				v.animate().scaleX(1f).scaleY(1f).setDuration(90).start();
+				if (still && (t - t0 >= 450)) { // çekmeden bıraktı: düğmeler ekranda kalsın, dokunarak seçsin
+					stick();
+					return;
+				}
+				end();
+				if (still && !(v instanceof Grip)) v.performClick(); // biraz uzun dokunuş: yine geçsin
+				else run(k, q);
+			}
+
+			private boolean stay;
+
+			/** Sürüklemeden seçme: araçta ekran geriden gelse de tek dokunuşla olur. */
+			private void stick() {
+				stay = true;
+				from = this;
+				moved = SystemClock.uptimeMillis();
+				setClickable(true);
+				setOnClickListener(v -> tapped(NONE));
+				left.setOnClickListener(v -> tapped(LEFT));
+				right.setOnClickListener(v -> tapped(RIGHT));
+				shut.setOnClickListener(v -> tapped(SHUT));
+				ghost.setOnClickListener(v -> tapped(OPEN));
+				ghost.mid(W / 2f, H / 2f);
+				pill.invalidate();
+				fl.postDelayed(fl::requestLayout, 10500);
+			}
+
+			private void tapped(int k) {
+				if (now != this) return;
+				end();
+				run(k, p);
+			}
+
+			private void run(int k, int q) {
 				try {
 					switch (k) {
 						case SHUT -> {
@@ -2262,7 +2295,6 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						case LEFT, RIGHT -> split(a, fl, p, k == LEFT);
 						case OPEN -> go(a, q);
 						default -> {
-							if (tap) v.performClick(); // biraz uzun dokunuş: yine geçsin
 						}
 					}
 				} catch (Throwable ex) {
@@ -2313,7 +2345,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					c.drawCircle(w / 2, h / 2, cr, pt);
 					icon(c, IC_CLOSE, w / 2, h / 2, cr * 0.42f);
 				} else {
-					String s = switch (act) {
+					String s = stay ? (canSplit ? "Dokun: Sola · Sağa · ortadaki tam ekran · çarpı kapat" : "Dokun: ortadaki tam ekran · çarpı kapat") : switch (act) {
 						case SHUT -> list.contains(p) ? "Bırak: " + NAMES[p] + " kapansın" : "Bırak: vazgeç";
 						case LEFT -> "Bırak: " + NAMES[p] + " solda, " + NAMES[other(p)] + " sağda";
 						case RIGHT -> "Bırak: " + NAMES[other(p)] + " solda, " + NAMES[p] + " sağda";
@@ -25021,7 +25053,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if (portrait) main.setPadding(p14, p14, p14, 0);
 				else main.setPadding(0, p14, (int) (16 * d), p14);
 				head.removeAllViews();
-				String[] tn = portrait ? new String[]{"Favoriler", "Son", "Kişiler", "Tuşlar"} : new String[]{"Favoriler", "Son aramalar", "Kişiler", "Tuş takımı"};
+				String[] tn = (portrait || (Pages.pair >= 0)) ? new String[]{"Favoriler", "Son", "Kişiler", "Tuşlar"} : new String[]{"Favoriler", "Son aramalar", "Kişiler", "Tuş takımı"};
 				int[] tm = {M_HOME, M_RECENTS, M_CONTACTS, M_KEYPAD};
 				for (int i = 0; i < tn.length; i++) {
 					int mm = tm[i];
@@ -34160,7 +34192,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				bl.setMargins(0, 0, m, m);
 				arcLayer.addView(bt, bl);
 			} else {
-				int pw = (int) (300 * u), pl = w - pw - (int) (16 * u);
+				boolean half = Pages.pair >= 0; // yan yana: kart daralır, adlara yer kalır
+				int pw = (int) ((half ? 232 : 300) * u), pl = w - pw - (int) (16 * u);
 				arcView = new ArcList(ctx, u, false, 248 * u + shift, 265 * u, pl - 12 * u);
 				arcLayer.addView(arcView, new FrameLayout.LayoutParams(pl, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
 				LinearLayout pn = new LinearLayout(ctx);
@@ -34193,7 +34226,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				pn.addView(bars, bp);
 				var cp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 				cp.topMargin = (int) (16 * u);
-				pn.addView(controls(ctx, u, 82, 62, 14), cp);
+				pn.addView(half ? controls(ctx, u, 66, 50, 8) : controls(ctx, u, 82, 62, 14), cp);
 				if (music) {
 					LinearLayout sr = new LinearLayout(ctx);
 					sr.setGravity(Gravity.CENTER);
