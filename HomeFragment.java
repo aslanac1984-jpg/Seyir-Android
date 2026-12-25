@@ -415,7 +415,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			int w = r - l, h = b - t;
 			if (w == 0 || h == 0) return;
 			int land = wide(w, h) ? 1 : 0;
-			if (land != builtLand) v.post(this::rebuild);
+			if (land == builtLand) return;
+			if (builtLand < 0) v.post(this::rebuild);
+			else v.postDelayed(() -> { // TV'den dönerken ekran bir an yarım genişlikte: oturunca karar ver
+				int cw = v.getWidth(), ch = v.getHeight();
+				if ((cw > 0) && (ch > 0) && ((wide(cw, ch) ? 1 : 0) != builtLand)) rebuild();
+			}, 160);
 		});
 		return container;
 	}
@@ -853,7 +858,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		date.setFormat24Hour("EEEE, d MMMM");
 		date.setFormat12Hour("EEEE, d MMMM");
 		date.setTextSize(14);
-		date.setTextColor(TEXT_DIM);
+		date.setTextColor(TEXT);
+		date.setShadowLayer(dp(3), 0, dp(1), 0xCC000000);
 		date.setPadding(dp(12), 0, dp(8), 0);
 		date.setSingleLine(true);
 		l.addView(date, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -1410,7 +1416,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		static java.lang.ref.WeakReference<HomeFragment> home;
 		/** Baloncuk sırasına ayrılan yükseklik (px). */
 		static int foot;
-		private static int cur = -1;
+		private static int cur = -1, seen = -1;
 		private static long stayAt, backAt, quiet;
 		private static String key = "";
 		private static java.lang.ref.WeakReference<FrameLayout> where;
@@ -1466,7 +1472,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				check(fl);
 				add(p);
 				if ((list.size() > 1) && (foot == 0)) {
-					foot = (int) (FOOT * fl.getResources().getDisplayMetrics().density);
+					foot = (int) (FOOT * dd(fl));
 					SidePanel.keep(fl);
 				}
 			} catch (Throwable ex) {
@@ -1475,6 +1481,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 
 		private static final int FOOT = 60;
+
+		/** Alçak ekranda (telefon yatay) sıra biraz ince: sayfalara yer kalsın. */
+		private static float dd(FrameLayout fl) {
+			float d = fl.getResources().getDisplayMetrics().density;
+			return (fl.getHeight() < 450 * d) ? d * 0.85f : d;
+		}
 
 		/** Telefon ve araç ayrı ekranlar: ekran değişince sıra baştan başlar. */
 		private static void check(FrameLayout fl) {
@@ -1532,11 +1544,16 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if (now >= 0) add(now);
 				boolean tv = full && (top < 0) && (b == 0); // TV tam ekran: sıra yalnız düğmelerle birlikte, üstte
 				boolean show = (now >= 0) && (list.size() > 1) && !(webFull && (top < 0)) && (!tv || rail);
-				float d = fl.getResources().getDisplayMetrics().density;
+				float d = dd(fl);
 				int want = (show && !tv) ? (int) (FOOT * d) + lift : 0;
 				if (foot != want) {
 					foot = want;
 					SidePanel.keep(fl);
+				}
+				if (now != seen) { // geçişte ekran birkaç adımda oturuyor: bir kez daha bak
+					seen = now;
+					fl.postDelayed(fl::requestLayout, 350);
+					fl.postDelayed(fl::requestLayout, 900);
 				}
 				String k = list + "|" + now + "|" + themeId + "|" + tv + "|" + show + "|" + want;
 				View old = fl.findViewWithTag(TAG);
@@ -4695,8 +4712,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		TextView nb = new TextView(ctx);
 		int nn = Notes.load(ctx).length();
 		long pe = Notes.parkEnd(ctx) - System.currentTimeMillis();
-		nb.setText("✎  Notlar" + ((nn > 0) ? " (" + nn + ")" : "") + ((pe > 0) ? String.format(TR, "  ·  Park %d sa %d dk", pe / 3600000, (pe / 60000) % 60) : ""));
-		nb.setTextSize(15);
+		nb.setText("✎ Notlar" + ((nn > 0) ? " (" + nn + ")" : "") + ((pe > 0) ? String.format(TR, "  ·  Park %d sa %d dk", pe / 3600000, (pe / 60000) % 60) : ""));
+		nb.setSingleLine(true);
+		nb.setEllipsize(android.text.TextUtils.TruncateAt.END);
+		nb.setTextSize(14);
 		nb.setTypeface(Typeface.DEFAULT_BOLD);
 		nb.setTextColor(TEXT);
 		nb.setGravity(Gravity.CENTER);
@@ -4712,8 +4731,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		LinearLayout nrow = new LinearLayout(ctx);
 		nrow.addView(nb, new LinearLayout.LayoutParams(0, dp(40), 1f));
 		TextView pb = new TextView(ctx);
-		pb.setText("🎙  Podcast");
-		pb.setTextSize(15);
+		pb.setText("Podcast");
+		pb.setSingleLine(true);
+		pb.setTextSize(14);
 		pb.setTypeface(Typeface.DEFAULT_BOLD);
 		pb.setTextColor(TEXT);
 		pb.setGravity(Gravity.CENTER);
@@ -4727,8 +4747,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		pbl.leftMargin = dp(8);
 		nrow.addView(pb, pbl);
 		TextView mb = new TextView(ctx);
-		mb.setText("♫  Müzik");
-		mb.setTextSize(15);
+		mb.setText("♫ Müzik");
+		mb.setSingleLine(true);
+		mb.setTextSize(14);
 		mb.setTypeface(Typeface.DEFAULT_BOLD);
 		mb.setTextColor(TEXT);
 		mb.setGravity(Gravity.CENTER);
@@ -16519,7 +16540,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				setVis(tvBack, railShow);
 				setVis(tvHome, railShow);
 				setVis(tvMic, railShow);
-				Pages.sync(a, fl, f, full && !web && !home0, railShow, isWeb(f) && !show && !vbShow, liftH[0]);
+				Pages.sync(a, fl, f, video && !web && !home0, railShow, isWeb(f) && !show && !vbShow, liftH[0]);
 				Extra.tvFull = full && !web && !home0;
 				setVis(vrec, std && (Extra.canRecord(a.getCurrentPlayable()) || Extra.recOn));
 				if (std) recStyle(vrec);
@@ -21507,13 +21528,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				var zl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
 				zl.topMargin = (int) (6 * d);
 				main.addView(zone, zl);
-				if (old == null) arcPos = 0;
+				if ((old == null) || (arcPos < 0)) arcPos = Math.min(portrait ? 3 : 2, (cv.size() - 1) / 2); // yayın üst yarısı boş kalmasın
 				zone.addView(new ConvArc(a, ctx, cv, old == null, portrait), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.46f));
 				if (openKey != null) {
 					FrameLayout card = new FrameLayout(ctx);
 					card.setBackground(Phone.shape(ak(0xFF121A2E), 0x33FFFFFF, 28 * d, d));
-					int cp = (int) (14 * d);
-					card.setPadding(cp, cp, cp, cp);
+					int cp = (int) ((tiny(a, d) ? 9 : 14) * d);
+					card.setPadding(cp + (int) (4 * d), cp, cp + (int) (4 * d), cp);
 					card.addView(threadView(a, ctx, d, openKey, false), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 					zone.addView(card, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.54f));
 				}
@@ -21590,7 +21611,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				gr.addView(Phone.pill(ctx, d, -1, GROUPS[i], 16, on ? ak(0xFF38BDF8) : ak(0xFF16203A), on ? 0 : ak(0x4D7DB4E6), on ? ak(0xFF07101F) : 0xFFFFFFFF, v -> {
 					filter = gi;
 					openKey = null;
-					arcPos = 0;
+					arcPos = -1;
 					build(a);
 				}), lp);
 			}
@@ -21646,10 +21667,16 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 
 			private float step() {
-				return (getHeight() - getHeight() * 0.16f) / 6f;
+				return (getHeight() - getHeight() * 0.16f) / (few() ? 4f : 6f);
+			}
+
+			/** Alçak ekran: 7 küçük satır yerine 5 büyük satır. */
+			private boolean few() {
+				return !up && (getHeight() < 340 * getResources().getDisplayMetrics().density);
 			}
 
 			private float u() {
+				if (few()) return step() / 78.4f;
 				return up ? Math.min(getHeight() / 560f, getWidth() / 460f) : getHeight() / 560f;
 			}
 
@@ -21690,7 +21717,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 			@Override
 			protected void onDraw(@NonNull Canvas c) {
-				float h = getHeight(), w = getWidth(), cy = h / 2f, st = step(), u = u();
+				float h = getHeight(), w = getWidth(), cy = h / 2f, st = step(), u = u(), half = few() ? 2.5f : 3.5f;
 				float t = (SystemClock.uptimeMillis() - t0) / 1000f;
 				if (moving && !drag) {
 					long nw = SystemClock.uptimeMillis();
@@ -21709,12 +21736,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				c.drawArc(rf, -80, 160, false, p);
 				for (int i = Math.max(0, (int) arcPos - 3); (i < it.size()) && (i <= arcPos + 4); i++) {
 					float rel = i - arcPos, ar = Math.abs(rel);
-					if (ar >= 3.5f) continue;
+					if (ar >= half) continue;
 					Msgs.M m = it.get(i);
 					boolean on = key(m).equals(openKey);
 					float q = Math.max(0f, Math.min(1f, (t - 0.05f - (rel + 3.5f) * 0.05f) / 0.35f));
 					q = 1f - (1f - q) * (1f - q) * (1f - q);
-					float al = ((ar > 3f) ? (3.5f - ar) * 2f : 1f) * (1f - 0.08f * ar) * q;
+					float al = ((ar > half - 0.5f) ? (half - ar) * 2f : 1f) * (1f - 0.08f * ar) * q;
 					int al8 = (int) (255 * al);
 					if (al8 <= 2) continue;
 					float y = cy + rel * st, x = xAt(rel * st), r = Math.min((on ? 40 : up ? 38 : 33) * u, st * 0.46f) * (0.5f + 0.5f * q);
@@ -21780,7 +21807,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					p.setColor((al8 << 24) | (new int[]{0x38BDF8, 0x25D366, 0x5AA9F0, 0xAFA9EC}[group(m)]));
 					c.drawCircle(tx + 5 * u, y + 18 * u, 5 * u, p);
 					p.setTypeface((un[i] > 0) ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-					p.setTextSize(17 * u);
+					p.setTextSize((few() ? 19 : 17) * u);
 					p.setColor(((un[i] > 0 ? al8 : al8 * 7 / 10) << 24) | 0xFFFFFF);
 					String tail = Phone.agoText(m.at) + " · " + String.valueOf(m.text).replace('\n', ' ');
 					c.drawText(android.text.TextUtils.ellipsize(tail, new android.text.TextPaint(p), mw - 18 * u, android.text.TextUtils.TruncateAt.END).toString(), tx + 17 * u, y + 24 * u, p);
@@ -22076,7 +22103,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			return m.who;
 		}
 
+		/** Alçak ekran (altta baloncuk sırası da varken): düğmeler incelir, mesaja yer kalır. */
+		private static boolean tiny(MainActivityDelegate a, float d) {
+			FrameLayout f = content(a);
+			return (host == null) && (f != null) && (SidePanel.h(f) < 350 * d) && (SidePanel.w(f) > SidePanel.h(f));
+		}
+
 		private static View threadView(MainActivityDelegate a, Context ctx, float d, String k, boolean portrait) {
+			final boolean tiny = tiny(a, d);
+			final View.OnClickListener[] ask = new View.OnClickListener[1];
 			java.util.List<Msgs.M> th = thread(ctx, k);
 			LinearLayout col = new LinearLayout(ctx);
 			col.setOrientation(LinearLayout.VERTICAL);
@@ -22174,7 +22209,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				b.setBackground(g);
 				TextView t = new TextView(ctx);
 				t.setText(x.mine ? "Sen: " + x.text : x.text);
-				t.setTextSize(ark ? 20 : 17);
+				t.setTextSize(tiny ? 18 : ark ? 20 : 17);
 				t.setTextColor(TEXT);
 				b.addView(t);
 				TextView tm = new TextView(ctx);
@@ -22267,7 +22302,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					LinearLayout sugg = new LinearLayout(ctx);
 					sugg.setOrientation(LinearLayout.VERTICAL);
 					b.addView(sugg);
-					sugg.addView(msgChip(ctx, d, "✨  Cevap öner", 0xFF2A2B30, TEXT, v -> {
+					View.OnClickListener idea = v -> {
 						sugg.removeAllViews();
 						TextView wt = new TextView(ctx);
 						wt.setText("Claude düşünüyor…");
@@ -22291,7 +22326,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 								}));
 							});
 						}, "seyir-sugg").start();
-					}));
+						sv.postDelayed(() -> sv.fullScroll(View.FOCUS_DOWN), 100);
+					};
+					if (tiny) ask[0] = idea; // altta hazır cevapların başında
+					else sugg.addView(msgChip(ctx, d, "✨  Cevap öner", 0xFF2A2B30, TEXT, idea));
 				}
 				b.setOnClickListener(v -> Msgs.read(x));
 				b.setOnLongClickListener(v -> {
@@ -22318,10 +22356,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			// Büyük düğmeler: oku · sesle cevap
 			LinearLayout acts = new LinearLayout(ctx);
 			acts.setOrientation(LinearLayout.HORIZONTAL);
-			acts.setPadding(0, (int) (8 * d), 0, 0);
+			acts.setPadding(0, (int) ((tiny ? 4 : 8) * d), 0, 0);
 			// Alçak pencerede "Sesli oku" yok (mesaja dokununca okunur): mesajlara yer kalsın
 			if (ark) acts.addView(Phone.pill(ctx, d, IC_PLAY2, "Oku", low ? 17 : 21, ak(0xFF38BDF8), 0, ak(0xFF07101F), v -> Msgs.read((lastIn != null) ? lastIn : lastF)),
-					new LinearLayout.LayoutParams(0, (int) ((low ? 50 : 70) * d), 1f));
+					new LinearLayout.LayoutParams(0, (int) ((tiny ? 44 : low ? 50 : 70) * d), 1f));
 			else if ((host == null) || (host.getHeight() > 430 * d))
 				acts.addView(bigBtn(ctx, d, IC_PLAY2, "Sesli oku", false, v -> Msgs.read(lastF)),
 						new LinearLayout.LayoutParams(0, (int) (52 * d), 1f));
@@ -22346,13 +22384,13 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				Msgs.voiceReply(a, tgt);
 			};
 			if (ark) {
-				int bh = (int) ((low ? 50 : 70) * d);
+				int bh = (int) ((tiny ? 44 : low ? 50 : 70) * d);
 				var kl = new LinearLayout.LayoutParams(0, bh, 1.25f);
 				kl.leftMargin = (int) (8 * d);
 				acts.addView(Phone.pill(ctx, d, IC_MIC, canReply ? "Cevapla" : "Cevap yok", low ? 17 : 21, canReply ? ak(0xFF6D4FE0) : ak(0xFF2A3350),
 						canReply ? ak(0xFFA78BFA) : 0, 0xFFFFFFFF, vr), kl);
 				if (canReply) { // yazarak cevap kutusunu aç / kapat
-					View kb = Dock.circle(ctx, d, IC_MSG, low ? 50 : 70, 0xFFFFFFFF, typing ? ak(0xFF0B5F86) : ak(0xFF16203A), ak(0x807DB4E6), 1, v -> {
+					View kb = Dock.circle(ctx, d, IC_MSG, tiny ? 44 : low ? 50 : 70, 0xFFFFFFFF, typing ? ak(0xFF0B5F86) : ak(0xFF16203A), ak(0x807DB4E6), 1, v -> {
 						typing = !typing;
 						build(a);
 					});
@@ -22467,12 +22505,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				hs.setHorizontalScrollBarEnabled(false);
 				LinearLayout qr = new LinearLayout(ctx);
 				qr.setOrientation(LinearLayout.HORIZONTAL);
-				qr.setPadding(0, (int) (8 * d), 0, 0);
+				qr.setPadding(0, (int) ((tiny ? 5 : 8) * d), 0, 0);
 				hs.addView(qr);
+				if (ask[0] != null) {
+					var al = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (38 * d));
+					al.rightMargin = (int) (8 * d);
+					qr.addView(Phone.pill(ctx, d, -1, "✨ Öner", 15, ak(0xFF16203A), ak(0x807DB4E6), 0xFFFFFFFF, ask[0]), al);
+				}
 				for (String q : QUICK) {
 					TextView c = new TextView(ctx);
 					c.setText(q);
-					c.setTextSize(ark ? 17 : 14);
+					c.setTextSize(tiny ? 15 : ark ? 17 : 14);
 					c.setTypeface(Typeface.DEFAULT_BOLD);
 					c.setTextColor(TEXT);
 					c.setGravity(Gravity.CENTER);
@@ -22487,7 +22530,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 							SeyirMap.speak("Gönderilemedi");
 						}
 					});
-					var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) ((ark && !low ? 52 : 44) * d));
+					var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) ((tiny ? 38 : ark && !low ? 52 : 44) * d));
 					lp.rightMargin = (int) (8 * d);
 					qr.addView(c, lp);
 				}
