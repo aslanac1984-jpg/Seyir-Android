@@ -1972,6 +1972,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					case MotionEvent.ACTION_DOWN -> {
 						x0 = e.getX();
 						y0 = e.getY();
+						requestUnbufferedDispatch(e);
 						if (down != null) down.recycle();
 						down = MotionEvent.obtain(e);
 						postDelayed(hold, 320);
@@ -2004,6 +2005,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			private float x, y, ax, ay, bx, by;
 			private long at, bt, t0, moved, drawn;
 			private boolean wait;
+			private int moves;
+			private long late, gap, told; // ölçüm: araçta gecikmenin nerede olduğu videodan okunsun
 			private int act, to = -1;
 			private final Bit ghost, left, right, shut, pill;
 			private final Paint pt = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -2091,6 +2094,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						xy[0] = e.getX();
 						xy[1] = e.getY();
 						long t = e.getEventTime();
+						v.requestUnbufferedDispatch(e); // hareketler biriktirilmesin, parmakla birlikte gelsin
 						if (run[0] != null) v.removeCallbacks(run[0]);
 						run[0] = () -> {
 							run[0] = null;
@@ -2165,16 +2169,29 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					end();
 					v.animate().scaleX(1f).scaleY(1f).setDuration(90).start();
 					g.fl.requestLayout();
-				} else if (!g.wait) { // yalnız en son yeri çiz, aradakileri atla
-					g.wait = true;
-					g.postDelayed(g.put, Math.max(0, g.step - (g.moved - g.drawn)));
+				} else {
+					g.moves++;
+					g.late = Math.max(g.late, g.moved - t);
+					if (g.moved - g.drawn >= g.step) { // sıraya koymadan hemen çiz
+						g.removeCallbacks(g.put);
+						g.put();
+					} else if (!g.wait) { // yalnız en son yeri çiz, aradakileri atla
+						g.wait = true;
+						g.postDelayed(g.put, g.step - (g.moved - g.drawn));
+					}
 				}
 				return true;
 			}
 
 			private void put() {
 				wait = false;
-				drawn = SystemClock.uptimeMillis();
+				long n = SystemClock.uptimeMillis();
+				if (moves > 1) gap = Math.max(gap, n - drawn);
+				drawn = n;
+				if ((n - told > 400) && a.isCarActivity()) {
+					told = n;
+					pill.invalidate();
+				}
 				int was = act, wt = to;
 				pick();
 				float hw = 75 * d, hh = 46 * d;
@@ -2237,11 +2254,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				v.animate().scaleX(1f).scaleY(1f).setDuration(90).start();
 				try {
 					switch (k) {
-						case SHUT -> close(a, p);
+						case SHUT -> {
+							if (list.contains(p)) close(a, p);
+							HomeFragment hf = (home == null) ? null : home.get();
+							if ((hf != null) && hf.isAdded()) hf.markTask();
+						}
 						case LEFT, RIGHT -> split(a, fl, p, k == LEFT);
 						case OPEN -> go(a, q);
 						default -> {
-							if (tap) go(a, p); // biraz uzun dokunuş: yine geçsin
+							if (tap) v.performClick(); // biraz uzun dokunuş: yine geçsin
 						}
 					}
 				} catch (Throwable ex) {
@@ -2293,14 +2314,16 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					icon(c, IC_CLOSE, w / 2, h / 2, cr * 0.42f);
 				} else {
 					String s = switch (act) {
-						case SHUT -> "Bırak: " + NAMES[p] + " kapansın";
+						case SHUT -> list.contains(p) ? "Bırak: " + NAMES[p] + " kapansın" : "Bırak: vazgeç";
 						case LEFT -> "Bırak: " + NAMES[p] + " solda, " + NAMES[other(p)] + " sağda";
 						case RIGHT -> "Bırak: " + NAMES[other(p)] + " solda, " + NAMES[p] + " sağda";
 						case OPEN -> "Bırak: " + NAMES[to] + " açılsın";
-						default -> canSplit ? "Kenara çek: yan yana · Çarpıya çek: kapat" : "Yana çek: öbür sayfa · Çarpıya çek: kapat";
+						default -> !list.contains(p) && !canSplit ? "Yukarı çek ve bırak: açılsın" : canSplit ? "Kenara çek: yan yana · Çarpıya çek: kapat" : "Yana çek: öbür sayfa · Çarpıya çek: kapat";
 					};
 					box(c, w, h, 22, 0xFF1B1C22, 0x40FFFFFF, 1);
-					word(c, s, w / 2, h / 2, 17, w - 24 * d, 0xFFFFFFFF);
+					boolean m = a.isCarActivity() && (moves > 0);
+					word(c, s, w / 2, h * (m ? 0.4f : 0.5f), 17, w - 24 * d, 0xFFFFFFFF);
+					if (m) word(c, moves + " · " + late + " · " + gap + " ms", w / 2, h * 0.8f, 10, w, 0x99FFFFFF);
 				}
 			}
 
@@ -8716,6 +8739,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				holder.addView(taskBadge, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(18),
 						Gravity.TOP | Gravity.END));
 			}
+			if (i != 8) { // sayfa baloncukları: basılı tutup kenara çekince yan yana açılır
+				View.OnTouchListener[] dr = new View.OnTouchListener[1];
+				b.setOnTouchListener((v, e) -> {
+					if (dr[0] == null) {
+						MainActivityDelegate a = MainActivityDelegate.get(v.getContext());
+						if (!(a.findViewById(android.R.id.content) instanceof FrameLayout fl)) return false;
+						dr[0] = Pages.Drag.hold(a, fl, i, false);
+					}
+					return dr[0].onTouch(v, e);
+				});
+			}
 			taskBtns.put(i, b);
 			var hl = new LinearLayout.LayoutParams(dp(54), dp(54));
 			hl.leftMargin = dp(8);
@@ -11145,6 +11179,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 			/** x, y, renk sırası, boy. */
 			float[][] clusters(int w, int h) {
+				if (Pages.pair >= 0) return new float[0][]; // yarım sayfada düğmelerin arkasından taşıyordu
 				float s = Math.min(w, h) / 640f;
 				if (h > w) return new float[][]{{w * 0.10f, h - 6 * s, 3, 74 * s}, {w * 0.90f, h - 6 * s, 0, 74 * s}};
 				return new float[][]{{cx - w * 0.135f, floor - 7 * s, 3, 46 * s}, {cx + w * 0.135f, floor - 7 * s, 0, 50 * s},
@@ -32582,7 +32617,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		/** Yatay ekran ya da dikey tutulan telefon (kareye yakın bölünmüş pencerede eski düzen kalır). */
 		static boolean fits(View v) {
 			int w = SidePanel.w(v), h = SidePanel.h(v);
-			return (h > 0) && ((w > h * 1.3f) || (h > w * 1.2f));
+			return (h > 0) && ((w > h * 1.3f) || (h > w * 1.2f) || ((Pages.pair >= 0) && (w > 0)));
 		}
 
 		/** Dikeyde listeyle oynatıcı üst üste bölünmesin: TV / radyo / müzikte tek ekran, başka bölümdeysek o bölümün listesi. */
@@ -32744,7 +32779,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			BodyLayout b = a.getBody();
 			PlayableItem p = a.getCurrentPlayable();
 			boolean land = (vv.getHeight() > 0) && (vv.getWidth() > vv.getHeight() * (arcOn ? 1.1f : 1.3f));
-			land |= (vv.getWidth() > 0) && (vv.getHeight() > vv.getWidth() * 1.2f); // dikey telefon da
+			land |= (vv.getWidth() > 0) && ((vv.getHeight() > vv.getWidth() * 1.2f) || (Pages.pair >= 0)); // dikey telefon ve yarım ekran da
 			boolean isTv = isTv(p), radio = isRadioItem(p);
 			int fid = 0;
 			try {
@@ -35094,7 +35129,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				super(c);
 				this.u = u;
 				songs = rows;
-				cols = (c.getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT) ? 3 : 5;
+				cols = (c.getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT) || (Pages.pair >= 0) ? 3 : 5;
 				mode();
 				setVerticalSpacing((int) (10 * u));
 				setSelector(new android.graphics.drawable.ColorDrawable(0));
@@ -35553,7 +35588,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		private static void buildBrowse(MainActivityDelegate a, FrameLayout fl, int bottom) {
 			Context ctx = fl.getContext();
-			float d = ctx.getResources().getDisplayMetrics().density, u = unit(bW, bH);
+			float d = ctx.getResources().getDisplayMetrics().density, u = (Pages.pair >= 0) ? Math.min(bW / 480f, bH / 640f) : unit(bW, bH); // yarım ekranda yazılar küçülmesin
 			// Eskisi, yenisi yerleşene kadar ekranda kalsın (arada eski liste görünmesin)
 			if ((bRoot != null) && (bRoot.getParent() instanceof ViewGroup g)) {
 				View old = bRoot;
