@@ -485,8 +485,8 @@ open(f"{DR}/media_item_bg.xml", "w", encoding="utf-8").write('''<?xml version="1
         <layer-list>
             <item>
                 <shape>
-                    <gradient android:angle="0" android:startColor="#996E5AB4"
-                        android:centerColor="#4D3F318A" android:endColor="#0028204F" />
+                    <gradient android:angle="0" android:startColor="#99505563"
+                        android:centerColor="#4D32353F" android:endColor="#0024262D" />
                     <corners android:radius="?attr/cornerRadius" />
                 </shape>
             </item>
@@ -500,7 +500,7 @@ open(f"{DR}/media_item_bg.xml", "w", encoding="utf-8").write('''<?xml version="1
             <item>
                 <shape>
                     <solid android:color="#00000000" />
-                    <stroke android:width="1dp" android:color="#4DA78BFA" />
+                    <stroke android:width="1dp" android:color="#4D8E95A3" />
                     <corners android:radius="?attr/cornerRadius" />
                 </shape>
             </item>
@@ -510,7 +510,7 @@ open(f"{DR}/media_item_bg.xml", "w", encoding="utf-8").write('''<?xml version="1
 ''')
 # Ayarlar satirlari ve menuler: mavi-turkuaz, altin kenar
 open(f"{DR}/box_secondary.xml", "w", encoding="utf-8").write(
-    bubble_xml("#FF1F4E79", "#FF1B2A48", "#FF12151F", "#B3D9B25E"))
+    bubble_xml("#FF33363F", "#FF24262D", "#FF17181C", "#805C616D"))
 print("Uygulandi: seyirBubble")
 patch("depends/utils/src/main/java/me/aap/utils/ui/menu/OverlayMenuItemView.java",
       "setBackgroundResource(R.drawable.focusable_shape_transparent);",

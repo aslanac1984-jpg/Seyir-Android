@@ -16277,7 +16277,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						&& tb.getMediator() != ToolBarView.Mediator.Invisible.instance) {
 					View filter = tb.findViewById(me.aap.utils.R.id.tool_bar_filter);
 					boolean searching = filter != null && filter.getVisibility() == View.VISIBLE;
-					boolean hideTb = (f instanceof MediaLibFragment || f instanceof SettingsFragment || (arkT && isYtMusic(a, f)))
+					boolean hideTb = (f instanceof MediaLibFragment || f instanceof SettingsFragment || (OldSet.isForm(f) && !video && arkish()) || (arkT && isYtMusic(a, f)))
 							&& !searching;
 					int want = hideTb ? View.GONE : View.VISIBLE;
 					if (tb.getVisibility() != want) tb.setVisibility(want);
@@ -16286,8 +16286,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				boolean webMin = show && isWeb(f);
 				if (home0) Deck.browseOff = false;
 				boolean arcU = (Deck.arcOn || Deck.loading) && video && !home0 && !isWeb(f); // Ark kanal ekranı: alt çubuk yok
-				boolean seU = show && !video && (f instanceof SettingsFragment) && arkish();
+				boolean seU = show && !video && ((f instanceof SettingsFragment) || OldSet.isForm(f)) && arkish();
 				OldSet.fit(f, seU, fl.getHeight() > SidePanel.w(fl), d);
+				OldSet.head(a, fl, f, seU && OldSet.isForm(f), d);
 				boolean brU = seU || show && !video && !isWeb(f) && Deck.browsing(); // Ark listeleri: solda (dikeyde altta) düğmeler, kendi oynatıcısı
 				boolean barShow = show && !webMin && !arcU && !brU;
 				boolean browser = show && WebBar.isBrowser(a, f);
@@ -25873,9 +25874,15 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			float d = l.getResources().getDisplayMetrics().density;
 			l.setVerticalScrollBarEnabled(false);
 			l.setClipToPadding(false);
+			listen(l, d);
+			title(f, l, d);
+		}
+
+		private static void listen(androidx.recyclerview.widget.RecyclerView l, float d) {
 			l.addOnChildAttachStateChangeListener(new androidx.recyclerview.widget.RecyclerView.OnChildAttachStateChangeListener() {
 				@Override
 				public void onChildViewAttachedToWindow(@NonNull View v) {
+					if (v instanceof TextView t) file(t, d);
 					if (!(v instanceof ViewGroup r)) return;
 					style(r, d);
 					// Satır kendini yenileyince (koşullu ayarlar) yeniden giydir
@@ -25902,7 +25909,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				public void onChildViewDetachedFromWindow(@NonNull View v) {
 				}
 			});
-			// Başlık listenin ilk satırının üstünde, listeyle birlikte kayar
+		}
+
+		/** Başlık listenin ilk satırının üstünde, listeyle birlikte kayar. */
+		private static void title(SettingsFragment f, androidx.recyclerview.widget.RecyclerView l, float d) {
 			Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
 			tp.setTypeface(Typeface.DEFAULT_BOLD);
 			tp.setColor(0xFFFFFFFF);
@@ -25925,9 +25935,175 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			});
 		}
 
+		/** Fermata'nın kendi pencereleri: ekleme formu (klasör, M3U, kanal), dosya seçici, ses efektleri. */
+		static boolean isForm(ActivityFragment f) {
+			return (f instanceof me.aap.utils.ui.fragment.GenericDialogFragment) || (f instanceof AudioEffectsFragment);
+		}
+
+		/** Dosya / klasör satırı. */
+		private static void file(TextView t, float d) {
+			t.setBackground(Phone.shape(ak(0xFF19223A), 0x26FFFFFF, 22 * d, d));
+			t.setTextColor(0xFFFFFFFF);
+			t.setTextSize(19);
+			t.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+			t.setMinHeight((int) (62 * d));
+			t.setPadding((int) (20 * d), (int) (10 * d), (int) (20 * d), (int) (10 * d));
+			t.setCompoundDrawablePadding((int) (16 * d));
+			t.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(ak(0xFF38BDF8)));
+			if (t.getLayoutParams() instanceof ViewGroup.MarginLayoutParams m) {
+				m.setMargins(0, 0, 0, (int) (8 * d));
+				t.setLayoutParams(m);
+			}
+		}
+
+		/** Formun içi: zemin, kenar boşlukları (üstte başlık şeridine yer), satırlar. */
+		private static void form(View v, boolean up, float d) {
+			View b = v;
+			if (!(b instanceof androidx.recyclerview.widget.RecyclerView) && !(b instanceof android.widget.ScrollView)
+					&& (b instanceof ViewGroup g) && (g.getChildCount() > 0)) b = g.getChildAt(0);
+			int pl = (int) ((up ? 14 : 92) * d), pr = (int) (14 * d), pt = (int) (72 * d), pb = (int) ((up ? 92 : 14) * d);
+			if ((b.getPaddingLeft() != pl) || (b.getPaddingTop() != pt) || (b.getPaddingBottom() != pb)) b.setPadding(pl, pt, pr, pb);
+			Object k = b.getTag(R.id.home_fragment);
+			if (b instanceof android.widget.ScrollView sv) {
+				int n = sv.getChildCount();
+				if (Integer.valueOf(themeId * 10 + n).equals(k)) return;
+				b.setTag(R.id.home_fragment, themeId * 10 + n);
+				Kristal.back(b);
+				tint(sv);
+				return;
+			}
+			if (!(b instanceof androidx.recyclerview.widget.RecyclerView l) || Integer.valueOf(themeId).equals(k)) return;
+			l.setTag(R.id.home_fragment, themeId);
+			l.setVerticalScrollBarEnabled(false);
+			l.setClipToPadding(true); // satırlar başlığın altına girmesin
+			Kristal.back(l);
+			if (k == null) listen(l, d);
+			for (int i = 0; i < l.getChildCount(); i++) {
+				if (l.getChildAt(i) instanceof TextView t) file(t, d);
+				else if (l.getChildAt(i) instanceof ViewGroup r) style(r, d);
+			}
+		}
+
+		/** Ses efektleri: düğme ve sürgüler tema renginde. */
+		private static void tint(View v) {
+			var acc = android.content.res.ColorStateList.valueOf(ak(0xFF38BDF8));
+			if (v instanceof android.widget.SeekBar b) {
+				b.setProgressTintList(acc);
+				b.setThumbTintList(acc);
+				b.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0x66FFFFFF));
+			} else if (v instanceof ImageView im) im.setColorFilter(ak(0xFF38BDF8));
+			else if (v instanceof TextView t) t.setTextColor(0xFFFFFFFF);
+			if (v instanceof ViewGroup g) for (int i = 0; i < g.getChildCount(); i++) tint(g.getChildAt(i));
+		}
+
+		private static final String HEAD = "seyir_formhead";
+
+		/** Üst şerit: başlık, Vazgeç ve Tamam (Fermata'nın üst çubuğundaki küçük düğmelerin yerine). */
+		static void head(MainActivityDelegate a, FrameLayout fl, ActivityFragment f, boolean show, float d) {
+			try {
+				LinearLayout h = fl.findViewWithTag(HEAD);
+				boolean up = fl.getHeight() > SidePanel.w(fl), fx = f instanceof AudioEffectsFragment;
+				boolean pick = f instanceof me.aap.utils.ui.fragment.FilePickerFragment;
+				String key = show ? themeId + (up ? "d" : "y") + (fx ? "s" : pick ? "p" : "f") : "";
+				if ((h != null) && (!show || !key.equals(h.getTag(R.id.home_fragment)))) {
+					fl.removeView(h);
+					h = null;
+				}
+				if (!show) return;
+				ToolBarView tb = a.getToolBar();
+				if (h == null) {
+					Context ctx = fl.getContext();
+					h = new LinearLayout(ctx);
+					h.setTag(HEAD);
+					h.setTag(R.id.home_fragment, key);
+					h.setGravity(Gravity.CENTER_VERTICAL);
+					TextView t = new TextView(ctx);
+					t.setTextColor(0xFFFFFFFF);
+					t.setTextSize(up ? 20 : 25);
+					t.setTypeface(Typeface.DEFAULT_BOLD);
+					t.setSingleLine(true);
+					t.setEllipsize(pick ? android.text.TextUtils.TruncateAt.START : android.text.TextUtils.TruncateAt.END);
+					h.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+					if (!fx) {
+						View no = Phone.pill(ctx, d, IC_CLOSE, "Vazgeç", 17, 0xFF7F1D2D, 0, 0xFFFFFFFF, v -> press(a, me.aap.utils.R.id.file_picker_close));
+						View ok = Phone.pill(ctx, d, IC_ADD, pick ? "Bunu seç" : "Tamam", 17, ak(0xFF38BDF8), 0, ak(0xFF07101F), v -> {
+							if (v.getAlpha() < 0.9f) Dock.toast(a, "Önce boş kutuları doldurun");
+							else press(a, me.aap.utils.R.id.file_picker_ok);
+						});
+						for (View b : new View[]{no, ok}) {
+							var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (52 * d));
+							lp.leftMargin = (int) (10 * d);
+							h.addView(b, lp);
+						}
+					}
+					var lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (56 * d), Gravity.TOP);
+					lp.setMargins((int) ((up ? 18 : 96) * d), (int) (8 * d), (int) (14 * d), 0);
+					// Fermata'nın ekranının hemen üstüne: menüler ve Seyir'in öbür ekranları önde kalsın
+					View top0 = a.findViewById(R.id.main_activity);
+					while ((top0 != null) && (top0.getParent() != fl) && (top0.getParent() instanceof View pv)) top0 = pv;
+					int at = (top0 == null) ? -1 : fl.indexOfChild(top0);
+					fl.addView(h, at + 1, lp);
+				}
+				String n = String.valueOf(f.getTitle());
+				if (f instanceof me.aap.utils.ui.fragment.FilePickerFragment p) {
+					n = android.net.Uri.decode(String.valueOf(p.getPath())).replaceFirst("^file:/*", "/");
+					if (n.isEmpty()) n = "Dosya seç";
+				}
+				if ((h.getChildAt(0) instanceof TextView t) && !n.contentEquals(t.getText())) t.setText(n);
+				if (fx || (h.getChildCount() < 3)) return;
+				View ob = (tb == null) ? null : tb.findViewById(me.aap.utils.R.id.file_picker_ok);
+				boolean can = (ob != null) && (ob.getVisibility() == View.VISIBLE);
+				View ok = h.getChildAt(2);
+				if (pick) { // dosya aranıyorsa dosyaya dokunmak yeter, düğme yalnız klasör seçerken
+					int vis = can ? View.VISIBLE : View.GONE;
+					if (ok.getVisibility() != vis) ok.setVisibility(vis);
+				} else if (ok.getAlpha() != (can ? 1f : 0.45f)) ok.setAlpha(can ? 1f : 0.45f);
+			} catch (Throwable ex) {
+				Guard.log("form-baslik", ex);
+			}
+		}
+
+		private static void press(MainActivityDelegate a, int id) {
+			ToolBarView tb = a.getToolBar();
+			View b = (tb == null) ? null : tb.findViewById(id);
+			if (b != null) b.performClick();
+			else Dock.back(a);
+		}
+
+		/** İçinde liste / ayar / soru olan Fermata pencereleri (düz menüler büyük düğmelerle açılıyor). */
+		static void menu(me.aap.utils.ui.menu.OverlayMenuView m) {
+			if (!arkish()) return;
+			float d = m.getResources().getDisplayMetrics().density;
+			m.setBackground(Phone.shape(ak(0xFF121A2E), 0x40FFFFFF, 28 * d, d));
+			inside(m, d);
+		}
+
+		private static void inside(ViewGroup g, float d) {
+			for (int i = 0; i < g.getChildCount(); i++) {
+				View c = g.getChildAt(i);
+				if (c instanceof me.aap.utils.ui.menu.OverlayMenuItemView t) {
+					boolean on = Boolean.TRUE.equals(t.getTag());
+					t.setBackground(Phone.shape(on ? ak(0xFF38BDF8) : ak(0xFF1A2440), on ? 0 : 0x26FFFFFF, 20 * d, d));
+					t.setTextColor(on ? ak(0xFF07101F) : 0xFFFFFFFF);
+				} else if (c instanceof me.aap.utils.pref.PreferenceView r) style(r, d);
+				else if (c instanceof android.widget.CompoundButton) continue;
+				else if (c instanceof android.widget.Button b) {
+					boolean yes = b.getId() == android.R.id.button1;
+					b.setBackgroundTintList(null);
+					b.setBackground(Phone.shape(yes ? ak(0xFF38BDF8) : ak(0xFF16203A), 0, 24 * d, d));
+					b.setTextColor(yes ? ak(0xFF07101F) : 0xFFFFFFFF);
+					b.setPadding((int) (22 * d), 0, (int) (22 * d), 0);
+				} else if (c instanceof ViewGroup v) inside(v, d);
+			}
+		}
+
 		/** Kenar boşlukları: yatayda solda, dikeyde altta Geri / Ana sayfa / mikrofon düğmeleri var. */
 		static void fit(ActivityFragment f, boolean show, boolean up, float d) {
 			try {
+				if (show && isForm(f)) {
+					if (f.getView() != null) form(f.getView(), up, d);
+					return;
+				}
 				if (!show || !(f.getView() instanceof androidx.recyclerview.widget.RecyclerView l)) return;
 				int pl = (int) ((up ? 14 : 92) * d), pr = (int) (14 * d), pb = (int) ((up ? 92 : 14) * d);
 				if ((l.getPaddingLeft() != pl) || (l.getPaddingRight() != pr) || (l.getPaddingBottom() != pb)) l.setPadding(pl, 0, pr, pb);
@@ -25985,6 +26161,21 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						b.setThumbTintList(android.content.res.ColorStateList.valueOf(acc));
 						b.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0x66FFFFFF));
 					} else if (v instanceof ImageView im) {
+						boolean form = false;
+						for (int k = 3; k < r.getChildCount(); k++) if (r.getChildAt(k) instanceof android.widget.EditText) form = true;
+						if (form && im.hasOnClickListeners()) { // dosya / klasör seç: büyük yuvarlak düğme
+							int sz = (int) (52 * d), ip = (int) (13 * d);
+							if (im.getLayoutParams().width != sz) {
+								im.getLayoutParams().width = sz;
+								im.getLayoutParams().height = sz;
+								im.requestLayout();
+							}
+							im.setPadding(ip, ip, ip, ip);
+							im.setBackground(new Kristal.Octa(Kristal.btn(acc)));
+							im.setColorFilter(ak(0xFF07101F));
+							im.setContentDescription("Seç");
+							continue;
+						}
 						im.setBackground(null);
 						im.setColorFilter(acc);
 					}
@@ -26629,7 +26820,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					if (!(a.findViewById(android.R.id.content) instanceof FrameLayout fl)) return;
 					View old = fl.findViewWithTag(TAG);
 					if (old != null) fl.removeView(old);
-					m.setAlpha((open && show(a, fl, m)) ? 0f : 1f);
+					boolean big = open && show(a, fl, m);
+					m.setAlpha(big ? 0f : 1f);
+					if (open && !big) OldSet.menu(m);
 				} catch (Throwable ex) {
 					m.setAlpha(1f);
 					Guard.log("pencere", ex);
@@ -34036,6 +34229,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			boolean rows;
 			/** Satırların sağında yıldız ve ⋯ düğmesi. */
 			boolean edit;
+			/** Satır büyüklüğü (yazı, logo, düğmeler birlikte büyür). */
+			static final float BIG = 1.24f;
 			private final boolean songs;
 			private final int cols;
 			private float tx;
@@ -34081,8 +34276,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				setOnItemClickListener((g, v, i, id) -> {
 					if (i >= it.size()) return;
 					Item x = it.get(i);
-					if (edit && (tx > getWidth() - 72 * u)) itemMenu(this, x);
-					else if (edit && (x instanceof PlayableItem pi) && (tx > getWidth() - 140 * u)) {
+					if (edit && (tx > getWidth() - 72 * BIG * u)) itemMenu(this, x);
+					else if (edit && (x instanceof PlayableItem pi) && (tx > getWidth() - 140 * BIG * u)) {
 						toggleFav(MainActivityDelegate.get(getContext()), pi);
 						if (pi.getParent() instanceof me.aap.fermata.media.lib.MediaLib.Favorites) refresh(this);
 						else redraw();
@@ -34162,7 +34357,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 			@Override
 			protected void onMeasure(int ws, int hs) {
-				setMeasuredDimension(MeasureSpec.getSize(ws), (int) ((g.rows ? 82 : 172) * g.u));
+				setMeasuredDimension(MeasureSpec.getSize(ws), (int) ((g.rows ? 82 * ChannelGrid.BIG : 172) * g.u));
 			}
 
 			@Override
@@ -34177,7 +34372,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				float q = stag(t, Math.min(12, Math.abs(idx - g.first)) * 0.8f);
 				float r = Math.min(56 * u, w * 0.44f) * (0.5f + 0.5f * q) * (isPressed() ? 0.92f : 1f);
 				if (g.rows) {
-					row(c, u, w, q, (pi instanceof PlayableItem x) && match(x, cur));
+					row(c, u * ChannelGrid.BIG, w, q, (pi instanceof PlayableItem x) && match(x, cur));
 					if (t < 1.4f) postInvalidateOnAnimation();
 					return;
 				}
