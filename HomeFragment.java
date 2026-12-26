@@ -8160,6 +8160,17 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				}
 			}
 		}
+		// --- Yolda kaldım ---
+		if (has(s, "kaza yaptim", "kaza yaptik", "kaza oldu", "kaza gecirdim", "carptilar")) {
+			Help.show(a, true);
+			say(a, "Geçmiş olsun. Yaralı varsa hemen 112'yi arayın. Adımlar ekranda");
+			return true;
+		}
+		if (has(s, "yolda kaldim", "yolda kaldik", "cekici lazim", "cekici cagir", "lastigim patladi", "lastik patladi", "arabam bozuldu", "acil durum")) {
+			Help.show(a, false);
+			say(a, "Dörtlüleri yakın ve güvenli bir yere geçin. Yardım düğmeleri ekranda");
+			return true;
+		}
 		// "en yakın eczane", "yakında benzinlik var mı", "en yakın ATM nerede"
 		if (SeyirAi.placeVoice(a, s)) return true;
 		// --- Benzinlik / park yeri ---
@@ -13728,6 +13739,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		Pages.back();
 		if (HomeEditor.hide(a)) return true;
 		if (Perms.hide(a)) return true;
+		if (Help.back(a)) return true;
 		if (ParkArk.hide(a)) return true;
 		if (SetArk.hide(a)) return true;
 		if (SeyirMap.back(a)) return true;
@@ -37687,6 +37699,551 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		}
 	}
 
+	/** "Yolda kaldım": kaza, arıza, lastik gibi sıkışık anlarda gereken her şey tek sayfada (Arabam nerede sayfasının içinde açılır). */
+	static final class Help {
+		private static final int MAIN = 0, STEPS = 1, WHO = 2, SEND = 3, DIAL = 4, CALL = 5;
+		private static final int RED = 0xFFD8392B, GREEN = 0xFF1D9E75, ORANGE = 0xFFD9772B, BLUE = 0xFF3D7FCB, PURPLE = 0xFF7E57C2, TEAL = 0xFF0B8FB5;
+		static boolean on;
+		private static int view, step;
+		private static String[] who;
+		private static String key = "", place = "", state = "";
+		private static double pLat = Double.NaN, pLon;
+		private static long asked;
+
+		private static final String[][] STEP = {
+				{"Güvenliğe geç", "Dörtlüleri yak. Herkes trafik olmayan taraftan insin, yoldan uzakta, varsa bariyerin arkasında beklesin."},
+				{"Yaralı var mı?", "Varsa hemen 112'yi ara. Yangın gibi bir tehlike yoksa yaralıyı yerinden oynatma, araçları da çekme."},
+				{"Üçgeni koy", "Güvenliyse üçgenleri aracın önüne ve arkasına, en az 150 metreden görülecek gibi koy. Yolda yürümek tehlikeliyse önce kendini koru."},
+				{"Fotoğraf çek", "Araçları çekmeden önce: iki araç, plakalar, hasarlar ve yolun geneli. Karşı tarafın ehliyet, ruhsat ve sigorta poliçesini de çek."},
+				{"Tutanak", "Yaralı yoksa ve anlaştıysanız araçları kenara alıp tutanağı birlikte doldurun.\nAnlaşamıyorsanız, tek araçsan, resmî araç karıştıysa ya da alkol, ehliyet veya sigorta sorunu varsa 112'den polis ya da jandarma iste."}};
+
+		static void show(MainActivityDelegate a, boolean crash) {
+			try {
+				if (!(a.findViewById(android.R.id.content) instanceof FrameLayout fl)) return;
+				Pages.pre(a, 13);
+				on = true;
+				view = crash ? STEPS : MAIN;
+				step = 0;
+				state = "";
+				Extra.startGps(a.getContext());
+				build(a, fl);
+			} catch (Throwable ex) {
+				Guard.log("yolda", ex);
+			}
+		}
+
+		/** Geri: alt ekrandan ana düğmelere, oradan sayfayı kapat. */
+		static boolean back(MainActivityDelegate a) {
+			if (!on || !(a.findViewById(android.R.id.content) instanceof FrameLayout fl) || (fl.findViewWithTag(ParkArk.TAG) == null)) return false;
+			if (view != MAIN) {
+				view = (view == SEND) ? WHO : MAIN;
+				state = "";
+				build(a, fl);
+				return true;
+			}
+			on = false;
+			return ParkArk.hide(a);
+		}
+
+		private static void to(MainActivityDelegate a, int v) {
+			view = v;
+			state = "";
+			if (a.findViewById(android.R.id.content) instanceof FrameLayout fl) build(a, fl);
+		}
+
+		/** En taze konum: GPS ölçümü ya da telefonun bildiği son yer. */
+		private static Location loc(Context ctx) {
+			Location b = Extra.last;
+			try {
+				LocationManager lm = (LocationManager) ctx.getApplicationContext().getSystemService(Context.LOCATION_SERVICE);
+				for (String p : lm.getProviders(true)) {
+					Location k = lm.getLastKnownLocation(p);
+					if (k == null) continue;
+					// Yakın zamanlıysa daha isabetli olan, değilse daha yeni olan
+					if ((b == null) || (k.getTime() > b.getTime() + 60000)
+							|| ((k.getTime() > b.getTime() - 60000) && (k.getAccuracy() < b.getAccuracy()))) b = k;
+				}
+			} catch (Throwable ignore) { // konum izni yok
+			}
+			return b;
+		}
+
+		private static int oldMin(Location l) {
+			return (int) Math.max(0, (System.currentTimeMillis() - l.getTime()) / 60000);
+		}
+
+		private static String coords(Location l) {
+			return String.format(java.util.Locale.US, "%.5f, %.5f", l.getLatitude(), l.getLongitude());
+		}
+
+		/** Bulunan yerin adı (internet yoksa yalnız koordinat kalır). */
+		private static void name(Context ctx, Location l, Runnable done) {
+			float[] r = new float[1];
+			if (!Double.isNaN(pLat)) Location.distanceBetween(pLat, pLon, l.getLatitude(), l.getLongitude(), r);
+			if (!Double.isNaN(pLat) && (r[0] < 60) && !place.isEmpty()) return;
+			if (r[0] >= 60) place = ""; // eski yerin adı yeni yerle birlikte görünmesin
+			long now = SystemClock.uptimeMillis();
+			if (now - asked < 8000) return;
+			asked = now;
+			double la = l.getLatitude(), lo = l.getLongitude();
+			new Thread(() -> {
+				String s = "";
+				try {
+					var g = new android.location.Geocoder(ctx, TR).getFromLocation(la, lo, 1);
+					if ((g != null) && !g.isEmpty()) {
+						var q = g.get(0);
+						java.util.Set<String> t = new java.util.LinkedHashSet<>();
+						for (String x : new String[]{q.getThoroughfare(), q.getSubLocality(), q.getSubAdminArea(), q.getAdminArea()})
+							if ((x != null) && !x.isEmpty()) t.add(x);
+						s = String.join(", ", t);
+					}
+				} catch (Throwable ignore) {
+				}
+				String f = s;
+				MAPS_H.post(() -> {
+					if (f.isEmpty()) return;
+					place = f;
+					pLat = la;
+					pLon = lo;
+					done.run();
+				});
+			}, "seyir-yer").start();
+		}
+
+		private static String message(Location l) {
+			int m = oldMin(l);
+			return "Yolda kaldım, yardıma ihtiyacım var. Yerim: https://maps.google.com/?q=" + coords(l).replace(" ", "")
+					+ (place.isEmpty() ? "" : " (" + place + " yakını)") + ((m > 2) ? " Bu konum " + m + " dakika öncesine ait." : "");
+		}
+
+		private static void build(MainActivityDelegate a, FrameLayout fl) {
+			View old = fl.findViewWithTag(ParkArk.TAG);
+			if (old != null) fl.removeView(old);
+			Context ctx = fl.getContext();
+			float d = ctx.getResources().getDisplayMetrics().density;
+			boolean up = SidePanel.h(fl) > SidePanel.w(fl);
+			LinearLayout root = new LinearLayout(ctx);
+			root.setTag(ParkArk.TAG);
+			root.setOrientation(up ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+			Kristal.back(root);
+			root.setClickable(true);
+			root.setElevation(24 * d);
+			LinearLayout rail = new LinearLayout(ctx);
+			rail.setOrientation(up ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+			Phone.arkRail(rail, a, d, () -> back(a), () -> {
+				on = false;
+				fl.removeView(root);
+				Dock.home(a);
+			});
+			LinearLayout pg = new LinearLayout(ctx);
+			pg.setOrientation(LinearLayout.VERTICAL);
+			int m = (int) (14 * d);
+			pg.setPadding(up ? m : 0, m, m, up ? 0 : m);
+			if (!up) root.addView(rail, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+			root.addView(pg, up ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+					: new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+			if (up) root.addView(rail, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+			pg.addView(where(ctx, d, root), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+			View body = switch (view) {
+				case STEPS -> steps(a, ctx, d, up);
+				case WHO -> people(a, ctx, d);
+				case SEND -> sending(a, ctx, d);
+				case DIAL -> card(ctx, d, "112", "Telefonunda 112 yazılı açılır. Yeşil tuşa telefondan sen bas.\nYerini sorarlarsa yukarıda yazıyor.",
+						new Object[]{IC_PHONE, "Yeniden aç", RED, (Runnable) () -> dial(a)}, new Object[]{IC_LIST, "Kaza oldu", ORANGE, (Runnable) () -> to(a, STEPS)});
+				case CALL -> calling(a, ctx, d);
+				default -> tiles(a, ctx, d, up);
+			};
+			var bl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+			bl.topMargin = (int) (10 * d);
+			pg.addView(body, bl);
+			fl.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+			root.addOnLayoutChangeListener((v, l1, t1, r1, b1, ol, ot, or, ob) -> {
+				if ((r1 - l1 > 0) && (b1 - t1 > 0) && ((b1 - t1 > r1 - l1) != up)) v.post(() -> {
+					if (root.getParent() == fl) build(a, fl);
+				});
+			});
+		}
+
+		private static ImageView ball(Context ctx, float d, int ic, int col, int size) {
+			ImageView v = new ImageView(ctx);
+			v.setImageDrawable(new LineIcon(ic, 0xFFFFFFFF, (int) (2.4f * d)));
+			int p = (int) (size * 0.24f * d);
+			v.setPadding(p, p, p, p);
+			GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+					new int[]{Kristal.mix(col, 0xFFFFFFFF, 0.35f), col, Kristal.mix(col, 0xFF000000, 0.2f)});
+			g.setShape(GradientDrawable.OVAL);
+			g.setStroke((int) (1.5f * d), 0x66FFFFFF);
+			v.setBackground(g);
+			return v;
+		}
+
+		private static TextView text(Context ctx, String s, float sp, int col, boolean bold) {
+			TextView t = new TextView(ctx);
+			t.setText(s);
+			t.setTextSize(sp);
+			t.setTextColor(col);
+			if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+			return t;
+		}
+
+		/** Üstte: neredeyim. Kendini tazeler. */
+		private static View where(Context ctx, float d, View root) {
+			LinearLayout r = new LinearLayout(ctx);
+			r.setGravity(Gravity.CENTER_VERTICAL);
+			r.setPadding((int) (8 * d), (int) (7 * d), (int) (18 * d), (int) (7 * d));
+			r.setBackground(Phone.shape(ak(0xFF121A2E), GREEN, 32 * d, d));
+			r.addView(ball(ctx, d, IC_MAP, GREEN, 44), new LinearLayout.LayoutParams((int) (44 * d), (int) (44 * d)));
+			LinearLayout c = new LinearLayout(ctx);
+			c.setOrientation(LinearLayout.VERTICAL);
+			TextView t = text(ctx, "Konum aranıyor…", 18, 0xFFFFFFFF, true), s = text(ctx, "", 13, 0xB3FFFFFF, false);
+			t.setMaxLines(2);
+			t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+			c.addView(t);
+			c.addView(s);
+			var cl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+			cl.leftMargin = (int) (12 * d);
+			r.addView(c, cl);
+			Runnable paint = () -> {
+				Location l = loc(ctx);
+				if (l == null) {
+					t.setText("Konum bulunamadı");
+					s.setText("Telefonun konumu açık mı? Açık havada biraz bekle");
+					return;
+				}
+				int o = oldMin(l);
+				String q = coords(l);
+				t.setText(place.isEmpty() ? q : place + " yakını");
+				s.setText((place.isEmpty() ? "" : q + "  ·  ") + (l.hasAccuracy() ? Math.round(l.getAccuracy()) + " metre hassasiyet" : "")
+						+ ((o > 2) ? "  ·  " + o + " dakika önceki yer" : ""));
+				s.setTextColor((o > 2) ? 0xFFFFB454 : 0xB3FFFFFF);
+			};
+			Runnable[] tick = new Runnable[1];
+			tick[0] = () -> {
+				if (!r.isAttachedToWindow()) return;
+				paint.run();
+				Location l = loc(ctx);
+				if (l != null) name(ctx, l, paint);
+				r.postDelayed(tick[0], 4000);
+			};
+			paint.run();
+			r.post(tick[0]);
+			return r;
+		}
+
+		private static View tiles(MainActivityDelegate a, Context ctx, float d, boolean up) {
+			Object[][] t = {
+					{IC_PHONE, "112'yi ara", "Telefonda yazılı açılır", RED, (Runnable) () -> dial(a)},
+					{IC_MSG, "Yerimi gönder", "Yakınına SMS", GREEN, (Runnable) () -> to(a, WHO)},
+					{IC_LIST, "Kaza oldu", "Adım adım ne yapmalı", ORANGE, (Runnable) () -> {
+						step = 0;
+						to(a, STEPS);
+					}},
+					{IC_CAR, "Çekici", sub(ctx, "tow"), BLUE, (Runnable) () -> number(a, "tow")},
+					{IC_CHECK, "Sigorta", sub(ctx, "ins"), PURPLE, (Runnable) () -> number(a, "ins")},
+					{IC_HEART, "Hastane", "Yakındakiler haritada", TEAL, (Runnable) () -> hospital(a)}};
+			int cols = up ? 2 : 3;
+			LinearLayout z = new LinearLayout(ctx);
+			z.setOrientation(LinearLayout.VERTICAL);
+			LinearLayout row = null;
+			for (int i = 0; i < t.length; i++) {
+				if (i % cols == 0) {
+					row = new LinearLayout(ctx);
+					var rl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+					if (i > 0) rl.topMargin = (int) (10 * d);
+					z.addView(row, rl);
+				}
+				int col = (int) t[i][3];
+				Runnable go = (Runnable) t[i][4];
+				LinearLayout c = new LinearLayout(ctx);
+				c.setOrientation(LinearLayout.VERTICAL);
+				c.setGravity(Gravity.CENTER);
+				GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+						new int[]{Kristal.mix(col, 0xFF131418, 0.35f), Kristal.mix(col, 0xFF131418, 0.75f)});
+				g.setCornerRadius(26 * d);
+				g.setStroke((int) (2 * d), col);
+				c.setBackground(g);
+				c.addView(ball(ctx, d, (int) t[i][0], col, 54), new LinearLayout.LayoutParams((int) (54 * d), (int) (54 * d)));
+				TextView n = text(ctx, (String) t[i][1], 20, 0xFFFFFFFF, true), s = text(ctx, (String) t[i][2], 13, 0xC0FFFFFF, false);
+				n.setPadding(0, (int) (4 * d), 0, 0);
+				s.setSingleLine(true);
+				s.setEllipsize(android.text.TextUtils.TruncateAt.END);
+				c.addView(n);
+				c.addView(s);
+				c.setContentDescription(t[i][1] + ". " + t[i][2]);
+				c.setOnClickListener(v -> go.run());
+				var cl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+				if (i % cols > 0) cl.leftMargin = (int) (10 * d);
+				row.addView(Phone.pressable(c), cl);
+			}
+			return z;
+		}
+
+		/** Büyük yazılı kart ve altında düğmeler: {simge, ad, renk, iş}. */
+		private static View card(Context ctx, float d, String title, String body, Object[]... bt) {
+			LinearLayout c = new LinearLayout(ctx);
+			c.setOrientation(LinearLayout.VERTICAL);
+			c.setBackground(Phone.shape(ak(0xFF121A2E), 0x40FFFFFF, 28 * d, d));
+			int p = (int) (18 * d);
+			c.setPadding(p, p, p, p);
+			android.widget.ScrollView sv = new android.widget.ScrollView(ctx);
+			sv.setFillViewport(true);
+			LinearLayout in = new LinearLayout(ctx);
+			in.setOrientation(LinearLayout.VERTICAL);
+			in.setGravity(Gravity.CENTER);
+			TextView t = text(ctx, title, 28, 0xFFFFFFFF, true), b = text(ctx, body, 18, 0xE6FFFFFF, false);
+			t.setGravity(Gravity.CENTER);
+			b.setGravity(Gravity.CENTER);
+			b.setLineSpacing(3 * d, 1f);
+			b.setPadding(0, (int) (8 * d), 0, 0);
+			in.addView(t);
+			in.addView(b);
+			sv.addView(in);
+			c.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+			LinearLayout r = new LinearLayout(ctx);
+			for (int i = 0; i < bt.length; i++) {
+				Runnable go = (Runnable) bt[i][3];
+				int col = (int) bt[i][2];
+				var l = new LinearLayout.LayoutParams(0, (int) (58 * d), 1f);
+				if (i > 0) l.leftMargin = (int) (8 * d);
+				r.addView(Phone.pill(ctx, d, (int) bt[i][0], (String) bt[i][1], 17, col, 0, 0xFFFFFFFF, v -> go.run()), l);
+			}
+			var rl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+			rl.topMargin = (int) (10 * d);
+			c.addView(r, rl);
+			return c;
+		}
+
+		private static View steps(MainActivityDelegate a, Context ctx, float d, boolean up) {
+			step = Math.max(0, Math.min(STEP.length - 1, step));
+			LinearLayout z = new LinearLayout(ctx);
+			z.setOrientation(up ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+			LinearLayout l = new LinearLayout(ctx);
+			l.setOrientation(up ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+			for (int i = 0; i < STEP.length; i++) {
+				int si = i;
+				boolean now = (i == step);
+				TextView n = text(ctx, up ? String.valueOf(i + 1) : (i + 1) + "   " + STEP[i][0], 18, now ? 0xFF14151A : (i < step) ? 0x99FFFFFF : 0xFFFFFFFF, true);
+				n.setGravity(up ? Gravity.CENTER : Gravity.CENTER_VERTICAL);
+				n.setPadding(up ? 0 : (int) (20 * d), 0, up ? 0 : (int) (10 * d), 0);
+				n.setSingleLine(true);
+				n.setBackground(Phone.shape(now ? AMBER : ak(0xFF121A2E), now ? 0 : 0x33FFFFFF, 30 * d, d));
+				n.setContentDescription((i + 1) + ". " + STEP[i][0]);
+				n.setOnClickListener(v -> {
+					step = si;
+					to(a, STEPS);
+				});
+				var nl = up ? new LinearLayout.LayoutParams(0, (int) (50 * d), 1f) : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+				if (i > 0) {
+					if (up) nl.leftMargin = (int) (7 * d);
+					else nl.topMargin = (int) (7 * d);
+				}
+				l.addView(n, nl);
+			}
+			z.addView(l, up ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+					: new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.62f));
+			boolean end = step == STEP.length - 1;
+			View c = card(ctx, d, (step + 1) + ". " + STEP[step][0], STEP[step][1],
+					new Object[]{IC_PHONE, "112", RED, (Runnable) () -> dial(a)},
+					new Object[]{end ? IC_CHECK : IC_CHEVRON, end ? "Bitti" : "Tamam, sıradaki", 0xFFC98A12, (Runnable) () -> {
+						if (end) to(a, MAIN);
+						else {
+							step++;
+							to(a, STEPS);
+						}
+					}});
+			var cl = up ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f) : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+			if (up) cl.topMargin = (int) (10 * d);
+			else cl.leftMargin = (int) (12 * d);
+			z.addView(c, cl);
+			return z;
+		}
+
+		/** 112: Android acil numarayı uygulamaya aratmaz; telefonun arama ekranı numara yazılı açılır. */
+		private static void dial(MainActivityDelegate a) {
+			Context ctx = a.getContext();
+			try {
+				ctx.startActivity(new Intent(Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", "112", null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+				SeyirMap.speak("Telefonunuzda 112 yazılı. Yeşil tuşa basın.");
+			} catch (Throwable ex) {
+				Guard.log("yolda-112", ex);
+				Toast.makeText(ctx, "Arama ekranı açılamadı. Telefondan 112'yi tuşlayın.", Toast.LENGTH_LONG).show();
+			}
+			to(a, DIAL);
+		}
+
+		private static void hospital(MainActivityDelegate a) {
+			on = false;
+			ParkArk.hide(a);
+			if (SeyirMap.enabled(a)) {
+				SeyirMap.show(a, null);
+				SeyirMap.whenReady("window.seyirNearby&&seyirNearby('Hastane')");
+			} else openWebStatic(a, "https://www.google.com/maps/search/hastane");
+		}
+
+		// ---- Yerimi gönder ----
+		private static View people(MainActivityDelegate a, Context ctx, float d) {
+			java.util.List<String[]> f = Phone.favs(ctx);
+			if (f.isEmpty()) return card(ctx, d, "Favori kişi yok", "Telefon ekranında \"+ Favori ekle\"ye dokun, eklediğin kişiler burada çıkar.",
+					new Object[]{IC_PHONE, "Telefon ekranı", GREEN, (Runnable) () -> {
+						on = false;
+						ParkArk.hide(a);
+						Phone.show(a);
+					}});
+			LinearLayout z = new LinearLayout(ctx);
+			z.setOrientation(LinearLayout.VERTICAL);
+			TextView t = text(ctx, "Yerimi kime göndereyim?", 22, 0xFFFFFFFF, true);
+			t.setPadding((int) (6 * d), 0, 0, (int) (8 * d));
+			z.addView(t);
+			android.widget.ScrollView sv = new android.widget.ScrollView(ctx);
+			sv.setVerticalScrollBarEnabled(false);
+			LinearLayout l = new LinearLayout(ctx);
+			l.setOrientation(LinearLayout.VERTICAL);
+			LinearLayout row = null;
+			for (int i = 0; i < f.size(); i++) {
+				String[] q = f.get(i);
+				if (i % 2 == 0) {
+					row = new LinearLayout(ctx);
+					var rl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (64 * d));
+					rl.bottomMargin = (int) (8 * d);
+					l.addView(row, rl);
+				}
+				var pl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+				if (i % 2 > 0) pl.leftMargin = (int) (8 * d);
+				row.addView(Phone.pill(ctx, d, -1, q[0], 19, ak(0xFF1A2440), ak(0x807DB4E6), 0xFFFFFFFF, v -> {
+					who = q;
+					to(a, SEND);
+				}), pl);
+			}
+			if ((f.size() % 2 > 0) && (row != null)) row.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
+			sv.addView(l);
+			z.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+			return z;
+		}
+
+		private static View sending(MainActivityDelegate a, Context ctx, float d) {
+			Location l = loc(ctx);
+			if ((who == null) || (l == null)) return card(ctx, d, "Konum bulunamadı", "Yerin bilinmeden mesaj gitmez. Telefonun konumunu aç, biraz bekle.",
+					new Object[]{IC_REFRESH, "Yeniden dene", GREEN, (Runnable) () -> to(a, SEND)});
+			if (!state.isEmpty()) return card(ctx, d, who[0], state,
+					new Object[]{IC_REFRESH, "Yeniden gönder", GREEN, (Runnable) () -> to(a, SEND)},
+					new Object[]{IC_CHECK, "Tamam", 0xFF4A4C57, (Runnable) () -> to(a, MAIN)});
+			String text = message(l);
+			return card(ctx, d, who[0] + " kişisine SMS", text,
+					new Object[]{IC_MSG, "Gönder", GREEN, (Runnable) () -> sms(a, who, text)},
+					new Object[]{IC_CLOSE, "Vazgeç", 0xFF4A4C57, (Runnable) () -> to(a, WHO)});
+		}
+
+		private static void result(MainActivityDelegate a, String s) {
+			state = s;
+			SeyirMap.speak(s);
+			if (on && (view == SEND) && (a.findViewById(android.R.id.content) instanceof FrameLayout fl) && (fl.findViewWithTag(ParkArk.TAG) != null)) build(a, fl);
+		}
+
+		/** Gerçek sonucu bekler: şebeke kabul etmeden "gitti" denmez. */
+		private static void sms(MainActivityDelegate a, String[] to, String text) {
+			Context ctx = me.aap.fermata.FermataApplication.get();
+			if (ctx.checkSelfPermission(android.Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
+				result(a, "SMS izni kapalı, mesaj gitmedi. Telefonda Seyir'in izinlerinden SMS'i aç.");
+				return;
+			}
+			state = "Gönderiliyor…";
+			if (a.findViewById(android.R.id.content) instanceof FrameLayout fl) build(a, fl);
+			boolean[] done = new boolean[1];
+			try {
+				android.telephony.SmsManager sm = (android.os.Build.VERSION.SDK_INT >= 31)
+						? ctx.getSystemService(android.telephony.SmsManager.class) : android.telephony.SmsManager.getDefault();
+				java.util.ArrayList<String> parts = sm.divideMessage(text);
+				String act = "tr.seyir.YERIM_" + System.currentTimeMillis();
+				int[] ok = new int[2];
+				var rc = new android.content.BroadcastReceiver() {
+					@Override
+					public void onReceive(Context c, Intent i) {
+						ok[1]++;
+						if (getResultCode() == android.app.Activity.RESULT_OK) ok[0]++;
+						if (done[0] || (ok[1] < parts.size())) return;
+						done[0] = true;
+						ctx.unregisterReceiver(this);
+						result(a, (ok[0] == ok[1]) ? "Yerin " + to[0] + " kişisine gönderildi." : "Mesaj GİTMEDİ. Telefon çekmiyor olabilir, biraz sonra yeniden dene.");
+					}
+				};
+				ContextCompat.registerReceiver(ctx, rc, new android.content.IntentFilter(act), ContextCompat.RECEIVER_NOT_EXPORTED);
+				java.util.ArrayList<android.app.PendingIntent> pi = new java.util.ArrayList<>();
+				for (int i = 0; i < parts.size(); i++) pi.add(android.app.PendingIntent.getBroadcast(ctx, i, new Intent(act).setPackage(ctx.getPackageName()),
+						android.app.PendingIntent.FLAG_IMMUTABLE));
+				sm.sendMultipartTextMessage(to[1], null, parts, pi, null);
+				MAPS_H.postDelayed(() -> {
+					if (done[0]) return;
+					done[0] = true;
+					try {
+						ctx.unregisterReceiver(rc);
+					} catch (Throwable ignore) {
+					}
+					result(a, "Mesajın gidip gitmediği anlaşılamadı. Önemliyse telefonla ara.");
+				}, 45000);
+			} catch (Throwable ex) {
+				Guard.log("yolda-sms", ex);
+				done[0] = true;
+				result(a, "Mesaj GİTMEDİ. Telefonla ara.");
+			}
+		}
+
+		// ---- Çekici ve sigorta numarası ----
+		private static String num(Context ctx, String k) {
+			return homePrefs(ctx).getString("help_" + k, "");
+		}
+
+		private static String sub(Context ctx, String k) {
+			String n = num(ctx, k);
+			return n.isEmpty() ? "Numara ekle" : n;
+		}
+
+		private static void number(MainActivityDelegate a, String k) {
+			key = k;
+			if (num(a.getContext(), k).isEmpty() && !a.isCarActivity()) edit(a);
+			else to(a, CALL);
+		}
+
+		private static View calling(MainActivityDelegate a, Context ctx, float d) {
+			String n = num(ctx, key), nm = key.equals("tow") ? "Çekici" : "Sigorta", pol = key.equals("ins") ? num(ctx, "pol") : "";
+			if (n.isEmpty()) return card(ctx, d, nm + " numarası yok", "Numarayı bir kez telefondaki Seyir'den gir. Poliçende ya da sigorta kartında yazar.",
+					new Object[]{IC_BACK, "Tamam", 0xFF4A4C57, (Runnable) () -> to(a, MAIN)});
+			Object[] call = {IC_PHONE, "Ara", GREEN, (Runnable) () -> Phone.call(ctx, nm, n)};
+			Object[] no = {IC_CLOSE, "Vazgeç", 0xFF4A4C57, (Runnable) () -> to(a, MAIN)};
+			String b = n + (pol.isEmpty() ? "" : "\nPoliçe no: " + pol);
+			if (a.isCarActivity()) return card(ctx, d, nm + " aransın mı?", b, call, no);
+			return card(ctx, d, nm + " aransın mı?", b, call, new Object[]{IC_EDIT, "Değiştir", BLUE, (Runnable) () -> edit(a)}, no);
+		}
+
+		private static void edit(MainActivityDelegate a) {
+			Context ctx = a.getContext();
+			float d = ctx.getResources().getDisplayMetrics().density;
+			boolean ins = key.equals("ins");
+			String k = key;
+			LinearLayout l = new LinearLayout(ctx);
+			l.setOrientation(LinearLayout.VERTICAL);
+			int p = (int) (20 * d);
+			l.setPadding(p, (int) (8 * d), p, 0);
+			android.widget.EditText e = new android.widget.EditText(ctx), o = new android.widget.EditText(ctx);
+			e.setInputType(android.text.InputType.TYPE_CLASS_PHONE);
+			e.setHint("Telefon numarası");
+			e.setText(num(ctx, k));
+			l.addView(e);
+			if (ins) {
+				o.setHint("Poliçe no (isteğe bağlı)");
+				o.setSingleLine(true);
+				o.setText(num(ctx, "pol"));
+				l.addView(o);
+			}
+			new android.app.AlertDialog.Builder(ctx).setTitle(ins ? "Sigorta" : "Çekici").setView(l)
+					.setPositiveButton("Kaydet", (x, w) -> {
+						var ed = homePrefs(ctx).edit().putString("help_" + k, e.getText().toString().trim());
+						if (ins) ed.putString("help_pol", o.getText().toString().trim());
+						ed.apply();
+						to(a, MAIN);
+					}).setNegativeButton("Vazgeç", null).show();
+		}
+	}
+
 	/** Arabam nerede (Ark): arabayı gösteren büyük ok, mesafe ve küçük harita. */
 	static final class ParkArk {
 		private static final String TAG = "seyir_park";
@@ -37695,6 +38252,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			try {
 				if ((!arkish()) || !(a.findViewById(android.R.id.content) instanceof FrameLayout fl)) return false;
 				Pages.pre(a, 13);
+				Help.on = false;
 				build(a, fl);
 				return true;
 			} catch (Throwable ex) {
@@ -37748,6 +38306,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), 28 * d);
 				}
 			});
+			var hp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (50 * d));
+			hp.bottomMargin = (int) (10 * d);
+			side.addView(Phone.pill(ctx, d, IC_PHONE, "Yolda kaldım", 18, 0xFFC23A2C, 0, 0xFFFFFFFF, v -> Help.show(a, false)), hp);
 			side.addView(mm, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 			TextView t = new TextView(ctx);
 			t.setText((car == null) ? "Kayıtlı park yeri yok. Araç bağlıyken durunca yer kendiliğinden kaydedilir." : cap(Park.when(ctx)) + " park edildi");
