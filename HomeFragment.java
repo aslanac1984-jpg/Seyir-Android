@@ -13739,6 +13739,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		Pages.back();
 		if (HomeEditor.hide(a)) return true;
 		if (Perms.hide(a)) return true;
+		if (Docs.close(a)) return true;
 		if (Help.back(a)) return true;
 		if (ParkArk.hide(a)) return true;
 		if (SetArk.hide(a)) return true;
@@ -24691,7 +24692,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private static final String P = "seyir_docs";
 
 		static final class D {
-			String type, note;
+			String type, note, file = ""; // file: uygulamanın kendi klasöründeki kopya (PDF ya da resim)
 			long until;
 		}
 
@@ -24705,6 +24706,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					x.type = o.optString("t");
 					x.note = o.optString("n");
 					x.until = o.optLong("u");
+					x.file = o.optString("f");
 					r.add(x);
 				}
 			} catch (Throwable ignore) {
@@ -24716,7 +24718,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		static void save(Context ctx, java.util.List<D> l) {
 			try {
 				org.json.JSONArray ja = new org.json.JSONArray();
-				for (D x : l) ja.put(new org.json.JSONObject().put("t", x.type).put("n", x.note).put("u", x.until));
+				for (D x : l) ja.put(new org.json.JSONObject().put("t", x.type).put("n", x.note).put("u", x.until).put("f", x.file));
 				ctx.getSharedPreferences(P, Context.MODE_PRIVATE).edit().putString("l", ja.toString()).apply();
 			} catch (Throwable ignore) {
 			}
@@ -24739,7 +24741,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		/** 30 gün içinde biten / bitmiş belgeler (sabah özeti ve uyarı için). */
 		static String warn(Context ctx) {
 			java.util.List<String> w = new java.util.ArrayList<>();
-			for (D x : load(ctx)) if (daysLeft(x) <= 30) w.add(x.type + " " + left(x));
+			for (D x : load(ctx)) if ((x.until > 0) && (daysLeft(x) <= 30)) w.add(x.type + " " + left(x));
 			return String.join(", ", w);
 		}
 
@@ -24751,7 +24753,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				return;
 			}
 			Snap.take(a, b -> {
-				if (b == null) return;
+				if (b != null) read(a, b, "", done);
+			});
+		}
+
+		private static void read(MainActivityDelegate a, android.graphics.Bitmap b, String file, Runnable done) {
+			Context ctx = a.getContext();
 				Toast.makeText(ctx, "Claude belgeyi okuyor…", Toast.LENGTH_SHORT).show();
 				new Thread(() -> {
 					String r = SeyirAi.claudeOnce(a, "Türkiye'deki bir araç belgesinin fotoğrafını okuyorsun (trafik sigortası poliçesi, kasko, "
@@ -24779,27 +24786,285 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					String ft = type, fn = note;
 					long fu = until;
 					MAPS_H.post(() -> {
+						if (((ft == null) || (fu == 0)) && !file.isEmpty()) {
+							Toast.makeText(ctx, "Bitiş tarihi okunamadı, kendin seç.", Toast.LENGTH_LONG).show();
+							byHand(a, file, 0, done);
+							return;
+						}
 						if ((ft == null) || (fu == 0)) {
 							Toast.makeText(ctx, (r == null) ? "Claude'a ulaşılamadı." : "Bitiş tarihini okuyamadım, daha net bir fotoğraf deneyin.",
 									Toast.LENGTH_LONG).show();
 							return;
 						}
-						java.util.List<D> l = load(ctx);
-						l.removeIf(x -> x.type.equalsIgnoreCase(ft)); // aynı tür: yenisiyle değiştir
-						D x = new D();
-						x.type = ft;
-						x.note = fn;
-						x.until = fu;
-						l.add(x);
-						save(ctx, l);
-						String msg = ft + " kaydedildi, " + new java.text.SimpleDateFormat("d MMMM yyyy", TR).format(new java.util.Date(fu))
-								+ " tarihinde bitiyor, " + left(x) + ".";
-						Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show();
-						SeyirMap.speak(msg);
-						if (done != null) done.run();
+						put(ctx, ft, fn, fu, file, done);
 					});
 				}, "seyir-belge").start();
+		}
+
+		private static java.io.File dir(Context ctx) {
+			java.io.File f = new java.io.File(ctx.getFilesDir(), "belgeler");
+			f.mkdirs();
+			return f;
+		}
+
+		private static void drop(Context ctx, D x) {
+			if (!x.file.isEmpty()) new java.io.File(dir(ctx), x.file).delete();
+		}
+
+		/** Kaydet; aynı türden eskisi yenisiyle değişir. until 0: bitiş tarihi yok (ruhsat gibi). */
+		private static void put(Context ctx, String type, String note, long until, String file, Runnable done) {
+			java.util.List<D> l = load(ctx);
+			String[] keep = {file};
+			l.removeIf(x -> {
+				if (!x.type.equalsIgnoreCase(type)) return false;
+				if (file.isEmpty()) keep[0] = x.file; // yalnız tarih yenilendi: eldeki belge kalsın
+				else if (!x.file.equals(file)) drop(ctx, x);
+				return true;
 			});
+			D x = new D();
+			x.type = type;
+			x.note = note;
+			x.until = until;
+			x.file = keep[0];
+			l.add(x);
+			save(ctx, l);
+			String msg = type + " kaydedildi" + ((until == 0) ? "." : ", " + new java.text.SimpleDateFormat("d MMMM yyyy", TR).format(new java.util.Date(until))
+					+ " tarihinde bitiyor, " + left(x) + ".");
+			Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show();
+			SeyirMap.speak(msg);
+			if (done != null) done.run();
+		}
+
+		/** Telefondaki PDF ya da resim: kopyası uygulamanın içinde saklanır. */
+		static void addFile(MainActivityDelegate a, Runnable done) {
+			Context ctx = a.getContext();
+			if (a.isCarActivity()) {
+				Toast.makeText(ctx, "Belgeyi telefondaki Seyir'den ekleyin.", Toast.LENGTH_LONG).show();
+				return;
+			}
+			Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+					.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/pdf", "image/*"});
+			try {
+				a.getAppActivity().startActivityForResult(() -> pick).onCompletion((res, err) -> {
+					android.net.Uri u = (res == null) ? null : res.getData();
+					if (u == null) return;
+					new Thread(() -> copy(a, ctx, u, done), "seyir-belge-kopya").start();
+				});
+			} catch (Throwable ex) {
+				Guard.log("belge-sec", ex);
+				Toast.makeText(ctx, "Dosya seçici açılamadı.", Toast.LENGTH_SHORT).show();
+			}
+		}
+
+		private static void copy(MainActivityDelegate a, Context ctx, android.net.Uri u, Runnable done) {
+			String name = "";
+			long mod = 0;
+			android.graphics.Bitmap first = null;
+			try {
+				byte[] h = new byte[5];
+				java.io.File t = new java.io.File(dir(ctx), "b" + System.currentTimeMillis());
+				try (var in = ctx.getContentResolver().openInputStream(u); var out = new java.io.FileOutputStream(t)) {
+					byte[] buf = new byte[65536];
+					long sum = 0;
+					for (int n; (n = in.read(buf)) > 0; ) {
+						if (sum == 0) System.arraycopy(buf, 0, h, 0, Math.min(5, n));
+						if ((sum += n) > 30_000_000L) throw new java.io.IOException("cok buyuk");
+						out.write(buf, 0, n);
+					}
+				}
+				boolean pdf = (h[0] == '%') && (h[1] == 'P') && (h[2] == 'D') && (h[3] == 'F');
+				java.io.File f = new java.io.File(t.getPath() + (pdf ? ".pdf" : ".jpg"));
+				if (!t.renameTo(f)) f = t;
+				var pg = pages(f, 1, 1100);
+				if (pg.isEmpty()) f.delete();
+				else {
+					name = f.getName();
+					first = pg.get(0);
+				}
+				try (android.database.Cursor c = ctx.getContentResolver().query(u, new String[]{"last_modified"}, null, null, null)) {
+					if ((c != null) && c.moveToFirst()) mod = c.getLong(0);
+				} catch (Throwable ignore) { // tarih bilinmiyor
+				}
+			} catch (Throwable ex) {
+				Guard.log("belge-kopya", ex);
+			}
+			String fn = name;
+			long fm = mod;
+			var fb = first;
+			MAPS_H.post(() -> {
+				if (fn.isEmpty()) {
+					Toast.makeText(ctx, "Bu dosya açılamadı. Şifreli ya da bozuk olabilir.", Toast.LENGTH_LONG).show();
+					return;
+				}
+				if (!SeyirAi.hasClaude(a)) {
+					byHand(a, fn, fm, done);
+					return;
+				}
+				new android.app.AlertDialog.Builder(ctx).setTitle("Bitiş tarihini kim bulsun?")
+						.setMessage("Claude okursa belgenin ilk sayfası (adın, plakan, kimlik numaran dahil) internetten Claude'a gider. Kendin seçersen belge telefondan çıkmaz.")
+						.setPositiveButton("Kendim seçeyim", (x, w) -> byHand(a, fn, fm, done))
+						.setNeutralButton("Claude okusun", (x, w) -> read(a, fb, fn, done))
+						.setOnCancelListener(x -> new java.io.File(dir(ctx), fn).delete()).show();
+			});
+		}
+
+		/** Tür ve bitiş tarihi elle; belge telefondan çıkmaz. */
+		private static void byHand(MainActivityDelegate a, String file, long mod, Runnable done) {
+			Context ctx = a.getContext();
+			String[] t = {"Trafik sigortası", "Kasko", "Muayene", "Ruhsat", "Diğer belge"};
+			new android.app.AlertDialog.Builder(ctx).setTitle("Bu hangi belge?").setItems(t, (x, w) -> {
+				if (w == 3) {
+					put(ctx, t[w], "", 0, file, done);
+					return;
+				}
+				java.util.Calendar c = java.util.Calendar.getInstance();
+				if ((w < 2) && (mod > 0)) { // poliçe bir yıllık: dosyanın geldiği günden bir yıl sonrası önerilir
+					c.setTimeInMillis(mod);
+					c.add(java.util.Calendar.YEAR, 1);
+				}
+				var dp = new android.app.DatePickerDialog(ctx, (v, y, m, g) -> {
+					java.util.Calendar e = java.util.Calendar.getInstance();
+					e.clear();
+					e.set(y, m, g, 12, 0);
+					put(ctx, t[w], "", e.getTimeInMillis(), file, done);
+				}, c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH), c.get(java.util.Calendar.DAY_OF_MONTH));
+				dp.setTitle(t[w] + " hangi gün bitiyor? Belgeden bak");
+				dp.setButton(android.content.DialogInterface.BUTTON_NEUTRAL, "Tarihsiz kaydet", (q, z) -> put(ctx, t[w], "", 0, file, done));
+				dp.setOnCancelListener(q -> new java.io.File(dir(ctx), file).delete());
+				dp.setButton(android.content.DialogInterface.BUTTON_NEGATIVE, "Vazgeç", (q, z) -> q.cancel());
+				dp.show();
+			}).setOnCancelListener(x -> new java.io.File(dir(ctx), file).delete()).show();
+		}
+
+		/** Belgenin sayfaları resim olarak (arka planda çağrılır). */
+		private static java.util.List<android.graphics.Bitmap> pages(java.io.File f, int max, int w) {
+			java.util.List<android.graphics.Bitmap> l = new java.util.ArrayList<>();
+			if (!f.getName().endsWith(".pdf")) {
+				android.graphics.Bitmap b = Snap.decode(me.aap.fermata.FermataApplication.get(), android.net.Uri.fromFile(f));
+				if (b != null) l.add(b);
+				return l;
+			}
+			try (var fd = android.os.ParcelFileDescriptor.open(f, android.os.ParcelFileDescriptor.MODE_READ_ONLY);
+				 var r = new android.graphics.pdf.PdfRenderer(fd)) {
+				for (int i = 0; (i < r.getPageCount()) && (i < max); i++) {
+					try (var p = r.openPage(i)) {
+						int h = Math.min(w * 3, Math.round(w * (float) p.getHeight() / p.getWidth()));
+						var b = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+						b.eraseColor(0xFFFFFFFF);
+						p.render(b, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+						var q = b.copy(android.graphics.Bitmap.Config.RGB_565, false); // bellek yarıya iner
+						if (q != null) b.recycle();
+						l.add((q != null) ? q : b);
+					}
+				}
+			} catch (Throwable ex) { // şifreli / bozuk
+				Guard.log("belge-ac", ex);
+			}
+			return l;
+		}
+
+		/** Dosyası olan sigorta / kasko (Yolda kaldım sayfası için). */
+		static D policy(Context ctx) {
+			for (D x : load(ctx)) {
+				String n = norm(x.type);
+				if (!x.file.isEmpty() && (n.contains("sigorta") || n.contains("kasko"))) return x;
+			}
+			return null;
+		}
+
+		static java.util.List<D> withFile(Context ctx) {
+			java.util.List<D> l = load(ctx);
+			l.removeIf(x -> x.file.isEmpty());
+			return l;
+		}
+
+		static boolean close(MainActivityDelegate a) {
+			if (!(a.findViewById(android.R.id.content) instanceof FrameLayout fl)) return false;
+			View v = fl.findViewWithTag("seyir_doc");
+			if (v == null) return false;
+			fl.removeView(v);
+			return true;
+		}
+
+		/** Belgeyi Seyir'in içinde göster; + ve − ile yazı büyür, küçülür. */
+		static void open(MainActivityDelegate a, D x) {
+			if (!(a.findViewById(android.R.id.content) instanceof FrameLayout fl)) return;
+			close(a);
+			Context ctx = fl.getContext();
+			float d = ctx.getResources().getDisplayMetrics().density;
+			LinearLayout root = new LinearLayout(ctx);
+			root.setTag("seyir_doc");
+			root.setOrientation(LinearLayout.VERTICAL);
+			root.setBackgroundColor(0xFF131418);
+			root.setClickable(true);
+			root.setElevation(90 * d);
+			LinearLayout hd = new LinearLayout(ctx);
+			hd.setGravity(Gravity.CENTER_VERTICAL);
+			int p = (int) (8 * d);
+			hd.setPadding(p, p, p, p);
+			hd.addView(Dock.circle(ctx, d, IC_BACK, 50, 0xFFFFFFFF, ak(0xFF16203A), ak(0x807DB4E6), 1, v -> close(a)));
+			TextView t = new TextView(ctx);
+			t.setText(x.type + ((x.until == 0) ? "" : "  ·  " + left(x)));
+			t.setTextSize(19);
+			t.setTypeface(Typeface.DEFAULT_BOLD);
+			t.setTextColor(0xFFFFFFFF);
+			t.setSingleLine(true);
+			t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+			t.setPadding((int) (12 * d), 0, (int) (8 * d), 0);
+			hd.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+			LinearLayout col = new LinearLayout(ctx);
+			col.setOrientation(LinearLayout.VERTICAL);
+			int base = SidePanel.w(fl);
+			float[] z = {1f};
+			for (int i = 0; i < 2; i++) {
+				float k = (i == 0) ? 1 / 1.35f : 1.35f;
+				TextView b = Fuel.smallBtn(ctx, d, (i == 0) ? "−" : "+", v -> {
+					z[0] = Math.max(0.5f, Math.min(3f, z[0] * k));
+					for (int c = 0; c < col.getChildCount(); c++) {
+						View q = col.getChildAt(c);
+						if (!(q instanceof ImageView)) continue;
+						q.getLayoutParams().width = (int) (base * z[0]);
+						q.requestLayout();
+					}
+				});
+				b.setContentDescription((i == 0) ? "Küçült" : "Büyüt");
+				var bl = new LinearLayout.LayoutParams((int) (58 * d), (int) (50 * d));
+				bl.leftMargin = p;
+				hd.addView(b, bl);
+			}
+			root.addView(hd);
+			TextView w = new TextView(ctx);
+			w.setText("Belge açılıyor…");
+			w.setTextSize(18);
+			w.setTextColor(0xCCFFFFFF);
+			w.setPadding((int) (24 * d), (int) (24 * d), 0, 0);
+			col.addView(w);
+			android.widget.ScrollView sv = new android.widget.ScrollView(ctx);
+			android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(ctx);
+			hs.addView(col);
+			sv.addView(hs);
+			root.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+			fl.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+			new Thread(() -> {
+				var l = pages(new java.io.File(dir(ctx), x.file), 10, 1300);
+				MAPS_H.post(() -> {
+					if (!root.isAttachedToWindow()) return;
+					if (l.isEmpty()) {
+						w.setText("Belge açılamadı. Silip yeniden ekleyin.");
+						return;
+					}
+					col.removeView(w);
+					for (var b : l) {
+						ImageView v = new ImageView(ctx);
+						v.setImageBitmap(b);
+						v.setAdjustViewBounds(true);
+						v.setScaleType(ImageView.ScaleType.FIT_XY);
+						var lp = new LinearLayout.LayoutParams((int) (base * z[0]), ViewGroup.LayoutParams.WRAP_CONTENT);
+						lp.bottomMargin = p;
+						col.addView(v, lp);
+					}
+				});
+			}, "seyir-belge-ac").start();
 		}
 
 		/** Araç defterinde "Belgeler" bölümü. */
@@ -24812,7 +25077,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			col.addView(h);
 			java.text.SimpleDateFormat df = new java.text.SimpleDateFormat("d MMM yyyy", TR);
 			for (D x : load(ctx)) {
-				long dl = daysLeft(x);
+				long dl = (x.until == 0) ? 999 : daysLeft(x);
 				LinearLayout r = new LinearLayout(ctx);
 				r.setOrientation(LinearLayout.VERTICAL);
 				r.setPadding((int) (14 * d), (int) (10 * d), (int) (14 * d), (int) (10 * d));
@@ -24824,25 +25089,30 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				t1.setTextColor(TEXT);
 				r.addView(t1);
 				TextView t2 = new TextView(ctx);
-				t2.setText(df.format(new java.util.Date(x.until)) + " · " + left(x) + (x.note.isEmpty() ? "" : " · " + x.note));
+				t2.setText(((x.until == 0) ? "Tarih yok" : df.format(new java.util.Date(x.until)) + " · " + left(x)) + (x.note.isEmpty() ? "" : " · " + x.note)
+						+ (x.file.isEmpty() ? "" : " · Açmak için dokun"));
+				if (!x.file.isEmpty()) r.setOnClickListener(v -> open(a, x));
 				t2.setTextSize(13);
 				t2.setTextColor((dl <= 7) ? 0xFFFF6B6B : (dl <= 30) ? AMBER : TEXT_DIM);
 				r.addView(t2);
 				r.setOnLongClickListener(v -> {
-					java.util.List<D> l = load(ctx);
-					l.removeIf(y -> y.type.equals(x.type) && (y.until == x.until));
-					save(ctx, l);
-					Toast.makeText(ctx, x.type + " silindi", Toast.LENGTH_SHORT).show();
-					rebuild.run();
+					MsgScreen.askDelete(v, x.type + " silinsin mi?", "Seyir'deki kaydı ve kopyası silinir, telefondaki asıl dosya kalır.", () -> {
+						java.util.List<D> l = load(ctx);
+						l.removeIf(y -> y.type.equals(x.type) && (y.until == x.until));
+						save(ctx, l);
+						drop(ctx, x);
+						rebuild.run();
+					});
 					return true;
 				});
 				var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 				lp.bottomMargin = (int) (6 * d);
 				col.addView(r, lp);
 			}
-			col.addView(msgChip(ctx, d, "📷  Belge ekle (sigorta, muayene, kasko…)", 0xFF2A2B30, TEXT, v -> addFromPhoto(a, rebuild)));
+			col.addView(msgChip(ctx, d, "📄  Dosyadan ekle (PDF ya da resim)", 0xFF2A2B30, TEXT, v -> addFile(a, rebuild)));
+			if (SeyirAi.hasClaude(a)) col.addView(msgChip(ctx, d, "📷  Fotoğrafını çek, Claude tarihi okusun", 0xFF2A2B30, TEXT, v -> addFromPhoto(a, rebuild)));
 			TextView hint = new TextView(ctx);
-			hint.setText("Belgenin fotoğrafını çekin; Claude bitiş tarihini okur, 30 gün kala hatırlatırım. Silmek için basılı tutun.");
+			hint.setText("Eklediğin belge Seyir'in içinde saklanır, dokununca açılır. Bitmesine 30 gün kala hatırlatırım. Silmek için basılı tut.");
 			hint.setTextColor(TEXT_DIM);
 			hint.setTextSize(12);
 			hint.setPadding((int) (4 * d), (int) (4 * d), 0, 0);
@@ -24855,7 +25125,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			if (!ask || !has(s, "ne zaman", "bitiyor", "bitecek", "kac gun", "belgelerim", "suresi", "doluyor")) return false;
 			java.util.List<D> l = load(a.getContext());
 			if (l.isEmpty()) {
-				SeyirAi.speak(a, "Kayıtlı belge yok. Araç defterinden belgenin fotoğrafını ekleyebilirsiniz.");
+				SeyirAi.speak(a, "Kayıtlı belge yok. Araç defterinden belgenin PDF'ini ya da resmini ekleyebilirsiniz.");
 				return true;
 			}
 			java.util.List<String> out = new java.util.ArrayList<>();
@@ -24863,9 +25133,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			for (D x : l) {
 				String n = norm(x.type);
 				boolean match = has(s, "belgelerim", "belgeler") || java.util.Arrays.stream(n.split(" ")).anyMatch(w -> (w.length() > 3) && s.contains(w));
-				if (match) out.add(x.type + " " + df.format(new java.util.Date(x.until)) + " tarihinde bitiyor, " + left(x));
+				if (match) out.add((x.until == 0) ? x.type + " için tarih kayıtlı değil" : x.type + " " + df.format(new java.util.Date(x.until)) + " tarihinde bitiyor, " + left(x));
 			}
-			if (out.isEmpty()) for (D x : l) out.add(x.type + " " + left(x));
+			if (out.isEmpty()) for (D x : l) if (x.until > 0) out.add(x.type + " " + left(x));
+			if (out.isEmpty()) out.add("Kayıtlı bitiş tarihi yok");
 			SeyirAi.speak(a, String.join(". ", out) + ".");
 			return true;
 		}
@@ -38199,19 +38470,38 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		private static void number(MainActivityDelegate a, String k) {
 			key = k;
-			if (num(a.getContext(), k).isEmpty() && !a.isCarActivity()) edit(a);
+			if (num(a.getContext(), k).isEmpty() && !a.isCarActivity() && (!k.equals("ins") || (Docs.policy(a.getContext()) == null))) edit(a);
 			else to(a, CALL);
 		}
 
 		private static View calling(MainActivityDelegate a, Context ctx, float d) {
 			String n = num(ctx, key), nm = key.equals("tow") ? "Çekici" : "Sigorta", pol = key.equals("ins") ? num(ctx, "pol") : "";
-			if (n.isEmpty()) return card(ctx, d, nm + " numarası yok", "Numarayı bir kez telefondaki Seyir'den gir. Poliçende ya da sigorta kartında yazar.",
-					new Object[]{IC_BACK, "Tamam", 0xFF4A4C57, (Runnable) () -> to(a, MAIN)});
+			Docs.D doc = key.equals("ins") ? Docs.policy(ctx) : null;
+			Object[] see = {IC_LIST, "Poliçe", PURPLE, (Runnable) () -> policies(a)};
+			Object[] ed = {IC_EDIT, "Numara gir", BLUE, (Runnable) () -> edit(a)};
+			if (n.isEmpty()) {
+				String t = nm + " numarası yok", b = "Numarayı bir kez telefondaki Seyir'den gir. Poliçende ya da sigorta kartında yazar.";
+				if (a.isCarActivity()) return card(ctx, d, t, b, (doc != null) ? see : new Object[]{IC_BACK, "Tamam", 0xFF4A4C57, (Runnable) () -> to(a, MAIN)});
+				return (doc != null) ? card(ctx, d, t, b, see, ed) : card(ctx, d, t, b, ed);
+			}
 			Object[] call = {IC_PHONE, "Ara", GREEN, (Runnable) () -> Phone.call(ctx, nm, n)};
 			Object[] no = {IC_CLOSE, "Vazgeç", 0xFF4A4C57, (Runnable) () -> to(a, MAIN)};
 			String b = n + (pol.isEmpty() ? "" : "\nPoliçe no: " + pol);
-			if (a.isCarActivity()) return card(ctx, d, nm + " aransın mı?", b, call, no);
+			if (a.isCarActivity()) return card(ctx, d, nm + " aransın mı?", b, call, (doc != null) ? see : no);
+			if (doc != null) return card(ctx, d, nm + " aransın mı?", b, call, see, new Object[]{IC_EDIT, "Değiştir", BLUE, (Runnable) () -> edit(a)});
 			return card(ctx, d, nm + " aransın mı?", b, call, new Object[]{IC_EDIT, "Değiştir", BLUE, (Runnable) () -> edit(a)}, no);
+		}
+
+		/** Trafik sigortası ile kasko ayrıysa hangisi diye sorar. */
+		private static void policies(MainActivityDelegate a) {
+			java.util.List<Docs.D> l = Docs.withFile(a.getContext());
+			if (l.size() == 1) {
+				Docs.open(a, l.get(0));
+				return;
+			}
+			String[] n = new String[l.size()];
+			for (int i = 0; i < n.length; i++) n[i] = l.get(i).type;
+			new android.app.AlertDialog.Builder(a.getContext()).setTitle("Hangi belge?").setItems(n, (x, w) -> Docs.open(a, l.get(w))).show();
 		}
 
 		private static void edit(MainActivityDelegate a) {
