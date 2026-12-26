@@ -959,3 +959,16 @@ patch("depends/utils/src/main/java/me/aap/utils/ui/menu/OverlayMenuItemView.java
       "\t\tsetRightIcon(checked ? R.drawable.check_box : R.drawable.check_box_blank);\n",
       "\t\tsetTag(checked); // seyirChecked\n\t\tsetRightIcon(checked ? R.drawable.check_box : R.drawable.check_box_blank);\n",
       "seyirChecked")
+
+# Altyazi ekrani Seyir temasinda
+patch("fermata/src/main/java/me/aap/fermata/ui/fragment/SubtitlesFragment.java",
+      "\t\treturn new SubtitlesView(requireContext(), null);\n",
+      "\t\tvar seyirV = new SubtitlesView(requireContext(), null); // seyirSubs\n"
+      "\t\tHomeFragment.seyirSubs(seyirV);\n"
+      "\t\treturn seyirV;\n",
+      "seyirSubs")
+patch("fermata/src/main/java/me/aap/fermata/ui/view/SubtitlesView.java",
+      "\t\t\t\ti.setText(fromHtml(text.getText(), FROM_HTML_MODE_LEGACY));\n",
+      "\t\t\t\ti.setText(fromHtml(text.getText(), FROM_HTML_MODE_LEGACY));\n"
+      "\t\t\t\tme.aap.fermata.ui.fragment.HomeFragment.seyirSubRow(i, text == active); // seyirSubRow\n",
+      "seyirSubRow")

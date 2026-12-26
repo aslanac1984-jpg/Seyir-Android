@@ -2114,8 +2114,6 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			private float x, y, ax, ay, bx, by;
 			private long at, bt, t0, moved, drawn;
 			private boolean wait;
-			private int moves;
-			private long late, gap, told; // ölçüm: araçta gecikmenin nerede olduğu videodan okunsun
 			private int act, to = -1;
 			private final Bit ghost, left, right, shut, pill;
 			private final Paint pt = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -2279,8 +2277,6 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					v.animate().scaleX(1f).scaleY(1f).setDuration(90).start();
 					g.fl.requestLayout();
 				} else {
-					g.moves++;
-					g.late = Math.max(g.late, g.moved - t);
 					if (g.moved - g.drawn >= g.step) { // sıraya koymadan hemen çiz
 						g.removeCallbacks(g.put);
 						g.put();
@@ -2294,13 +2290,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 			private void put() {
 				wait = false;
-				long n = SystemClock.uptimeMillis();
-				if (moves > 1) gap = Math.max(gap, n - drawn);
-				drawn = n;
-				if ((n - told > 400) && a.isCarActivity()) {
-					told = n;
-					pill.invalidate();
-				}
+				drawn = SystemClock.uptimeMillis();
 				int was = act, wt = to;
 				pick();
 				float hw = 75 * d, hh = 46 * d;
@@ -2462,9 +2452,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						default -> !list.contains(p) && !canSplit ? "Yukarı çek ve bırak: açılsın" : canSplit ? "Kenara çek: yan yana · Çarpıya çek: kapat" : "Yana çek: öbür sayfa · Çarpıya çek: kapat";
 					};
 					box(c, w, h, 22, 0xFF1B1C22, 0x40FFFFFF, 1);
-					boolean m = a.isCarActivity() && (moves > 0);
-					word(c, s, w / 2, h * (m ? 0.4f : 0.5f), 17, w - 24 * d, 0xFFFFFFFF);
-					if (m) word(c, moves + " · " + late + " · " + gap + " ms", w / 2, h * 0.8f, 10, w, 0x99FFFFFF);
+					word(c, s, w / 2, h * 0.5f, 17, w - 24 * d, 0xFFFFFFFF);
 				}
 			}
 
@@ -7271,6 +7259,31 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 	}
 
 	/** Hiçbir komut tutmadıysa: duyduğunu göster. */
+	/** Altyazı ekranı (Fermata): temanın zemini ve yuvarlak satırları. */
+	public static void seyirSubs(View v) {
+		try {
+			if (!arkish()) return;
+			Kristal.back(v);
+			float d = v.getResources().getDisplayMetrics().density;
+			v.setPadding((int) (88 * d), (int) (12 * d), (int) (16 * d), (int) (12 * d));
+		} catch (Throwable ex) {
+			Guard.log("altyazi", ex);
+		}
+	}
+
+	public static void seyirSubRow(TextView v, boolean on) {
+		try {
+			if (!arkish()) return;
+			float d = v.getResources().getDisplayMetrics().density;
+			v.setBackground(Phone.shape(on ? ak(0xFF38BDF8) : ak(0xFF121A2E), on ? 0 : 0x33FFFFFF, 22 * d, d));
+			v.setTextColor(on ? 0xFF14151A : 0xFFFFFFFF);
+			v.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+			v.setPadding((int) (18 * d), (int) (10 * d), (int) (18 * d), (int) (10 * d));
+		} catch (Throwable ex) {
+			Guard.log("altyazi", ex);
+		}
+	}
+
 	public static void seyirVoiceUnknown(MainActivityDelegate a, java.util.List<String> results) {
 		String t = ((results == null) || results.isEmpty()) ? "" : results.get(0);
 		if (!SeyirAi.ask(a, t)) say(a, "Anlamadım: " + t);
@@ -14238,6 +14251,69 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			@android.webkit.JavascriptInterface
 			public void speak(String t) {
 				MAPS_H.post(() -> SeyirMap.speak(t));
+			}
+
+			/** Haritadaki "Yoldayım": Telefon ekranındaki favoriler (numaralar sayfaya verilmez). */
+			@android.webkit.JavascriptInterface
+			public String yolKisi() {
+				var l = new org.json.JSONArray();
+				try {
+					Context ctx = me.aap.fermata.FermataApplication.get();
+					for (String[] f : Phone.favs(ctx)) {
+						var o = new org.json.JSONObject();
+						o.put("n", f[0]);
+						o.put("w", waOpen(f[0]) != null);
+						l.put(o);
+					}
+				} catch (Throwable ex) {
+					Guard.log("yoldayim", ex);
+				}
+				return l.toString();
+			}
+
+			@android.webkit.JavascriptInterface
+			public String yolYazi(int min) {
+				int m = Math.max(1, min);
+				return "Yoldayım, yaklaşık " + ((m < 60) ? (m + " dakikaya") : (m % 60 == 0) ? (m / 60 + " saate")
+						: String.format(TR, "%d saat %d dakikaya", m / 60, m % 60)) + " oradayım.";
+			}
+
+			/** Kişiden gelmiş, hâlâ cevaplanabilen WhatsApp mesajı: telefon kilitliyken de gider. */
+			private Msgs.M waOpen(String name) {
+				Msgs.M best = null;
+				synchronized (Msgs.list) {
+					for (Msgs.M x : Msgs.list)
+						if ((x.reply != null) && (x.pkg != null) && x.pkg.startsWith("com.whatsapp") && (x.who != null)
+								&& x.who.trim().equalsIgnoreCase(name.trim()) && ((best == null) || (x.at > best.at))) best = x;
+				}
+				return best;
+			}
+
+			/** Onaydan sonra gönderir. i: favori sırası, ad: sıra bu arada değiştiyse yanlış kişiye gitmesin. */
+			@android.webkit.JavascriptInterface
+			public void yolGonder(int i, String ad, int min, boolean wa) {
+				String text = yolYazi(min);
+				MAPS_H.post(() -> {
+					Context ctx = me.aap.fermata.FermataApplication.get();
+					String say;
+					try {
+						java.util.List<String[]> f = Phone.favs(ctx);
+						if ((i < 0) || (i >= f.size()) || !f.get(i)[0].equals(ad)) say = "Kişi listesi değişti, yeniden seçin";
+						else if (wa) {
+							Msgs.M m = waOpen(ad);
+							if (m != null) say = MsgScreen.sendAny(m, text) ? ad + " kişisine WhatsApp'tan yazıldı" : "WhatsApp mesajı gönderilemedi";
+							else if (!MsgScreen.waSend(ctx, f.get(i)[1], text)) say = "WhatsApp açılamadı";
+							else say = accessibilityOn(ctx) ? "WhatsApp telefonda açıldı, gönderiliyor" : "WhatsApp telefonda açıldı, Gönder'e telefondan basın";
+						} else if (ctx.checkSelfPermission(android.Manifest.permission.SEND_SMS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+							say = "SMS izni kapalı. Seyir'in izinlerinden SMS'i açın";
+						else say = MsgScreen.sendSms(f.get(i)[1], text) ? ad + " kişisine SMS gönderildi" : "SMS gönderilemedi";
+					} catch (Throwable ex) {
+						Guard.log("yoldayim", ex);
+						say = "Mesaj gönderilemedi";
+					}
+					SeyirMap.speak(say);
+					if (web != null) web.evaluateJavascript("window.seyirYol&&seyirYol(" + org.json.JSONObject.quote(say) + ")", null);
+				});
 			}
 
 			/** Ayarlardaki Ev / İş adresleri (haritada hızlı düğme). */
