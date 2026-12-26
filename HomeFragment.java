@@ -1987,6 +1987,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			quiet = SystemClock.uptimeMillis() + 400;
 			pair = -1;
 			drop(a, fl, -1);
+			SidePanel.keep(fl);
 			list.clear();
 			if (Deck.isTv(a.getCurrentPlayable())) Dock.stopAndHome(a);
 			else Dock.home(a);
@@ -2997,10 +2998,24 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		static final me.aap.utils.pref.PreferenceStore.Pref<me.aap.utils.function.BooleanSupplier> SMOOTH =
 				me.aap.utils.pref.PreferenceStore.Pref.b("SEYIR_SMOOTH_CAR", true);
 
+		/** Araç ekranı: bağlıyken telefondaki Seyir de açıksa ikisi aynı anda çizilip telefonu yoruyor. */
+		static java.lang.ref.WeakReference<MainActivityDelegate> car;
+		private static long carAt;
+		private static boolean carOn;
+
+		private static boolean carLive() {
+			long t = SystemClock.uptimeMillis();
+			if (t - carAt < 1000) return carOn;
+			carAt = t;
+			MainActivityDelegate c = (car == null) ? null : car.get();
+			View q = (c == null) ? null : c.findViewById(android.R.id.content);
+			return carOn = (q != null) && q.isAttachedToWindow();
+		}
+
 		static boolean on(View v) {
 			try {
 				MainActivityDelegate a = MainActivityDelegate.get(v.getContext());
-				return a.isCarActivity() && a.getPrefs().getBooleanPref(SMOOTH);
+				return (a.isCarActivity() || carLive()) && a.getPrefs().getBooleanPref(SMOOTH);
 			} catch (Throwable ex) {
 				return false;
 			}
@@ -16409,6 +16424,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				} catch (Throwable ignore) {
 				}
 			}, 20000);
+			if (a.isCarActivity()) Smooth.car = new java.lang.ref.WeakReference<>(a);
 			if (a.isCarActivity()) MAPS_H.postDelayed(() -> {
 				try {
 					SidePanel.restore(a);
@@ -17441,6 +17457,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						rl.leftMargin = rx;
 						rl.bottomMargin = rb;
 						rail[i].setLayoutParams(rl);
+						int rw = rail[i].getWidth(), rh = rail[i].getHeight(), rt = fl.getHeight() - fl.getPaddingBottom() - rb;
+						if ((rw > 0) && (rh > 0)) // sonraki yerleşimi bekleme: ana iş parçacığı liste yüklerken eski yerde kalıyordu
+							rail[i].layout(fl.getPaddingLeft() + rx, rt - rh, fl.getPaddingLeft() + rx + rw, rt);
 					}
 				}
 				setVis(tvBack, railShow);
@@ -35409,6 +35428,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				setSelection(first);
 			}
 
+			/** Aynı liste, taze öğeler: kaydırma ve giriş canlandırması bozulmaz. */
+			void swap(java.util.List<? extends Item> l) {
+				it = new java.util.ArrayList<>(l);
+				ad.notifyDataSetChanged();
+			}
+
 			void setItems(java.util.List<? extends Item> l) {
 				it = new java.util.ArrayList<>(l);
 				first = 0;
@@ -35596,6 +35621,16 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private static long coverUntil;
 
 		/** Bölüme geçerken: o bölümün Ark ekranı hemen (boş) gelsin, arada eski liste görünmesin. */
+		private static final java.util.Map<String, java.util.List<Item>> known = new java.util.HashMap<>();
+		private static final java.util.Set<String> knownRows = new java.util.HashSet<>();
+		private static String coverName = "";
+
+		private static boolean sameList(java.util.List<Item> x, java.util.List<Item> y) {
+			if (x.isEmpty() || (x.size() != y.size())) return false;
+			for (int i = 0; i < x.size(); i++) if (!x.get(i).getId().equals(y.get(i).getId())) return false;
+			return true;
+		}
+
 		static void cover(MainActivityDelegate a, String name) {
 			try {
 				if (!(a.findViewById(android.R.id.content) instanceof FrameLayout fl)) return;
@@ -35606,13 +35641,18 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				bItems = new java.util.ArrayList<>();
 				bKey = "";
 				bOk = false;
-				if ((bRoot == null) || (bRoot.getParent() != fl) || (bTheme != themeId)) {
+				coverName = name;
+				if ((bRoot == null) || (bRoot.getParent() != fl) || (bTheme != themeId) || (bW != SidePanel.w(fl))) {
 					int bottom = bLift;
 					bW = SidePanel.w(fl);
 					bH = SidePanel.h(fl) - bottom;
 					bBuiltRows = bRows;
 					buildBrowse(a, fl, bottom);
-				} else bGrid.setItems(bItems);
+				}
+				var old = known.get(name); // bölüm yüklenirken boş ekran yerine son görülen liste
+				if ((old != null) && (bBuiltRows == knownRows.contains(name))) bItems = old;
+				bGrid.setItems(bItems);
+				if (!bItems.isEmpty()) bGrid.intro(a.getCurrentPlayable());
 				bTitle.setText(name);
 				bEmpty.setVisibility(View.GONE);
 				bRoot.setVisibility(View.VISIBLE);
@@ -35662,11 +35702,19 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 								if (!(it instanceof PlayableItem pi) || !isMusic(pi)) rows = false;
 							}
 							bRows = rows;
+							boolean same = (bBuiltRows == rows) && sameList(ps, bItems); // önden gösterilen liste doğruymuş: baştan başlatma
 							bItems = ps;
 							bOk = true;
+							if (!coverName.isEmpty()) {
+								known.put(coverName, ps);
+								if (rows) knownRows.add(coverName);
+								else knownRows.remove(coverName);
+								coverName = "";
+							}
 							if (bEmpty != null) bEmpty.setVisibility(ps.isEmpty() ? View.VISIBLE : View.GONE);
 							fl.post(() -> bKeep = -1);
-							if ((bGrid != null) && (bBuiltRows == rows)) {
+							if ((bGrid != null) && same) bGrid.swap(ps);
+							else if ((bGrid != null) && (bBuiltRows == rows)) {
 								bGrid.setItems(ps);
 								if (bKeep >= 0) bGrid.at(bKeep);
 								else bGrid.intro(a.getCurrentPlayable());
