@@ -975,8 +975,8 @@ patch("fermata/src/main/java/me/aap/fermata/ui/view/SubtitlesView.java",
 
 # Yolculuk ozeti: arac ekrani kapaninca yolculuk biter; bildirime dokununca sayfasi acilir
 patch("fermata/src/auto/java/me/aap/fermata/auto/MainCarActivity.java",
-      "\t\tRailSession.visible(this, false);\n\t\tsuper.onDestroy();\n",
-      "\t\tRailSession.visible(this, false);\n\t\tsuper.onDestroy();\n"
+      "\tpublic void onDestroy() {\n\t\tsuper.onDestroy();\n",
+      "\tpublic void onDestroy() {\n\t\tsuper.onDestroy();\n"
       "\t\tme.aap.fermata.ui.fragment.HomeFragment.seyirCarGone(); // seyirCarGone\n",
       "seyirCarGone")
 patch(MAD,
