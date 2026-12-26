@@ -972,3 +972,15 @@ patch("fermata/src/main/java/me/aap/fermata/ui/view/SubtitlesView.java",
       "\t\t\t\ti.setText(fromHtml(text.getText(), FROM_HTML_MODE_LEGACY));\n"
       "\t\t\t\tme.aap.fermata.ui.fragment.HomeFragment.seyirSubRow(i, text == active); // seyirSubRow\n",
       "seyirSubRow")
+
+# Yolculuk ozeti: arac ekrani kapaninca yolculuk biter; bildirime dokununca sayfasi acilir
+patch("fermata/src/auto/java/me/aap/fermata/auto/MainCarActivity.java",
+      "\t\tRailSession.visible(this, false);\n\t\tsuper.onDestroy();\n",
+      "\t\tRailSession.visible(this, false);\n\t\tsuper.onDestroy();\n"
+      "\t\tme.aap.fermata.ui.fragment.HomeFragment.seyirCarGone(); // seyirCarGone\n",
+      "seyirCarGone")
+patch(MAD,
+      "\t\tsuper.onActivityNewIntent(intent);\n",
+      "\t\tsuper.onActivityNewIntent(intent);\n"
+      "\t\tme.aap.fermata.ui.fragment.HomeFragment.seyirIntent(this, intent); // seyirIntent\n",
+      "seyirIntent")
