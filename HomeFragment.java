@@ -5207,6 +5207,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			return ctx.getSharedPreferences("seyir_trips", Context.MODE_PRIVATE);
 		}
 
+		static boolean active() {
+			return start != 0;
+		}
+
 		static void onLoc(float sp) {
 			long now = System.currentTimeMillis();
 			if (sp > 12) {
@@ -5244,6 +5248,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		/** Araç ekranı kapandı: yeniden açılmazsa (gece / gündüz geçişinde açılıyor) yolculuk bitti. */
 		static void carGone() {
 			MAPS_H.postDelayed(WATCH, 9000);
+			MAPS_H.postDelayed(Extra::gpsCheck, 20000);
 		}
 
 		private static void finish(boolean inCar) {
@@ -5252,6 +5257,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			double km = endOdo - startOdo;
 			start = 0;
 			prefs(ctx).edit().remove("c_start").apply();
+			MAPS_H.postDelayed(Extra::gpsCheck, 3000);
 			if ((km < 1) || (dur < 180000)) return;
 			record(ctx, at, km, dur);
 			String body = String.format(TR, "%.1f km · %s", km, time(dur)) + cost(ctx, km, " · yaklaşık ", " yakıt");
@@ -14305,6 +14311,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				if (best != null) push(best);
 			} catch (Throwable ignore) {
 			}
+		}
+
+		static void resumeLoc(Context app) {
+			if ((root != null) && (root.getParent() != null)) startLoc(app);
 		}
 
 		private static void stopLoc(Context app) {
@@ -39147,6 +39157,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			try {
 				loadTrip(a.getContext());
 				startGps(a.getContext());
+				watchResume(a.getContext());
 				installSwipe(a);
 				if (!ticking) {
 					ticking = true;
@@ -39157,10 +39168,84 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			}
 		}
 
+		private static long movedAt;
+		private static boolean mapOff, watching;
+
+		/** Konum gerekli mi: araç bağlı, yolculuk sürüyor ya da Seyir telefonda ekranda. */
+		private static boolean gpsNeeded() {
+			if (Smooth.carLive() || Trips.active()) return true;
+			var p = new android.app.ActivityManager.RunningAppProcessInfo();
+			android.app.ActivityManager.getMyMemoryState(p);
+			return p.importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND;
+		}
+
+		/** Gerekmiyorsa konum dinlemesini bırak (pil), gerekince yeniden başlat. */
+		static void gpsCheck() {
+			try {
+				Context ctx = me.aap.fermata.FermataApplication.get();
+				if (gpsNeeded()) {
+					startGps(ctx);
+					if (mapOff) {
+						mapOff = false;
+						SeyirMap.resumeLoc(ctx);
+					}
+					return;
+				}
+				if (SeyirMap.navOn && (SystemClock.elapsedRealtime() - movedAt < 600000)) return; // arka planda yol tarifi sürüyor
+				if (gpsOn) {
+					((LocationManager) ctx.getSystemService(Context.LOCATION_SERVICE)).removeUpdates(GPS);
+					gpsOn = false;
+					speedKmh = 0;
+				}
+				if (SeyirMap.locL != null) {
+					SeyirMap.stopLoc(ctx);
+					mapOff = true;
+				}
+			} catch (Throwable ex) {
+				Guard.log("konum", ex);
+			}
+		}
+
+		/** Telefonda Seyir yeniden öne gelince konum beklemeden başlasın. */
+		private static void watchResume(Context c) {
+			if (watching || !(c.getApplicationContext() instanceof android.app.Application app)) return;
+			watching = true;
+			app.registerActivityLifecycleCallbacks(new android.app.Application.ActivityLifecycleCallbacks() {
+				@Override
+				public void onActivityCreated(@NonNull android.app.Activity x, Bundle b) {
+				}
+
+				@Override
+				public void onActivityStarted(@NonNull android.app.Activity x) {
+				}
+
+				@Override
+				public void onActivityResumed(@NonNull android.app.Activity x) {
+					MAPS_H.postDelayed(Extra::gpsCheck, 300);
+				}
+
+				@Override
+				public void onActivityPaused(@NonNull android.app.Activity x) {
+				}
+
+				@Override
+				public void onActivityStopped(@NonNull android.app.Activity x) {
+				}
+
+				@Override
+				public void onActivitySaveInstanceState(@NonNull android.app.Activity x, @NonNull Bundle b) {
+				}
+
+				@Override
+				public void onActivityDestroyed(@NonNull android.app.Activity x) {
+				}
+			});
+		}
+
 		private static void tick() {
 			try {
 				applyNight();
-				if (act != null) startGps(act.getContext());
+				gpsCheck();
 				refreshWeather(null);
 				updateUi();
 			} catch (Throwable ignore) {
@@ -39270,6 +39355,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		private static void onLoc(Location l) {
 			float sp = calm(l);
+			if (sp > 3) movedAt = SystemClock.elapsedRealtime();
 			if (l.hasAltitude()) altitude = (float) l.getAltitude();
 			if (l.hasBearing() && (sp > 5)) bearing = l.getBearing();
 			boolean firstFix = Double.isNaN(lat);
