@@ -27588,7 +27588,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 			o.store = store;
 			o.pref = SeyirAi.AI_MATCH;
 			o.ctitle = "Maç takibi";
-			o.csubtitle = "Takımınızın maçında gol olunca ve maç bitince sesli haber verir";
+			o.csubtitle = "Takımınızın maçında gol olunca ve maç bitince haber verir: araçta sesli, araç dışında yazılı bildirimle";
 		});
 		ai.addIntPref(o -> {
 			o.store = store;
@@ -32397,6 +32397,10 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 						String s2 = say;
 						MainActivityDelegate act = a;
 						VOICE_H.post(() -> {
+							if (Msgs.car() == null) { // araçta değil: sesli söyleme, telefona bildirim
+								goalNote(act.getContext(), "⚽ " + myName, s2);
+								return;
+							}
 							if (chatting) return;
 							HomeFragment.infoCard(act, "⚽ " + myName, s2);
 							speak(act, s2);
@@ -32404,6 +32408,23 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					}
 				}
 				return res;
+			}
+
+			private static void goalNote(Context c, String title, String text) {
+				try {
+					Context ctx = c.getApplicationContext();
+					var nm = (android.app.NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+					nm.createNotificationChannel(new android.app.NotificationChannel("seyir_mac", "Maç haberleri",
+							android.app.NotificationManager.IMPORTANCE_DEFAULT));
+					var b = new android.app.Notification.Builder(ctx, "seyir_mac")
+							.setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(title).setContentText(text)
+							.setStyle(new android.app.Notification.BigTextStyle().bigText(text)).setAutoCancel(true);
+					Intent open = ctx.getPackageManager().getLaunchIntentForPackage(ctx.getPackageName());
+					if (open != null) b.setContentIntent(android.app.PendingIntent.getActivity(ctx, 0, open, android.app.PendingIntent.FLAG_IMMUTABLE));
+					nm.notify(7600, b.build());
+				} catch (Throwable ex) {
+					Guard.log("mac-bildirim", ex);
+				}
 			}
 
 			// ---- Takımın fikstürü: "maç ne zaman / son maç kaç kaç" internette aramadan, hızlı ----
