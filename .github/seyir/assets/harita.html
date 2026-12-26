@@ -126,6 +126,9 @@
   #yol .yp span { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:6px; }
   #yol .yb { position:relative; width:72px; height:72px; margin:0 auto; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:30px; font-weight:700; box-shadow:inset 0 -7px 14px #0006, inset 0 0 0 2px #ffffff55; }
   #yol .yb::before { content:""; position:absolute; left:18%; right:18%; top:5%; height:32%; border-radius:50%; background:linear-gradient(#ffffffaa,#ffffff00); }
+  #yol .yq { flex:none; width:92px; text-align:center; font-size:16px; font-weight:700; } #yol .yq span { display:block; margin-top:6px; white-space:nowrap; } #yol .yq .yb { background:#3a3c46; }
+  #yol .yl { display:flex; flex-wrap:wrap; gap:10px; margin-top:12px; max-height:132px; overflow-y:auto; scrollbar-width:none; } #yol .yl button { flex:none; max-width:100%; overflow:hidden; text-overflow:ellipsis; }
+  #yol .yl .yc { width:54px; padding:0; font-size:21px; }
   #yol .ym { display:flex; align-items:center; gap:16px; }
   #yol .yt { flex:1; background:#1f5d46; border-radius:20px 20px 20px 5px; padding:12px 16px; font-size:19px; line-height:1.3; }
   #yol .ya { display:flex; gap:10px; margin-top:14px; } #yol .ya button { flex:1; padding:0 8px; }
@@ -1349,12 +1352,30 @@ const yolBall = (k, i) => '<div class="yb" style="background:' + YR[i % YR.lengt
 function yolPick() {
   let l = [];
   try { l = JSON.parse(S.yolKisi() || '[]'); } catch (e) {}
-  yolOpen('<div class="yh">' + (l.length ? 'Kime yazayım?' : 'Favori kişi yok') + '<button id="yX">Vazgeç</button></div>' +
-    (l.length ? '<div class="yk">' + l.map((k, i) => '<div class="yp" data-i="' + i + '">' + yolBall(k, i) + '<span>' + esc(k.n) + '</span></div>').join('') + '</div>'
-              : '<div class="yn" style="display:block">Telefon ekranında favori ekleyin, burada görünsün.</div>'));
+  yolOpen('<div class="yh">Kime yazayım?<button id="yX">Vazgeç</button></div>' +
+    '<div class="yk">' + l.map((k, i) => '<div class="yp" data-i="' + i + '">' + yolBall(k, i) + '<span>' + esc(k.n) + '</span></div>').join('') +
+    (S.yolRehber ? '<div class="yq" id="yR"><div class="yb">+</div><span>Başka kişi</span></div>' : '') + '</div>');
   $('yX').onclick = yolClose;
+  if ($('yR')) $('yR').onclick = () => yolBook();
   $('yol').querySelectorAll('.yp').forEach(e => e.onclick = () => yolAsk(l[+e.dataset.i], +e.dataset.i));
 }
+// Rehber: önce baş harf, sonra ad (araçta klavye gerekmesin)
+let yolAll = [];
+function yolBook(h) {
+  if (!h) {
+    try { yolAll = JSON.parse(S.yolRehber() || '[]').map((n, i) => ({ n:n, i:i })); } catch (e) { yolAll = []; }
+    yolAll.sort((a, b) => a.n.localeCompare(b.n, 'tr'));
+  }
+  const bas = n => { const c = (Array.from(n.trim())[0] || '#').toLocaleUpperCase('tr'); return /[\p{L}]/u.test(c) ? c : '#'; };
+  const l = h ? yolAll.filter(k => bas(k.n) === h) : [];
+  yolOpen('<div class="yh">' + (h ? h + ' ile başlayanlar' : yolAll.length ? 'Adının baş harfi' : 'Rehber okunamadı') + '<button id="yX">Geri</button></div>' +
+    '<div class="yl">' + (h ? l.map((k, j) => '<button data-j="' + j + '">' + esc(k.n) + '</button>').join('')
+      : [...new Set(yolAll.map(k => bas(k.n)))].map(c => '<button class="yc" data-h="' + c + '">' + c + '</button>').join('')) + '</div>');
+  $('yX').onclick = () => h ? yolOpenLetters() : yolPick();
+  $('yol').querySelectorAll('[data-h]').forEach(e => e.onclick = () => yolBook(e.dataset.h));
+  $('yol').querySelectorAll('[data-j]').forEach(e => e.onclick = () => { const k = l[+e.dataset.j]; yolAsk({ n:k.n, w:false }, 1000 + k.i); });
+}
+const yolOpenLetters = () => yolBook();
 function yolAsk(k, i) {
   const min = Math.max(1, Math.round(leftSec / 60)); // görünen süre neyse o gider
   yolOpen('<div class="ym"><div class="yp">' + yolBall(k, i) + '<span>' + esc(k.n) + '</span></div><div class="yt">' + esc(S.yolYazi(min)) + '</div></div>' +

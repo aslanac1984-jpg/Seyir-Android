@@ -14271,6 +14271,32 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				return l.toString();
 			}
 
+			/** "Başka kişi": rehber adları. Aynı adda birkaç numara varsa son 4 hanesi eklenir. */
+			@android.webkit.JavascriptInterface
+			public String yolRehber() {
+				var l = new org.json.JSONArray();
+				try {
+					Context ctx = me.aap.fermata.FermataApplication.get();
+					if (Phone.granted(ctx)) for (String[] c : rehber(ctx)) l.put(c[0]);
+				} catch (Throwable ex) {
+					Guard.log("yoldayim", ex);
+				}
+				return l.toString();
+			}
+
+			/** {görünen ad, numara, rehberdeki ad} */
+			private java.util.List<String[]> rehber(Context ctx) {
+				java.util.List<Phone.C> all = new java.util.ArrayList<>(Phone.loadContacts(ctx));
+				java.util.Map<String, Integer> n = new java.util.HashMap<>();
+				for (Phone.C c : all) n.merge(c.name, 1, Integer::sum);
+				java.util.List<String[]> l = new java.util.ArrayList<>();
+				for (Phone.C c : all) {
+					String dg = Phone.digits(c.number);
+					l.add(new String[]{(n.get(c.name) > 1) ? c.name + " (" + dg.substring(Math.max(0, dg.length() - 4)) + ")" : c.name, c.number, c.name});
+				}
+				return l;
+			}
+
 			@android.webkit.JavascriptInterface
 			public String yolYazi(int min) {
 				int m = Math.max(1, min);
@@ -14289,7 +14315,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				return best;
 			}
 
-			/** Onaydan sonra gönderir. i: favori sırası, ad: sıra bu arada değiştiyse yanlış kişiye gitmesin. */
+			/** Onaydan sonra gönderir. i: favori sırası (1000 ve üstü: rehber sırası), ad: sıra bu arada değiştiyse yanlış kişiye gitmesin. */
 			@android.webkit.JavascriptInterface
 			public void yolGonder(int i, String ad, int min, boolean wa) {
 				String text = yolYazi(min);
@@ -14297,16 +14323,18 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 					Context ctx = me.aap.fermata.FermataApplication.get();
 					String say;
 					try {
-						java.util.List<String[]> f = Phone.favs(ctx);
-						if ((i < 0) || (i >= f.size()) || !f.get(i)[0].equals(ad)) say = "Kişi listesi değişti, yeniden seçin";
+						boolean rh = i >= 1000;
+						java.util.List<String[]> f = rh ? rehber(ctx) : Phone.favs(ctx);
+						int k = rh ? i - 1000 : i;
+						if ((k < 0) || (k >= f.size()) || !f.get(k)[0].equals(ad)) say = "Kişi listesi değişti, yeniden seçin";
 						else if (wa) {
-							Msgs.M m = waOpen(ad);
+							Msgs.M m = rh ? null : waOpen(ad); // aynı adda iki kişi olabilir: rehberden seçilene numarasıyla yazılır
 							if (m != null) say = MsgScreen.sendAny(m, text) ? ad + " kişisine WhatsApp'tan yazıldı" : "WhatsApp mesajı gönderilemedi";
-							else if (!MsgScreen.waSend(ctx, f.get(i)[1], text)) say = "WhatsApp açılamadı";
+							else if (!MsgScreen.waSend(ctx, f.get(k)[1], text)) say = "WhatsApp açılamadı";
 							else say = accessibilityOn(ctx) ? "WhatsApp telefonda açıldı, gönderiliyor" : "WhatsApp telefonda açıldı, Gönder'e telefondan basın";
 						} else if (ctx.checkSelfPermission(android.Manifest.permission.SEND_SMS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
 							say = "SMS izni kapalı. Seyir'in izinlerinden SMS'i açın";
-						else say = MsgScreen.sendSms(f.get(i)[1], text) ? ad + " kişisine SMS gönderildi" : "SMS gönderilemedi";
+						else say = MsgScreen.sendSms(f.get(k)[1], text) ? ad + " kişisine SMS gönderildi" : "SMS gönderilemedi";
 					} catch (Throwable ex) {
 						Guard.log("yoldayim", ex);
 						say = "Mesaj gönderilemedi";
