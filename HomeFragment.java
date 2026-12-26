@@ -2992,6 +2992,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 		private static boolean carOn;
 
 		static boolean carLive() {
+			if (CarLink.off()) return false; // kontak kapandı ama araç ekranı kapanmadan kalmış olabilir
 			long t = SystemClock.uptimeMillis();
 			if (t - carAt < 1000) return carOn;
 			carAt = t;
@@ -7714,7 +7715,68 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 	/** Araç ekranı kapandı (Fermata'nın araç etkinliği). */
 	public static void seyirCarGone() {
+		CarLink.closed = true;
+		CarLink.refresh();
 		Trips.carGone();
+	}
+
+	/**
+	 * Telefon gerçekten Android Auto'ya bağlı mı: Android Auto'nun kendi bildirdiği durum. Kontak kapanınca
+	 * araç ekranı her zaman kapanmıyor; yalnız ona bakınca Seyir kendini hâlâ araçta sanıyordu.
+	 */
+	static final class CarLink {
+		private static volatile int state = -1; // -1 bilinmiyor, 0 bağlı değil, 1-2 bağlı
+		static volatile boolean closed; // araç ekranı kapandı (durum bilinmiyorsa buna bakılır)
+		private static boolean started;
+
+		static boolean off() {
+			return (state == 0) || ((state < 0) && closed);
+		}
+
+		static void start(MainActivityDelegate a) {
+			if (a.isCarActivity()) closed = false;
+			try {
+				if (!started) {
+					started = true;
+					ContextCompat.registerReceiver(me.aap.fermata.FermataApplication.get(), new android.content.BroadcastReceiver() {
+						@Override
+						public void onReceive(Context c, Intent i) {
+							refresh();
+						}
+					}, new android.content.IntentFilter("androidx.car.app.connection.action.CAR_CONNECTION_UPDATED"),
+							ContextCompat.RECEIVER_EXPORTED);
+				}
+			} catch (Throwable ex) {
+				Guard.log("arac-baglanti", ex);
+			}
+			refresh();
+		}
+
+		static void refresh() {
+			Msgs.BG.post(() -> {
+				int n = -1;
+				try (android.database.Cursor c = me.aap.fermata.FermataApplication.get().getContentResolver().query(
+						android.net.Uri.parse("content://androidx.car.app.connection"),
+						new String[]{"CarConnectionState"}, null, null, null)) {
+					if ((c != null) && c.moveToNext()) n = c.getInt(0);
+				} catch (Throwable ignore) { // Android Auto cevap vermedi: bilinmiyor
+				}
+				int old = state;
+				state = n;
+				if ((old > 0) && (n == 0)) MAPS_H.post(CarLink::left);
+			});
+		}
+
+		/** Bağlantı koptu: yarım kalan okuma / soru telefonda sürmesin, yolculuk bitsin. */
+		private static void left() {
+			try {
+				Msgs.quietJob = null;
+				if (SeyirAi.chatting || SeyirAi.callAsking) SeyirAi.Glow.end();
+			} catch (Throwable ex) {
+				Guard.log("arac-ayrildi", ex);
+			}
+			Trips.carGone();
+		}
 	}
 
 	/** Telefonda bildirime dokununca. */
@@ -15108,7 +15170,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		private static MainActivityDelegate car() {
 			MainActivityDelegate a = (carRef == null) ? null : carRef.get();
-			if (a == null) return null;
+			if ((a == null) || CarLink.off()) return null;
 			try {
 				if (!a.isCarActivity() || a.getAppActivity() == null) return null;
 			} catch (Throwable ex) {
@@ -15378,18 +15440,21 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		/** Araçtayken yeni mesaj: kart + (ayar açıksa) sesli okuma. */
 		private static void arrived(M m) {
+			CarLink.refresh(); // okumaya başlamadan (1,5 sn sonra) bağlantıya yeniden bakılacak
 			MainActivityDelegate a = car();
 			if (a == null) return;
 			// Mesajlar ekranı açıksa kart açılmaz (yazma kutusunun ve sohbetin üstüne binmesin); mesaj listede görünür
 			if (MsgScreen.visible()) {
 				MsgScreen.refresh();
 				if (autoRead(a)) whenQuiet(() -> {
+					if (car() == null) return;
 					if (!SeyirAi.msgFlow(a, m)) read(m);
 				});
 				return;
 			}
 			show(a, m);
 			if (autoRead(a)) whenQuiet(() -> {
+				if (car() == null) return;
 				if (!SeyirAi.msgFlow(a, m)) read(m);
 			});
 		}
@@ -16985,7 +17050,8 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				}
 			}, 20000);
 			if (a.isCarActivity()) Smooth.car = new java.lang.ref.WeakReference<>(a);
-			else Trips.intent(a, a.getIntent());
+			CarLink.start(a);
+			if (!a.isCarActivity()) Trips.intent(a, a.getIntent());
 			MAPS_H.postDelayed(() -> Trips.restore(a.getContext().getApplicationContext()), 5000);
 			if (a.isCarActivity()) MAPS_H.postDelayed(() -> {
 				try {
@@ -24202,11 +24268,12 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				state = 1;
 				since = System.currentTimeMillis();
 				show(app);
+				CarLink.refresh();
 				// Araçtayken Jarvis sorsun: "Ahmet arıyor, açayım mı?"
 				MainActivityDelegate ca = (carAct == null) ? null : carAct.get();
 				if (fresh && (ca != null)) MAPS_H.postDelayed(() -> {
 					try {
-						if ((state == 1) && (ca.getAppActivity() != null)) SeyirAi.callFlow(ca, name(app, num), num);
+						if ((state == 1) && !CarLink.off() && (ca.getAppActivity() != null)) SeyirAi.callFlow(ca, name(app, num), num);
 					} catch (Throwable ignore) {
 					}
 				}, 1500);
@@ -24225,6 +24292,7 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 
 		private static MainActivityDelegate act() {
 			for (var r : new java.lang.ref.WeakReference[]{carAct, phoneAct}) {
+				if ((r == carAct) && CarLink.off()) continue; // kapanmamış eski araç ekranı
 				MainActivityDelegate a = (r == null) ? null : (MainActivityDelegate) r.get();
 				try {
 					if ((a != null) && (a.getAppActivity() != null)) return a;
@@ -24445,7 +24513,9 @@ public class HomeFragment extends MainActivityFragment implements LocationListen
 				MAPS_H.post(() -> {
 					MsgScreen.refresh();
 					notifyUser(a.getContext(), "Şüpheli mesaj: " + m.who, fwhy, (int) (m.at & 0xFFFFFFF));
-					Msgs.whenQuiet(() -> SeyirMap.speak(w));
+					Msgs.whenQuiet(() -> {
+						if (Msgs.car() != null) SeyirMap.speak(w); // araçta değilken yalnız bildirim
+					});
 				});
 			}, "seyir-guard").start();
 		}
